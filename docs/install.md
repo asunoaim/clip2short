@@ -18,7 +18,7 @@ Run the installer and choose a destination. Open Clip2Short from the Start menu.
 
 Clip2Short reads your recording and creates a local preview. It keeps recent previews, audio analysis and thumbnails so clips can reopen faster. The library stores file paths and saved edits locally. Local error logs can include file names and paths.
 
-If you enable captions, Clip2Short downloads speech models from Hugging Face and checks their contents before use. The downloads send a request to the model host. Your audio, video and transcript stay on your PC.
+If you enable captions, Clip2Short downloads speech models from Hugging Face and checks their contents before use. **Shorten pauses** can download the 0.9 MB speech detector on its own. The downloads send a request to the model host. Your audio, video and transcript stay on your PC.
 
 Clip2Short keeps app data when you uninstall. If you plan to remove it manually, save any presets or edits you still need first.
 

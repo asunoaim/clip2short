@@ -144,9 +144,24 @@ export interface ImportedClip {
   recommendedAudioMix?: AudioMixEntry[]
 }
 
-export interface TrimRange {
+export interface SpeechRange {
   startSec: number
   endSec: number
+}
+
+export interface PauseEdit {
+  audioIndex: number
+  paddingSec: number
+  cuts: SpeechRange[]
+}
+
+export interface SpeechRequest extends SpeechRange {
+  filePath: string
+  audioIndex: number
+}
+
+export interface TrimRange extends SpeechRange {
+  pauses?: PauseEdit
 }
 
 export type WhisperModelId = 'small-q5_1' | 'large-v3-turbo-q5_0'
@@ -294,7 +309,7 @@ export interface EngineCapabilities {
 export interface JobProgress {
   poster?: { id: string; metadata: ClipMetadata; jpegBase64: string }
   jobId: string
-  kind: 'import' | 'export' | 'model-download' | 'transcribe'
+  kind: 'import' | 'export' | 'model-download' | 'transcribe' | 'speech'
   stage: string
   /** 0..100 */
   percent: number
@@ -354,6 +369,7 @@ export interface Clip2ShortApi {
   /** Never rejects for a failed search ('none'); 'cancelled' only after cancelFacecam or on quit */
   detectFacecam: (searchId: string, request: FacecamDetectRequest) => Promise<FacecamSearchResult>
   cancelFacecam: (searchId: string) => Promise<void>
+  detectSpeech: (request: SpeechRequest, jobId: string) => Promise<SpeechRange[]>
   transcribeClip: (request: TranscribeRequest, jobId: string) => Promise<CaptionDocument>
   /** Tells the engine which clip's cached preview files must not be evicted */
   setOpenClip: (clipId: string | null) => void

@@ -310,20 +310,7 @@ export class ModelManager {
     }
   }
 
-  /**
-   * Downloads the requested Whisper model (plus Silero VAD if missing) with SHA-256 verification.
-   */
-  async ensureModel(
-    modelId: WhisperModelId,
-    jobId: string,
-    onProgress: (progress: JobProgress) => void
-  ): Promise<void> {
-    const spec = WHISPER_MODELS[modelId]
-    if (!spec) {
-      throw new Error(`Unknown Whisper model: ${modelId}`)
-    }
-
-    // Download lightweight Silero VAD first (0.89 MB) if missing
+  async ensureDetector(jobId: string, onProgress: (progress: JobProgress) => void): Promise<void> {
     const vadPath = getVadModelFilePath(this.modelsDir)
     if (!existsSync(vadPath)) {
       await this.downloadVerifiedFile({
@@ -337,6 +324,22 @@ export class ModelManager {
         onProgress
       })
     }
+  }
+
+  /**
+   * Downloads the requested Whisper model (plus Silero VAD if missing) with SHA-256 verification.
+   */
+  async ensureModel(
+    modelId: WhisperModelId,
+    jobId: string,
+    onProgress: (progress: JobProgress) => void
+  ): Promise<void> {
+    const spec = WHISPER_MODELS[modelId]
+    if (!spec) {
+      throw new Error(`Unknown Whisper model: ${modelId}`)
+    }
+
+    await this.ensureDetector(jobId, onProgress)
 
     const modelPath = getModelFilePath(this.modelsDir, modelId)
     await this.downloadVerifiedFile({

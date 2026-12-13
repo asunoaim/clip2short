@@ -1,3 +1,4 @@
+import { outputDuration } from '@shared/pauses'
 import { memo, useEffect, useRef } from 'react'
 import { Pause, Play, SkipBack, SkipForward } from 'lucide-react'
 import type { TrimRange } from '@shared/types'
@@ -12,6 +13,7 @@ import { cn } from '@renderer/lib/cn'
 import type { PlaybackClock } from '@renderer/lib/playbackClock'
 
 interface TrimBarProps {
+  pauseControls: React.ReactNode
   durationSec: number
   playbackClock: PlaybackClock
   videoEl: HTMLVideoElement | null
@@ -28,6 +30,7 @@ interface TrimBarProps {
 }
 
 export const TrimBar = memo(function TrimBar({
+  pauseControls,
   durationSec,
   playbackClock,
   videoEl,
@@ -180,7 +183,7 @@ export const TrimBar = memo(function TrimBar({
     }
   }
 
-  const clipLength = Math.max(0, trim.endSec - trim.startSec)
+  const clipLength = Math.max(0, outputDuration(trim))
   const overShortLimit = clipLength > SHORT_MAX_DURATION_SEC + 0.05
 
   const clientXToSec = (clientX: number): number => {
@@ -304,6 +307,7 @@ export const TrimBar = memo(function TrimBar({
         </div>
 
         <div className="flex items-center gap-4 text-[12px]">
+          {pauseControls}
           <div role="group" aria-label="Select end of recording" className="flex items-center gap-1">
             <span className="mr-1 text-[var(--text-secondary)]">Last</span>
             {[15, 30, 60].map((seconds) => {
@@ -374,6 +378,14 @@ export const TrimBar = memo(function TrimBar({
             className="pointer-events-none block h-full w-full"
           />
 
+          {trim.pauses?.cuts.map((cut) => (
+            <div
+              key={cut.startSec}
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-y-0 border-x border-[var(--border-strong)] bg-black/80"
+              style={{ left: `${cut.startSec / safeDur * 100}%`, width: `${(cut.endSec - cut.startSec) / safeDur * 100}%` }}
+            />
+          ))}
           <div
             style={{ width: `${startPct}%` }}
             className="pointer-events-none absolute inset-y-0 left-0 bg-black/55"

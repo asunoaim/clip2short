@@ -11,6 +11,7 @@ import type {
 } from './types'
 import { isCaptionLanguage } from './types'
 import { sanitizeStoredLayout } from './framing-memory'
+import { validPauseEdit } from './pauses'
 import { sanitizeCaptionStyle } from './captions'
 
 /** Everything needed to reopen or export a library clip exactly as it was left. */
@@ -88,6 +89,8 @@ export function sanitizeSession(raw: unknown, expectedPath: string): ClipSession
       : null
   if (!metadata || !layout || !trim || !captionStyle) return null
   if (trim.endSec > metadata.durationSec + 0.5) return null
+  const pauses = (raw.trim as TrimRange).pauses
+  if (pauses && validPauseEdit(pauses, trim)) trim.pauses = pauses
   const audioMix = (Array.isArray(raw.audioMix) ? raw.audioMix : []).filter(
     (m): m is AudioMixEntry =>
       isObj(m) && isNum(m.audioIndex) && isNum(m.gain) && typeof m.enabled === 'boolean'
