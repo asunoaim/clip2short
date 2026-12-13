@@ -14,6 +14,8 @@ Turn widescreen gameplay into vertical clips for Shorts, Reels or TikTok. Keep y
 4. **Check the sound.** If OBS recorded your mic and game separately, adjust each track. Open **Captions** to transcribe the selection and correct individual words.
 5. **Export.** Press `Ctrl+E`. Clip2Short reads the original recording and saves a 1080 × 1920 MP4 beside it. To save elsewhere, open **Advanced Export**.
 
+In a source build, press `?` or click the keyboard icon in the title bar to see the editor shortcuts. Press `Esc` to return to the editor.
+
 ## Trim a long recording
 
 In a source build, scroll over the waveform to zoom around the pointer. Hold Shift and scroll to pan, or drag the bar above the time markers. **Fit selection** fills the timeline with the selected range. **Whole clip** shows the entire recording. Neither changes the export.
