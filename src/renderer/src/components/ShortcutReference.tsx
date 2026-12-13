@@ -9,7 +9,7 @@ const groups = [
       ['Play or pause', 'Space'],
       ['Pause', 'K'],
       ['Back or forward 2 seconds', 'J / L'],
-      ['Previous or next frame', '← / →'],
+      ['Previous or next source frame', '← / →'],
       ['Back or forward 1 second', 'Shift + ← / →']
     ]
   },
@@ -18,9 +18,25 @@ const groups = [
     rows: [
       ['Set start at playhead', 'I'],
       ['Set end at playhead', 'O'],
-      ['Move focused handle 1 frame', '← / →'],
+      ['Move handle 1 source frame', '← / →'],
       ['Move focused handle 1 second', 'Shift + ← / →'],
-      ['Step 1 frame in Start or End', '↑ / ↓']
+      ['Start or End by 1 source frame', '↑ / ↓']
+    ]
+  },
+  {
+    title: 'Timeline and preview',
+    rows: [
+      ['Zoom at pointer on waveform', 'Wheel'],
+      ['Pan when zoomed in', 'Shift + Wheel'],
+      ['Leave expanded preview', 'Esc']
+    ]
+  },
+  {
+    title: 'Sliders and text',
+    rows: [
+      ['Fine adjustment when available', 'Shift + Drag'],
+      ['Reset a slider', 'Double-click'],
+      ['Cancel a time or word edit', 'Esc']
     ]
   },
   {
@@ -58,7 +74,7 @@ export function ShortcutReference({ open, onClose, returnFocus }: {
         <Dialog.Popup
           initialFocus={title}
           finalFocus={returnFocus}
-          className="fixed left-1/2 top-1/2 z-50 max-h-[calc(100dvh-32px)] w-[688px] max-w-[calc(100vw-32px)] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-lg border border-[var(--border-strong)] bg-[var(--surface-base)] text-[var(--text-primary)]"
+          className="fixed left-1/2 top-1/2 z-50 max-h-[calc(100dvh-32px)] w-[760px] max-w-[calc(100vw-32px)] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-lg border border-[var(--border-strong)] bg-[var(--surface-base)] text-[var(--text-primary)]"
         >
           <div className="flex items-center justify-between border-b border-[var(--border-hairline)] py-2 pl-4 pr-2">
             <Dialog.Title ref={title} tabIndex={-1} className="text-[15px] font-semibold outline-none">
@@ -78,7 +94,7 @@ export function ShortcutReference({ open, onClose, returnFocus }: {
                 <h3 className="mb-1 text-[13px] font-semibold">{title}</h3>
                 <dl>
                   {rows.map(([action, keys]) => (
-                    <div key={action} className="flex min-h-8 items-center justify-between gap-2 text-[12px]">
+                    <div key={action} className="flex min-h-7 items-center justify-between gap-2 text-[12px]">
                       <dt className="text-[var(--text-secondary)]">{action}</dt>
                       <dd className="flex shrink-0 items-center gap-1">
                         {keys.split(' ').map((key, index) => key === '+' || key === '/' ? (

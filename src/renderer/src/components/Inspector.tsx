@@ -34,6 +34,7 @@ interface InspectorProps {
   layout: LayoutConfig
   audioTracks: AudioTrackInfo[]
   audioAnalysis?: AudioTrackAnalysis[]
+  initialMix?: AudioMixEntry[]
   audioMix: AudioMixEntry[]
   soloTrack: number | null
   onSoloTrack?: (index: number | null) => void
@@ -105,6 +106,7 @@ export const Inspector = memo(function Inspector({
   audioTracks,
   audioAnalysis,
   audioMix,
+  initialMix,
   soloTrack,
   onSoloTrack,
   captionSourceIndex,
@@ -164,6 +166,11 @@ export const Inspector = memo(function Inspector({
     layout.mode === 'pip' ||
     (layout.mode === 'wide-blur' && layout.wideBlurShowCam !== false)
   const suggesting = facecamStatus === 'suggested'
+
+  const canResetMix = initialMix?.some((item) => {
+    const current = audioMix.find(m => m.audioIndex === item.audioIndex)
+    return current?.enabled !== item.enabled || current?.gain !== item.gain
+  })
 
   const toggleTrack = (audioIndex: number) => {
     onAudioMixChange(
@@ -500,12 +507,24 @@ export const Inspector = memo(function Inspector({
               </span>
             </div>
 
+            {audioTracks.length > 0 && (
+              <div className="mt-1 text-[12px] text-[var(--text-muted)]">
+                <p>Volume and mute affect the export.{audioTracks.length > 1 && ' The mic selects speech for captions and pauses.'}</p>
+                {initialMix?.some(m => !m.enabled) ? (
+                  <p>The starting mix uses the combined track to avoid echo.</p>
+                ) : initialMix?.some(m => m.gain === 0.63) ? (
+                  <p>Game starts at 63% so speech is easier to hear.</p>
+                ) : null}
+                {initialMix && canResetMix && <button type="button" className={smallButton + ' mt-1'}
+                  onClick={() => onAudioMixChange(initialMix)}>Restore starting mix</button>}
+              </div>
+            )}
             {soloTrack !== null && <p role="status" className="mt-1 text-[12px] text-[var(--text-secondary)]">
               Previewing {audioTracks.find(track => track.audioIndex === soloTrack)?.title} only. Export uses the full mix.
             </p>}
             <div className="mt-2 flex flex-col gap-2">
               {audioTracks.length === 0 ? (
-                <p className="text-[12px] text-[var(--text-muted)]">No audio stream detected.</p>
+                <p className="text-[12px] text-[var(--text-muted)]">This recording has no audio.</p>
               ) : (
                 audioTracks.map((track) => {
                   const mix = audioMix.find((m) => m.audioIndex === track.audioIndex) ?? {
@@ -516,6 +535,7 @@ export const Inspector = memo(function Inspector({
                   const analysis = audioAnalysis?.find((a) => a.audioIndex === track.audioIndex)
                   const solo = soloTrack === track.audioIndex
                   const badge = roleBadgeLabel(analysis?.role)
+                  const showBadge = badge && !track.title.toLowerCase().includes(badge.toLowerCase())
                   const isCaptionSource = captionSourceIndex === track.audioIndex
 
                   return (
@@ -531,7 +551,7 @@ export const Inspector = memo(function Inspector({
                           >
                             {track.title}
                           </span>
-                          {badge && (
+                          {showBadge && (
                             <span className="shrink-0 whitespace-nowrap rounded border border-[var(--border-hairline)] bg-[var(--surface-raised)] px-1 py-0.5 text-[11px] text-[var(--text-secondary)]">
                               {badge}
                             </span>

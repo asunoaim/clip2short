@@ -52,6 +52,21 @@ export function parseTrimTime(text: string): number | null {
 
 export type Edge = 'start' | 'end'
 
+export function stepFrame(seconds: number, frames: number, fps: number) {
+  const rate = Number.isFinite(fps) && fps > 0 ? fps : 30
+  // Seek times can come back from the player rounded to microseconds.
+  return (Math.round(seconds * rate) + frames) / rate
+}
+
+export function trimError(time: number | null, edge: Edge, trim: TrimRange, duration: number) {
+  if (time === null) return 'Enter seconds or a time like 1:02.500.'
+  if (time < 0 || time > duration) return 'Choose a time from 0 to ' + trimTime(duration) + '.'
+  if (moveEdge(trim, edge, time, duration)[edge === 'start' ? 'startSec' : 'endSec'] !== time) {
+    return duration < 0.5 ? 'This clip is too short to trim.' : 'Leave at least 0.5 seconds between Start and End.'
+  }
+  return null
+}
+
 export function moveEdge(trim: TrimRange, edge: Edge, time: number, duration: number) {
   const minimum = Math.min(0.5, duration)
   const { startSec, endSec } = trim

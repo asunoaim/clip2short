@@ -20,7 +20,7 @@ Press `?` or click the keyboard icon in the title bar to see the editor shortcut
 
 Scroll over the waveform to zoom around the pointer. Hold Shift and scroll to pan, or drag the bar above the time markers. **Zoom to selection** fills the timeline with the selected range. **Zoom out to full clip** shows the entire recording. Neither changes the export.
 
-Type seconds or a time such as `1:02:03.500` into **Start** or **End** and press Enter. Use Up or Down in either field to move one source frame. You can also select a trim handle and press Left or Right. Hold Shift with Left or Right to move one second.
+Type seconds or a time such as `1:02:03.500` into **Start** or **End** and press Enter. Use Up or Down in either field to move one source frame. The player arrows step at the same rate. A lower frame rate preview can show the same image on adjacent steps. Export reads the original recording. You can also select a trim handle and press Left or Right. Hold Shift with Left or Right to move one second.
 
 ## Resume a draft
 
@@ -42,7 +42,7 @@ Choose **Show in folder** to find a finished video. If a name already exists, th
 
 ## Check the microphone
 
-Use the headphones beside a track to hear it alone during playback. Click again to hear the full mix. Solo only affects the preview. The microphone button selects the track for captions and new pause scans. The app remembers your choice for that recording.
+Use the headphones beside a track to hear it alone during playback. Click again to hear the full mix. Solo only affects the preview. Volume and mute also change the saved video. Choose **Restore starting mix** to undo all level and mute changes. The microphone button selects the track for captions and new pause scans. The app remembers your choice for that recording.
 
 If the app cannot identify a microphone, it leaves separate tracks at their original volume. Check the mix before exporting.
 
@@ -50,9 +50,9 @@ If the app cannot identify a microphone, it leaves separate tracks at their orig
 
 Choose **Shorten pauses** beside the timeline. Pick the microphone track if the recording has separate tracks, then choose **Find pauses**. The app includes a 0.9 MB speech detector and scans on your PC.
 
-Clip2Short keeps one second on each side of a pause by default. Adjust the slider between zero and two seconds. Play any proposed join to hear the cut. Choose **Keep** beside a pause you want to leave in, then **Apply cuts**. Playback skips the shaded gaps.
+Clip2Short keeps one second on each side of a pause by default. Adjust the slider between zero and two seconds. Press play beside a proposed cut to hear it. Choose **Keep pause** to leave that pause in, then **Apply cuts**. Dashed gaps are suggestions. Playback and export skip the striped gaps.
 
-Open the pause panel again and choose **Restore** beside a cut to bring back that pause. **Remove cuts** restores them all. Clip2Short can reuse the scan when you trim within the scanned range. If you expand the selection beyond that range, choose **Scan selection** to check the new audio.
+Open the pause panel again and choose **Restore pause** beside a cut to bring it back. **Restore all pauses** brings them all back. You can reopen **Review suggestions** without reapplying any cuts. Clip2Short can reuse the scan when you trim within the scanned range. If you expand the selection beyond that range, choose **Scan selection** to check the new audio.
 
 ## Choose a layout
 
