@@ -2183,6 +2183,7 @@ export function App() {
     [commitSnapshot]
   )
 
+  const sourceAspect = clip ? clip.metadata.width / Math.max(1, clip.metadata.height) : 0
   const pendingFileName = pendingOpenClipPath
     ? (pendingOpenClipPath.split(/[\\/]/).pop() ?? pendingOpenClipPath)
     : null
@@ -2438,8 +2439,12 @@ export function App() {
                 />
               </div>
 
-              <div className="relative flex min-w-0 flex-1 bg-[var(--surface-backdrop)]">
-                <div className={expanded ? 'contents' : 'relative flex min-w-0 flex-1 flex-col'}>
+              <div
+                className="preview-stage relative flex min-w-0 flex-1 flex-wrap content-center items-center justify-center bg-[var(--surface-backdrop)] p-4"
+                style={{ '--source-aspect': sourceAspect } as React.CSSProperties}
+                data-wide-source={sourceAspect >= 4 / 3 || undefined}
+              >
+                <div className={expanded ? 'contents' : 'preview-pane preview-source min-w-0'}>
                   <div className={expanded ? 'hidden' : 'contents'}>
                     <CropCanvas
                       poster={poster}

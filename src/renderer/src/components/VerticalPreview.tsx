@@ -4,6 +4,7 @@ import type { CaptionDocument, CaptionStyleConfig, LayoutConfig, TrimRange } fro
 import {
   OUTPUT_HEIGHT,
   OUTPUT_WIDTH,
+  clamp,
   getPipDestRect,
   getPreviewBlurSigma,
   getSplitDimensions,
@@ -14,6 +15,8 @@ import { getHudDestRect, getHudSourceRect } from '@shared/hud'
 import { groupWordsIntoCues } from '@shared/captions'
 import { getCaptionBandRect, getCaptionFrameKey, renderCaptions } from '@shared/caption-renderer'
 import { ensureCaptionFontLoaded, isCaptionFontLoaded } from '@renderer/lib/captionFonts'
+import { cn } from '@renderer/lib/cn'
+import { observePreviewWidth } from '@renderer/lib/previewSize'
 import type { PlaybackClock } from '@renderer/lib/playbackClock'
 
 // Approximate percentages of the picture. App controls vary by device and caption length.
@@ -62,7 +65,6 @@ interface VerticalPreviewProps {
 }
 
 const MIN_PREVIEW_W = 360
-const MIN_PREVIEW_H = 640
 
 /**
  * Draws the blurred full-bleed background exactly the way the export builds it:
@@ -171,38 +173,12 @@ export const VerticalPreview = memo(function VerticalPreview({
   const captionCacheHasPixelsRef = useRef<boolean>(false)
   const containerRef = useRef<HTMLDivElement | null>(null)
   const [fontReadyVersion, setFontReadyVersion] = useState(0)
-  const [canvasDims, setCanvasDims] = useState<{ w: number; h: number }>({
-    w: MIN_PREVIEW_W,
-    h: MIN_PREVIEW_H
-  })
+  const previewWidthRef = useRef(MIN_PREVIEW_W)
   const [draggingCaptionY, setDraggingCaptionY] = useState(false)
   const [hoveringCaptionBand, setHoveringCaptionBand] = useState(false)
   const dragStartRef = useRef<{ startClientY: number; startPosY: number; latestPosY: number } | null>(
     null
   )
-
-  useEffect(() => {
-    const container = containerRef.current
-    if (!container) return
-
-    const syncBackingSize = () => {
-      const rect = container.getBoundingClientRect()
-      if (rect.width <= 0 || rect.height <= 0) return
-      const dpr = Math.min(2, Math.max(1, window.devicePixelRatio || 1))
-      const nextW = Math.max(MIN_PREVIEW_W, Math.min(OUTPUT_WIDTH, Math.round(rect.width * dpr)))
-      const nextH = Math.max(MIN_PREVIEW_H, Math.min(OUTPUT_HEIGHT, Math.round((nextW * 16) / 9)))
-      setCanvasDims((prev) => (prev.w === nextW && prev.h === nextH ? prev : { w: nextW, h: nextH }))
-    }
-
-    syncBackingSize()
-    const observer = new ResizeObserver(syncBackingSize)
-    observer.observe(container)
-    window.addEventListener('resize', syncBackingSize)
-    return () => {
-      observer.disconnect()
-      window.removeEventListener('resize', syncBackingSize)
-    }
-  }, [])
 
   const precomputedCues = useMemo(
     () =>
@@ -232,7 +208,6 @@ export const VerticalPreview = memo(function VerticalPreview({
     captionDoc,
     captionStyle,
     precomputedCues,
-    canvasDims,
     fontReadyVersion
   })
   stateRef.current = {
@@ -241,7 +216,6 @@ export const VerticalPreview = memo(function VerticalPreview({
     captionDoc,
     captionStyle,
     precomputedCues,
-    canvasDims,
     fontReadyVersion
   }
 
@@ -263,12 +237,11 @@ export const VerticalPreview = memo(function VerticalPreview({
       captionDoc: curDoc,
       captionStyle: curStyle,
       precomputedCues: curCues,
-      canvasDims: dims,
       fontReadyVersion: curFontVersion
     } = stateRef.current
 
-    const previewW = dims.w
-    const previewH = dims.h
+    const previewW = previewWidthRef.current
+    const previewH = Math.round(previewW * OUTPUT_HEIGHT / OUTPUT_WIDTH)
     if (canvas.width !== previewW || canvas.height !== previewH) {
       canvas.width = previewW
       canvas.height = previewH
@@ -482,7 +455,18 @@ export const VerticalPreview = memo(function VerticalPreview({
 
   useEffect(() => {
     drawFrame()
-  }, [layout, trim, captionDoc, captionStyle, precomputedCues, canvasDims, fontReadyVersion, drawFrame])
+  }, [layout, trim, captionDoc, captionStyle, precomputedCues, fontReadyVersion, drawFrame])
+
+  useEffect(() => {
+    const canvas = canvasRef.current
+    if (!canvas) return
+    return observePreviewWidth(canvas, (width) => {
+      const next = clamp(width, MIN_PREVIEW_W, OUTPUT_WIDTH)
+      if (next === previewWidthRef.current) return
+      previewWidthRef.current = next
+      drawFrame()
+    })
+  }, [drawFrame])
 
   useEffect(() => {
     const canvas = canvasRef.current
@@ -598,14 +582,15 @@ export const VerticalPreview = memo(function VerticalPreview({
   }
 
   return (
-    <div className={expanded
-      ? 'relative flex min-w-0 flex-1 items-center justify-center p-2'
-      : 'flex w-[clamp(200px,24vw,304px)] shrink-0 flex-col items-center justify-center border-l border-[var(--border-hairline)] bg-[var(--surface-backdrop)] px-4 py-3'}>
-      <div className={`flex items-center justify-between text-[12px] text-[var(--text-secondary)] ${expanded ? 'absolute right-4 top-3 gap-2' : 'mb-2 w-full gap-1'}`}>
-        <span title="1080×1920" className={expanded ? 'tabular-nums text-[var(--text-muted)]' : undefined}>
-          {expanded ? '1080×1920' : '9:16 Preview'}
+    <div className={expanded ? 'contents' : 'preview-pane preview-output @container'}>
+      <div className={cn(
+        'flex items-center justify-between text-[12px] text-[var(--text-secondary)]',
+        expanded ? 'absolute right-4 top-3 gap-2' : 'preview-toolbar gap-1'
+      )}>
+        <span title="1080×1920" className={expanded ? 'tabular-nums text-[var(--text-muted)]' : 'min-w-0 truncate'}>
+          {expanded ? '1080×1920' : <>9:16<span className="@max-[200px]:hidden"> Preview</span></>}
         </span>
-        <div className="flex items-center gap-1">
+        <div className="flex shrink-0 items-center gap-1">
           <select
             aria-label="Platform safe areas"
             title="Shaded areas show where app controls may cover the video. Guides never export."
@@ -643,25 +628,15 @@ export const VerticalPreview = memo(function VerticalPreview({
           if (!dragStartRef.current) setHoveringCaptionBand(false)
         }}
         title={canDragCaptions ? 'Drag captions vertically to reposition' : undefined}
-        // Width is capped by the available height so the box always stays exactly 9:16
-        // (a max-height alone would squash the preview in wide but short windows).
-        style={{ maxWidth: expanded ? 'min(calc(100% - 460px), calc((100dvh - 168px) * 9 / 16))' : 'calc((100dvh - 216px) * 9 / 16)' }}
-        className={`group/preview relative aspect-[9/16] w-full ${
-          draggingCaptionY
-            ? 'cursor-ns-resize'
-            : hoveringCaptionBand
-              ? 'cursor-ns-resize'
-              : ''
-        }`}
+        className={cn(
+          'group/preview relative aspect-[9/16] w-full',
+          expanded && 'preview-expanded',
+          (draggingCaptionY || hoveringCaptionBand) && 'cursor-ns-resize'
+        )}
       >
         {/* Only the picture is clipped, so handles at its edge stay grabbable */}
-        <div className="h-full w-full overflow-hidden rounded-lg border border-[var(--border-strong)] bg-[var(--surface-base)]">
-          <canvas
-            ref={canvasRef}
-            width={canvasDims.w}
-            height={canvasDims.h}
-            className="block h-full w-full"
-          />
+        <div className="absolute inset-0 overflow-hidden rounded-lg bg-[var(--surface-base)] outline -outline-offset-1 outline-[var(--border-strong)]">
+          <canvas ref={canvasRef} className="block h-full w-full" />
         </div>
         {overlay}
         {guide !== 'Off' && <SafeAreas platform={guide} />}
