@@ -1,8 +1,9 @@
+import { checkForUpdates, downloadUpdate } from './updates'
 import { outputDuration } from '@shared/pauses'
 import { randomUUID } from 'node:crypto'
 import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs'
-import { open as openFile, stat as statFileAsync, type FileHandle } from 'node:fs/promises'
-import { execFile } from 'node:child_process'
+import { open as openFile, rm, stat as statFileAsync, type FileHandle } from 'node:fs/promises'
+import { execFile, spawn } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { dirname, extname, join, resolve, sep } from 'node:path'
 import {
@@ -695,6 +696,35 @@ function createWindow(): void {
 }
 
 function registerIpcHandlers(): void {
+  ipcMain.handle('app:check-updates', async () => ({
+    ...await checkForUpdates(app.getVersion()),
+    canInstall: app.isPackaged && process.platform === 'win32'
+  }))
+  const installer = join(app.getPath('userData'), 'Clip2Short-Update.exe')
+  let updating = false
+  const cleanup = rm(installer, { force: true }).catch(() => {})
+  const blocked = () => appQuitting || closeGuard.updateBlocked || isCloseGuardActive(closeGuard)
+  ipcMain.handle('app:install-update', async (event, version: string) => {
+    const win = mainWindow
+    if (!app.isPackaged || process.platform !== 'win32' || !win || event.sender !== win.webContents) {
+      throw new Error('Updates require an installed Windows build')
+    }
+    if (updating || blocked()) return 'blocked'
+    updating = true
+    try {
+      await cleanup
+      await downloadUpdate(app.getVersion(), version, installer, (percent) => {
+        if (!event.sender.isDestroyed()) event.sender.send('app:update-progress', percent)
+      })
+      if (blocked() || win.isDestroyed()) return 'blocked'
+      win.setEnabled(false)
+      pendingInstaller = installer
+      app.quit()
+      return 'restarting'
+    } finally {
+      if (!pendingInstaller) updating = false
+    }
+  })
   ipcMain.handle('engine:capabilities', () => callEngine({ type: 'capabilities' }))
 
   ipcMain.handle('dialog:open-clip', async () => {
@@ -1177,6 +1207,7 @@ app.whenReady().then(() => {
 })
 
 let engineShutdownComplete = false
+let pendingInstaller: string | undefined
 app.on('before-quit', (event) => {
   if (engineShutdownComplete || !hasSingleInstanceLock) return
   // A quit that didn't start by closing the window (for example a menu Exit): send it through
@@ -1200,6 +1231,22 @@ app.on('before-quit', (event) => {
   for (const stop of Array.from(facecamSearches.values())) stop()
   void Promise.allSettled([shutdownEngineGracefully(), library?.flush()]).finally(() => {
     engineShutdownComplete = true
+    if (pendingInstaller) {
+      // Start setup only after the engine has stopped and draft writes have finished.
+      const setup = spawn(pendingInstaller, ['/S', '--updated', '--force-run'], {
+        detached: true, stdio: 'ignore', cwd: app.getPath('userData')
+      })
+      setup.once('error', () => {
+        dialog.showErrorBox('Update failed', 'Windows could not start the installer. Clip2Short will reopen.')
+        app.relaunch()
+        app.quit()
+      })
+      setup.once('spawn', () => {
+        setup.unref()
+        app.quit()
+      })
+      return
+    }
     app.quit()
   })
 })

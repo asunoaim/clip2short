@@ -28,6 +28,13 @@ function invoke<T = unknown>(channel: string, ...args: unknown[]): Promise<T> {
 
 const api: Clip2ShortApi = {
   getPathForFile: (file: File) => webUtils.getPathForFile(file),
+  checkForUpdates: () => invoke('app:check-updates'),
+  installUpdate: (version) => invoke('app:install-update', version),
+  onUpdateProgress: (cb) => {
+    const handler = (_ev: Electron.IpcRendererEvent, percent: number) => cb(percent)
+    ipcRenderer.on('app:update-progress', handler)
+    return () => ipcRenderer.removeListener('app:update-progress', handler)
+  },
   getCapabilities: () => invoke('engine:capabilities'),
   openFileDialog: () => invoke('dialog:open-clip'),
   pickOutputFolder: (currentDir?: string) => invoke('dialog:pick-output-folder', currentDir),
@@ -78,6 +85,7 @@ const api: Clip2ShortApi = {
   },
   setCloseGuard: (state: CloseGuardState) => {
     ipcRenderer.send('app:set-close-guard', {
+      updateBlocked: state.updateBlocked,
       hasUnexportedEdits: state.hasUnexportedEdits,
       isExporting: state.isExporting,
       fileName: state.fileName

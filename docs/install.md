@@ -14,6 +14,14 @@ Compare the full hash with the one in `SHA256SUMS.txt`. Uppercase and lowercase 
 
 Run the installer and choose a destination. Open Clip2Short from the Start menu.
 
+## Check for updates
+
+Clip2Short checks GitHub in the background when it starts. A prompt appears only if a newer stable version is available. Select **Update and restart** to download the Windows installer, verify its size and checksum, install the update and reopen the app. Windows may ask for permission.
+
+Select **Later** to dismiss the prompt. **Update available** stays in the title bar so you can reopen it. To check manually, select **Check for updates** beside the keyboard shortcuts button. In a narrow editor window, look for the circular arrows.
+
+Versions 0.1.0 and 0.2.0 need one manual upgrade to a release with this button. Source builds can check for updates, but only installed copies can run the installer.
+
 ## What stays on your PC
 
 Clip2Short reads your recording and creates a local preview. It keeps recent previews, audio analysis and thumbnails so clips can reopen faster. The library stores file paths and saved edits locally. Local error logs can include file names and paths.

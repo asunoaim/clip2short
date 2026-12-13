@@ -1,4 +1,5 @@
 import { memo } from 'react'
+import { UpdateButton } from './UpdateButton'
 import { Download, FolderOpen, Keyboard, Redo2, Undo2 } from 'lucide-react'
 import appIcon from '../../../../assets/icon.svg'
 import { Tooltip } from '@base-ui/react/tooltip'
@@ -6,6 +7,7 @@ import { middleTruncateFilename } from '@shared/timecode'
 import { cn } from '@renderer/lib/cn'
 
 interface TitleBarProps {
+  updateBlocked: boolean
   shortName: string
   shortCount: number
   shortsDisabled: boolean
@@ -67,6 +69,7 @@ function IconHintButton({
 }
 
 export const TitleBar = memo(function TitleBar({
+  updateBlocked,
   shortName, shortCount, shortsDisabled, onShorts,
   fileName,
   draftStatus,
@@ -121,6 +124,7 @@ export const TitleBar = memo(function TitleBar({
       </div>
 
       <div className="flex shrink-0 items-center gap-2">
+        <UpdateButton compact={canExport} blocked={updateBlocked} />
         <IconHintButton label="Keyboard shortcuts" shortcut="?" onClick={onShortcuts}>
           <Keyboard className="size-4" strokeWidth={1.5} />
         </IconHintButton>

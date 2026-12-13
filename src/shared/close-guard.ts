@@ -3,6 +3,7 @@
  * Clip2Short has no project files: an edit counts as saved once it has been exported.
  */
 export interface CloseGuardState {
+  updateBlocked?: boolean
   /** A clip is open and has changes made since it was opened or last exported */
   hasUnexportedEdits: boolean
   /** An export is encoding right now (closing stops it and deletes the unfinished file) */
@@ -25,6 +26,7 @@ export function sanitizeCloseGuardState(raw: unknown): CloseGuardState {
       ? data.fileName.trim().slice(0, 260)
       : null
   return {
+    updateBlocked: data.updateBlocked === true,
     hasUnexportedEdits: data.hasUnexportedEdits === true,
     isExporting: data.isExporting === true,
     fileName
