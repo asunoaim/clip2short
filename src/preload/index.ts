@@ -50,6 +50,9 @@ const api: Clip2ShortApi = {
   cancelLibraryThumb: (jobId: string) => invoke('library:cancel-thumb', jobId),
   checkLibraryClip: (path: string) => invoke('library:check', path),
   getLibraryThumb: (key: string, jobId: string) => invoke('library:thumb', key, jobId),
+  recentDrafts: () => invoke('library:drafts'),
+  draftSource: (key: string) => invoke('library:draft-source', key),
+  removeDraft: (key: string) => invoke('library:remove-draft', key),
   openLibraryClip: (path: string, durationSec: number) => invoke('library:open', path, durationSec),
   saveClipSession: (key: string, session: ClipSession, edited: boolean) =>
     invoke('library:save-session', key, session, edited),

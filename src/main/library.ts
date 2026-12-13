@@ -28,6 +28,7 @@ import {
   normalizePath,
   parseLibraryFile,
   pickPrunableSessions,
+  type RecentDraft,
   type ClipCheck,
   type LibraryClip,
   type LibraryFile,
@@ -68,6 +69,7 @@ async function isLocked(path: string): Promise<boolean> {
 export interface OpenedClip {
   key: string
   session: unknown
+  edited: boolean
 }
 
 export interface LibraryOptions {
@@ -103,6 +105,7 @@ export class Library {
   private commitChain: Promise<void> = Promise.resolve()
   private pendingCommit: LibraryFile | null = null
   private commitInFlight = false
+  private commitFailed = false
 
   constructor(private readonly opts: LibraryOptions) {
     this.filePath = join(opts.userDataPath, 'library.json')
@@ -169,7 +172,9 @@ export class Library {
       try {
         await writeFile(`${this.filePath}.tmp`, JSON.stringify(snapshot), 'utf8')
         await rename(`${this.filePath}.tmp`, this.filePath)
+        this.commitFailed = false
       } catch (err) {
+        this.commitFailed = true
         this.opts.onError(`Could not save the library: ${err instanceof Error ? err.message : String(err)}`)
       } finally {
         this.commitInFlight = false
@@ -396,10 +401,6 @@ export class Library {
     return clean ? raw : null
   }
 
-  /**
-   * Called after a clip was imported. Clips inside the library folder, and any clip that already has
-   * saved edits, keep saving; other clips return null and behave like before the library existed.
-   */
   async openClip(path: string, durationSec: number): Promise<OpenedClip | null> {
     this.openKey = null
     let st
@@ -423,7 +424,7 @@ export class Library {
         // Opens with whatever was readable; the original session is untouched
       }
     }
-    if (!session && !(await this.isInLibrary(path))) return null
+    if (this.unreadable.has(key)) return null
     const clips = { ...this.file.clips }
     const old = clips[key] ?? (renamedFrom && session ? clips[renamedFrom] : undefined)
     if (renamedFrom && session) delete clips[renamedFrom]
@@ -435,16 +436,44 @@ export class Library {
         [key]: { ...old, path, sizeBytes: st.size, mtimeMs: st.mtimeMs, durationSec }
       }
     })
-    return { key, session }
+    return { key, session, edited: !!session && old?.edited === true }
   }
 
-  private async isInLibrary(path: string): Promise<boolean> {
-    if (!this.file.folder) return false
+  async recentDrafts(): Promise<RecentDraft[]> {
+    await this.flush()
+    return Object.entries(this.file.clips)
+      .flatMap(([key, record]) => record.edited && record.savedAt
+        ? [{ key, path: record.path, name: basename(record.path), savedAt: record.savedAt }]
+        : [])
+      .sort((a, b) => b.savedAt - a.savedAt)
+  }
+
+  async draftSource(key: string): Promise<string | null> {
+    const record = isClipKey(key) && this.file.clips[key]
+    if (!record || !record.edited) return null
     try {
-      return isInsideFolder(await realpath(this.file.folder), await realpath(dirname(path)))
+      const st = await stat(record.path)
+      if (clipKey(record.path, st.size, st.mtimeMs) !== key) return null
+      await stat(this.sessionPath(key))
+      return record.path
     } catch {
-      return false
+      return null
     }
+  }
+
+  async removeDraft(key: string): Promise<boolean> {
+    if (!isClipKey(key)) return false
+    await this.saving.get(key)
+    if (!this.file.clips[key]?.edited || this.loadFailed) return false
+    try {
+      await unlink(this.sessionPath(key))
+    } catch (err) {
+      if (errorCode(err) !== 'ENOENT') return false
+    }
+    const clips = { ...this.file.clips }
+    delete clips[key]
+    await this.commitAsync({ ...this.file, clips })
+    return !this.commitFailed
   }
 
   private async findRenamed(
@@ -499,7 +528,7 @@ export class Library {
 
   private async write(key: string, session: object, edited: boolean): Promise<number | false> {
     const record = this.file.clips[key]
-    if (!record || this.unreadable.has(key)) return false
+    if (this.loadFailed || !record || this.unreadable.has(key)) return false
     try {
       const st = await stat(record.path)
       if (st.size !== record.sizeBytes || st.mtimeMs !== record.mtimeMs) return false
@@ -520,7 +549,8 @@ export class Library {
     await writeFile(`${target}.tmp`, JSON.stringify({ ...session, edited: stillEdited }), 'utf8')
     await rename(`${target}.tmp`, target)
     const rev = edited ? (record.rev ?? 0) + 1 : (record.rev ?? 1)
-    await this.patchRecord(key, { rev, ...(stillEdited ? { edited: true } : {}) })
+    await this.patchRecord(key, { rev, ...(stillEdited ? { edited: true, savedAt: Date.now() } : {}) })
+    if (this.commitFailed) return false
     void this.pruneSessions()
     return rev
   }

@@ -39,7 +39,15 @@ export interface LibraryThumb {
 }
 
 /** What the library remembers about a clip that was opened from it. */
+export interface RecentDraft {
+  key: string
+  path: string
+  name: string
+  savedAt: number
+}
+
 export interface LibraryRecord {
+  savedAt?: number
   path: string
   sizeBytes: number
   mtimeMs: number
@@ -128,6 +136,7 @@ function sanitizeRecord(raw: unknown): LibraryRecord | null {
     sizeBytes: d.sizeBytes,
     mtimeMs: d.mtimeMs,
     durationSec: d.durationSec,
+    ...(isNum(d.savedAt) ? { savedAt: d.savedAt } : {}),
     ...(isNum(d.rev) ? { rev: d.rev } : {}),
     ...(isNum(d.exportedRev) ? { exportedRev: d.exportedRev } : {}),
     ...(d.edited === true ? { edited: true } : {})
