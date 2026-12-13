@@ -36,7 +36,9 @@ If the app cannot identify a microphone, it leaves separate tracks at their orig
 
 In a source build, choose **Shorten pauses** beside the timeline. Pick the microphone track if the recording has separate tracks, then choose **Find pauses**. The app includes a 0.9 MB speech detector and scans on your PC.
 
-Clip2Short keeps one second on each side of a pause by default. Adjust the slider between zero and two seconds and check the time saved before you choose **Apply cuts**. Playback skips the shaded gaps. Review the result before exporting, especially if game voices share the microphone track. Choose **Remove cuts** to restore the pauses.
+Clip2Short keeps one second on each side of a pause by default. Adjust the slider between zero and two seconds. Play any proposed join to hear the cut. Choose **Keep** beside a pause you want to leave in, then **Apply cuts**. Playback skips the shaded gaps.
+
+Open the pause panel again and choose **Restore** beside a cut to bring back that pause. **Remove cuts** restores them all. Clip2Short can reuse the scan when you trim within the scanned range. If you expand the selection beyond that range, choose **Scan selection** to check the new audio.
 
 ## Choose a layout
 

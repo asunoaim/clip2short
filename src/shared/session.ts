@@ -90,7 +90,14 @@ export function sanitizeSession(raw: unknown, expectedPath: string): ClipSession
   if (!metadata || !layout || !trim || !captionStyle) return null
   if (trim.endSec > metadata.durationSec + 0.5) return null
   const pauses = (raw.trim as TrimRange).pauses
-  if (pauses && validPauseEdit(pauses, trim)) trim.pauses = pauses
+  if (pauses && validPauseEdit(pauses, trim)) {
+    const { audioIndex, paddingSec, cuts, scan, restored } = pauses
+    trim.pauses = { audioIndex, paddingSec, cuts }
+    if (scan && sanitizeRange(scan) && Array.isArray(scan.speech) && scan.speech.every(sanitizeRange)) {
+      trim.pauses.scan = scan
+    }
+    if (Array.isArray(restored) && restored.every(sanitizeRange)) trim.pauses.restored = restored
+  }
   const audioMix = (Array.isArray(raw.audioMix) ? raw.audioMix : []).filter(
     (m): m is AudioMixEntry =>
       isObj(m) && isNum(m.audioIndex) && isNum(m.gain) && typeof m.enabled === 'boolean'

@@ -149,7 +149,15 @@ export interface SpeechRange {
   endSec: number
 }
 
+export interface PauseScan extends SpeechRange {
+  /** Speech times are relative to the beginning of the scan. */
+  speech: SpeechRange[]
+}
+
 export interface PauseEdit {
+  scan?: PauseScan
+  /** Source intervals the editor chose to keep when adjusting padding. */
+  restored?: SpeechRange[]
   audioIndex: number
   paddingSec: number
   cuts: SpeechRange[]

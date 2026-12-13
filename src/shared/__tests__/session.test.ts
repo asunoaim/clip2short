@@ -48,6 +48,18 @@ describe('clip sessions', () => {
     expect(sanitizeSession(saved, 'clip.mp4')?.trim).toEqual(session.trim)
   })
 
+  it('reopens the scan and restored pauses and discards malformed analysis separately', () => {
+    const cuts = [{ startSec: 3, endSec: 8 }]
+    const scan = { startSec: 0, endSec: 120, speech: [{ startSec: 1, endSec: 2 }] }
+    const restored = [{ startSec: 12, endSec: 16 }]
+    const pauses = { audioIndex: 0, paddingSec: 1, cuts, scan, restored }
+    const saved = { ...session, trim: { ...session.trim, pauses } }
+    expect(sanitizeSession(JSON.parse(JSON.stringify(saved)), 'clip.mp4')?.trim.pauses).toEqual(pauses)
+    scan.speech[0].endSec = -1
+    restored[0].startSec = -1
+    expect(sanitizeSession(saved, 'clip.mp4')?.trim.pauses).toEqual({ audioIndex: 0, paddingSec: 1, cuts })
+  })
+
   it('rejects unusable data and drops damaged words', () => {
     expect(sanitizeSession(null, 'x')).toBeNull()
     expect(sanitizeSession({ ...session, version: 2 }, 'x')).toBeNull()
