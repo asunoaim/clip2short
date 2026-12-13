@@ -1,5 +1,5 @@
 import { memo } from 'react'
-import { Download, FolderOpen, Redo2, Undo2 } from 'lucide-react'
+import { Download, FolderOpen, Keyboard, Redo2, Undo2 } from 'lucide-react'
 import appIcon from '../../../../assets/icon.svg'
 import { Tooltip } from '@base-ui/react/tooltip'
 import { middleTruncateFilename } from '@shared/timecode'
@@ -16,6 +16,7 @@ interface TitleBarProps {
   canRedo: boolean
   canExport: boolean
   isExporting: boolean
+  onShortcuts: (event: React.MouseEvent<HTMLButtonElement>) => void
   onOpenClip: () => void
   onUndo: () => void
   onRedo: () => void
@@ -32,7 +33,7 @@ function IconHintButton({
   label: string
   shortcut?: string
   disabled?: boolean
-  onClick: () => void
+  onClick: (event: React.MouseEvent<HTMLButtonElement>) => void
   children: React.ReactNode
 }) {
   return (
@@ -73,6 +74,7 @@ export const TitleBar = memo(function TitleBar({
   canRedo,
   canExport,
   isExporting,
+  onShortcuts,
   onOpenClip,
   onUndo,
   onRedo,
@@ -118,7 +120,10 @@ export const TitleBar = memo(function TitleBar({
         </span>
       </div>
 
-      <div className="flex shrink-0 items-center">
+      <div className="flex shrink-0 items-center gap-2">
+        <IconHintButton label="Keyboard shortcuts" shortcut="?" onClick={onShortcuts}>
+          <Keyboard className="size-4" strokeWidth={1.5} />
+        </IconHintButton>
         {canExport && (
           <button type="button" onClick={onShorts} disabled={shortsDisabled}
             title={shortsDisabled ? 'Wait for the current job to finish' : 'Manage and export Shorts'}

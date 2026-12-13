@@ -54,6 +54,7 @@ import {
   undoHistory,
   type HistoryStack
 } from '@shared/history'
+import { ShortcutReference } from './components/ShortcutReference'
 import { TitleBar } from './components/TitleBar'
 import { DropZone } from './components/DropZone'
 import { LayoutRail } from './components/LayoutRail'
@@ -357,6 +358,8 @@ function isArrowControlTarget(target: HTMLElement | null): boolean {
 }
 
 export function App() {
+  const [shortcutsOpen, setShortcutsOpen] = useState(false)
+  const shortcutFocus = useRef<HTMLElement | null>(null)
   const [capabilities, setCapabilities] = useState<EngineCapabilities | null>(null)
   const [presets, setPresets] = useState<SavedPreset[]>([])
 
@@ -1907,7 +1910,7 @@ export function App() {
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (document.querySelector('dialog[open]')) return
+      if (shortcutsOpen || shortsOpen || e.isComposing) return
       const target = e.target as HTMLElement | null
       const ctrl = e.ctrlKey || e.metaKey
       if (target?.closest?.('[data-pause-controls]') && !ctrl) return
@@ -1917,6 +1920,17 @@ export function App() {
         if (ctrl && e.key.toLowerCase() === 'o' && !pendingOpenClipPath) {
           e.preventDefault()
           handleOpenDialog()
+        }
+        return
+      }
+
+      if (e.key === '?' && !ctrl && !e.altKey && !pendingOpenClipPath && !isSelectOrComboboxTarget(target)) {
+        e.preventDefault()
+        if (!e.repeat) {
+          shortcutFocus.current = document.activeElement instanceof HTMLElement
+            ? document.activeElement
+            : null
+          setShortcutsOpen(true)
         }
         return
       }
@@ -2019,6 +2033,8 @@ export function App() {
     return () => window.removeEventListener('keydown', onKeyDown, true)
   }, [
     clip,
+    shortcutsOpen,
+    shortsOpen,
     expanded,
     pendingOpenClipPath,
     pendingCaptionsChoice,
@@ -2224,6 +2240,11 @@ export function App() {
             }}
           />
         )}
+        <ShortcutReference
+          open={shortcutsOpen}
+          onClose={() => setShortcutsOpen(false)}
+          returnFocus={shortcutFocus}
+        />
         <TitleBar
           shortName={shorts.name}
           shortCount={1 + shorts.before.length + shorts.after.length}
@@ -2233,6 +2254,10 @@ export function App() {
             handlePauseForEdit()
             setPreviewCut(undefined)
             setShortsOpen(true)
+          }}
+          onShortcuts={(event) => {
+            shortcutFocus.current = event.currentTarget
+            setShortcutsOpen(true)
           }}
           draftStatus={clip ? draftStatus : null}
           fileName={clip?.metadata.fileName ?? null}
