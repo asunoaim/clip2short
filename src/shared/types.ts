@@ -133,7 +133,7 @@ export interface ImportedClip {
   proxyPath: string
   proxyUrl: string
   proxyFps?: number
-  /** 240 normalized amplitude peaks [0..1] for timeline waveform */
+  /** Normalized amplitude peaks [0..1] for timeline waveform */
   waveform: number[]
   /** Per-track normalized waveforms keyed by 0-based audioIndex */
   waveformsByTrack?: Record<number, number[]>

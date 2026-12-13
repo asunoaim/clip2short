@@ -2619,6 +2619,8 @@ export function App() {
             </div>
 
             <TrimBar
+              key={clip.id}
+              fps={clip.metadata.fps}
               pauseControls={
                 <PauseControls
                   key={`${clip.id}:${captionSourceIndex}:${liveSnapshot.trim.startSec}:${liveSnapshot.trim.endSec}`}

@@ -1,0 +1,74 @@
+import type { TrimRange } from './types'
+
+export interface TimelineView {
+  start: number
+  span: number
+}
+
+const clamp = (n: number, min: number, max: number) => Math.max(min, Math.min(max, n))
+
+export function timelineView(duration: number, start: number, span: number): TimelineView {
+  const width = Math.min(duration, Math.max(0.5, span))
+  return { start: clamp(start, 0, duration - width), span: width }
+}
+
+export function zoomAt(view: TimelineView, duration: number, ratio: number, factor: number) {
+  const span = clamp(view.span * factor, Math.min(0.5, duration), duration)
+  return timelineView(duration, view.start + (view.span - span) * ratio, span)
+}
+
+export function position(view: TimelineView, sec: number) {
+  return (sec - view.start) / view.span
+}
+
+export function rulerTicks(view: TimelineView, width: number) {
+  const spacing = view.span * 108 / Math.max(108, width)
+  const step = [0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600]
+    .find((s) => s >= spacing) ?? Math.ceil(spacing / 3600) * 3600
+  const ticks: number[] = []
+  for (let i = Math.ceil(view.start / step); i * step <= view.start + view.span; i++) {
+    ticks.push(i * step)
+  }
+  return ticks
+}
+
+export function trimTime(seconds: number) {
+  const ms = Math.round(seconds * 1000)
+  const hours = Math.floor(ms / 3600000)
+  const mins = Math.floor(ms / 60000) % 60
+  const secs = Math.floor(ms / 1000) % 60
+  const pad = (v: number) => String(v).padStart(2, '0')
+  return (hours ? hours + ':' : '') + pad(mins) + ':' + pad(secs) + '.' + String(ms % 1000).padStart(3, '0')
+}
+
+export function parseTrimTime(text: string): number | null {
+  const value = text.trim()
+  if (!/^(?:\d+:)?(?:\d+:)?\d+(?:\.\d{1,3})?$/.test(value)) return null
+  const parts = value.split(':').map(Number)
+  if (parts.slice(1).some((n) => n >= 60)) return null
+  const seconds = parts.reduce((total, n) => total * 60 + n, 0)
+  return Number.isFinite(seconds) ? seconds : null
+}
+
+export type Edge = 'start' | 'end'
+
+export function moveEdge(trim: TrimRange, edge: Edge, time: number, duration: number) {
+  const minimum = Math.min(0.5, duration)
+  const { startSec, endSec } = trim
+  return edge === 'start'
+    ? { startSec: clamp(time, 0, endSec - minimum), endSec }
+    : { startSec, endSec: clamp(time, startSec + minimum, duration) }
+}
+
+// Each output bar covers its own interval in the original recording.
+export function visiblePeaks(peaks: number[], duration: number, view: TimelineView, bars: number) {
+  const scale = peaks.length / duration
+  const first = view.start * scale
+  const stride = view.span * scale / bars
+  return Array.from({ length: bars }, (_, i) => {
+    const end = Math.min(peaks.length, Math.ceil(first + (i + 1) * stride))
+    let max = 0
+    for (let j = Math.floor(first + i * stride); j < end; j++) max = Math.max(max, peaks[j])
+    return max
+  })
+}
