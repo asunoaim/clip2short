@@ -145,7 +145,7 @@ export function HudPreviewBoxes({
             onBlur={commitKey}
             role="group"
             tabIndex={0}
-            aria-label={`HUD cutout ${i + 1} on the Short. Arrows move it. Shift and arrows resize it. Delete removes it.`}
+            aria-label={`Screen cutout ${i + 1} on the Short. Arrows move it. Shift and arrows resize it. Delete removes it.`}
             onFocus={() => onSelect(cutout.id)}
             onKeyDown={(e) => {
               if (e.key === 'Delete' || e.key === 'Backspace') {
@@ -187,7 +187,7 @@ export function HudPreviewBoxes({
                 selected ? 'block' : 'hidden group-hover:block'
               )}
             >
-              HUD {i + 1}
+              Place {i + 1}
             </span>
             {(['nw', 'ne', 'sw', 'se'] as const).map((corner) => (
               <div

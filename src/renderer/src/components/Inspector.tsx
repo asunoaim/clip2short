@@ -1,4 +1,4 @@
-import { memo, useState } from 'react'
+import { Activity, memo, useState } from 'react'
 import { ChevronDown, FileText, FolderOpen, Headphones, Mic, Volume2, VolumeX, X } from 'lucide-react'
 import { Collapsible } from '@base-ui/react/collapsible'
 import type {
@@ -17,6 +17,7 @@ import type {
 } from '@shared/types'
 import { formatEncoderLabel } from '@shared/ffmpeg-args'
 import { MAX_HUD_CUTOUTS } from '@shared/hud'
+import { cropDescription } from '../lib/layoutLabels'
 import { navigateOptions } from '../lib/editorKeys'
 import { cn } from '@renderer/lib/cn'
 import type { PlaybackClock } from '@renderer/lib/playbackClock'
@@ -57,7 +58,7 @@ interface InspectorProps {
   onApplySuggestedCam: () => void
   onDismissSuggestedCam: () => void
   /** Where the current, still unchanged crop came from (null once the user changes it) */
-  framingNote: 'restored' | 'facecam' | null
+  framingNote: 'restored' | 'facecam' | 'preset' | null
   onResetFraming: () => void
   selectedHudId: string | null
   onSelectHud: (id: string | null) => void
@@ -195,7 +196,6 @@ export const Inspector = memo(function Inspector({
 
   return (
     <aside className="flex w-72 shrink-0 flex-col border-l border-[var(--border-hairline)] bg-[var(--surface-base)] p-3">
-      {/* 2-tab switch: Layout | Captions */}
       <div
         role="tablist"
         aria-label="Inspector sections"
@@ -215,7 +215,7 @@ export const Inspector = memo(function Inspector({
               : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
           )}
         >
-          Layout
+          Video and audio
         </button>
         <button
           type="button"
@@ -245,7 +245,7 @@ export const Inspector = memo(function Inspector({
         </button>
       </div>
 
-      {activeTab === 'captions' ? (
+      <Activity mode={activeTab === 'captions' ? 'visible' : 'hidden'}>
         <CaptionsPanel
           preparing={preparing}
           capabilities={capabilities}
@@ -281,11 +281,16 @@ export const Inspector = memo(function Inspector({
           onMergeWordWithNext={onMergeWordWithNext}
           onSplitWord={onSplitWord}
         />
-      ) : (
-        <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto overflow-x-hidden">
+      </Activity>
+      {activeTab === 'layout' && (
+        <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto overflow-x-hidden [scrollbar-width:thin]">
           <section>
             <div className="flex items-center justify-between gap-2">
-              <h2 className="text-[12px] font-medium text-[var(--text-secondary)]">Framing</h2>
+              <h2 className="mr-auto text-[12px] font-medium text-[var(--text-secondary)]">Framing</h2>
+              {layout.mode !== 'blur' && (
+                <button type="button" className={smallButton} title="Reset framing for this layout. Keep the cutouts, captions and sound."
+                  onClick={onResetFraming}>Reset framing</button>
+              )}
               <button
                 type="button"
                 disabled={preparing || facecamStatus === 'searching'}
@@ -316,28 +321,20 @@ export const Inspector = memo(function Inspector({
               ) : facecamStatus === 'same' && usesFacecam ? (
                 <span>Your cam is already framed</span>
               ) : framingNote ? (
-                <>
-                  <span>{framingNote === 'facecam' ? 'Cam found' : 'Last framing restored'}</span>
-                  <button
-                    type="button"
-                    onClick={onResetFraming}
-                    title="Go back to the default crop for this layout"
-                    className={smallButton}
-                  >
-                    Reset
-                  </button>
-                </>
+                <span>{framingNote === 'facecam' ? 'Cam found' : framingNote === 'preset' ? 'Preset applied'
+                  : 'Reused framing from a clip of the same size'}</span>
               ) : null}
             </div>
 
             <div className="mt-2 flex flex-col gap-1">
-              {usesFacecam && (
-                <p className="text-pretty text-[12px] text-[var(--text-muted)]">
-                  {layout.mode === 'split'
-                    ? 'Drag the edges of the Cam box on the source. The Short follows its shape.'
-                    : 'Drag the edges of the Cam box on the source to set its shape. Drag the cam on the preview to place and size it.'}
-                </p>
-              )}
+              <p className="text-pretty text-[12px] text-[var(--text-muted)]">
+                {layout.mode === 'blur' ? 'Keeps the whole picture. Blur fills any space around it.'
+                  : layout.mode === 'full' ? cropDescription(layout.gameplayRect)
+                  : layout.mode === 'split' ? 'Frame the cam in the source. Drag the divider in the preview to change its height above the game.'
+                  : usesFacecam ? 'Crop the cam in the source. Move or resize it in the preview.'
+                  : 'Adjust the game height over the blurred background. Turn on Show cam to add a camera.'}
+                {layout.mode !== 'blur' && ' Framing stays the same throughout this Short.'}
+              </p>
 
               {layout.mode === 'pip' && (
                 <div className="mt-1">
@@ -438,18 +435,12 @@ export const Inspector = memo(function Inspector({
                   onCommit={(v) => onLayoutCommit({ ...layout, blurStrength: v })}
                 />
               )}
-
-              {layout.mode === 'full' && (
-                <p className="text-pretty text-[12px] text-[var(--text-muted)]">
-                  Drag the vertical frame on the source video to follow the action.
-                </p>
-              )}
             </div>
           </section>
 
           <section className="border-t border-[var(--border-hairline)] pt-3">
             <div className="flex items-center justify-between gap-2">
-              <h2 className="text-[12px] font-medium text-[var(--text-secondary)]">HUD Cutouts</h2>
+              <h2 className="text-[12px] font-medium text-[var(--text-secondary)]">Screen cutouts · {hudCutouts.length}/{MAX_HUD_CUTOUTS}</h2>
               <button
                 type="button"
                 disabled={hudCutouts.length >= MAX_HUD_CUTOUTS}
@@ -460,11 +451,13 @@ export const Inspector = memo(function Inspector({
                 Add cutout
               </button>
             </div>
-            {hudCutouts.length === 0 ? (
-              <p className="mt-1.5 text-pretty text-[12px] text-[var(--text-muted)]">
-                Put the killfeed or minimap anywhere on the Short.
-              </p>
-            ) : (
+            <p className="mt-1.5 text-pretty text-[12px] text-[var(--text-muted)]">
+              {hudCutouts.length === 0
+                ? 'Copy a score or minimap into the Short.'
+                : 'Drag the Copy box over the source. Move its matching Place box in the preview.'}
+              {hudCutouts.length >= MAX_HUD_CUTOUTS && ' Remove one to add another.'}
+            </p>
+            {hudCutouts.length > 0 && (
               <ul className="mt-1.5 flex flex-col gap-0.5">
                 {hudCutouts.map((c, i) => (
                   <li
@@ -481,11 +474,11 @@ export const Inspector = memo(function Inspector({
                       className="flex h-full min-w-0 flex-1 items-center gap-2 px-1.5 text-left text-[12px] text-[var(--text-primary)]"
                     >
                       <span className="size-2 shrink-0 rounded-[2px] bg-[var(--hud)]" />
-                      HUD {i + 1}
+                      Cutout {i + 1}
                     </button>
                     <button
                       type="button"
-                      aria-label={`Remove HUD ${i + 1}`}
+                      aria-label={`Remove cutout ${i + 1}`}
                       onClick={() => onRemoveHud(c.id)}
                       className="inline-flex size-6 shrink-0 items-center justify-center rounded text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                     >
@@ -501,10 +494,15 @@ export const Inspector = memo(function Inspector({
             <div className="flex items-center justify-between">
               <h2 className="text-[12px] font-medium text-[var(--text-secondary)]">Audio Tracks</h2>
               <span className="text-[12px] tabular-nums text-[var(--text-muted)]">
-                {soloTrack !== null ? 'Solo in preview' : audioTracks.length + (audioTracks.length === 1 ? ' track' : ' tracks')}
+                {soloTrack !== null ? (
+                  <button type="button" className={smallButton} onClick={() => onSoloTrack?.(null)}>Hear full mix</button>
+                ) : audioTracks.length + (audioTracks.length === 1 ? ' track' : ' tracks')}
               </span>
             </div>
 
+            {soloTrack !== null && <p role="status" className="mt-1 text-[12px] text-[var(--text-secondary)]">
+              Previewing {audioTracks.find(track => track.audioIndex === soloTrack)?.title} only. Export uses the full mix.
+            </p>}
             <div className="mt-2 flex flex-col gap-2">
               {audioTracks.length === 0 ? (
                 <p className="text-[12px] text-[var(--text-muted)]">No audio stream detected.</p>

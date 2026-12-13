@@ -1,28 +1,31 @@
 import { memo, useState } from 'react'
+import { Tooltip } from '@base-ui/react/tooltip'
 import { Bookmark, Plus, Trash2 } from 'lucide-react'
 import type { LayoutMode, SavedPreset } from '@shared/types'
+import { fillDescription, layoutNames } from '../lib/layoutLabels'
 import { navigateOptions } from '../lib/editorKeys'
 import { cn } from '@renderer/lib/cn'
 
 interface LayoutRailProps {
   activeMode: LayoutMode
+  sourceAspect: number
+  wideCam: boolean
   presets: SavedPreset[]
   onSelectMode: (mode: LayoutMode) => void
   onSavePreset: (name: string) => void
   onApplyPreset: (preset: SavedPreset) => void
-  onDeletePreset: (id: string) => void
+  onDeletePreset: (id: string) => Promise<void>
+  onRestorePreset: (preset: SavedPreset) => Promise<void>
   libraryPanel: React.ReactNode
 }
 
-const MODES: { id: LayoutMode; label: string; desc: string }[] = [
-  { id: 'split', label: 'Split', desc: 'Cam + Game' },
-  { id: 'pip', label: 'PiP', desc: 'Floating Cam' },
-  { id: 'wide-blur', label: 'Wide Blur', desc: 'Blur + Cam' },
-  { id: 'blur', label: 'Blur BG', desc: 'Full 16:9' },
-  { id: 'full', label: 'Full', desc: 'Vertical Crop' }
-]
+function revealForm(form: HTMLFormElement | null) {
+  form?.scrollIntoView({ block: 'nearest' })
+}
 
-function ModeGlyph({ mode, active }: { mode: LayoutMode; active: boolean }) {
+const MODES: LayoutMode[] = ['split', 'pip', 'wide-blur', 'blur', 'full']
+
+function ModeGlyph({ mode, active, wideCam }: { mode: LayoutMode; active: boolean; wideCam: boolean }) {
   const accent = active ? 'bg-[var(--accent)]/60' : 'bg-[var(--text-muted)]/35'
   const cam = active ? 'bg-[var(--facecam)]/75' : 'bg-[var(--text-muted)]/55'
   return (
@@ -41,7 +44,7 @@ function ModeGlyph({ mode, active }: { mode: LayoutMode; active: boolean }) {
       {mode === 'wide-blur' && (
         <div className="relative flex h-full w-full items-center justify-center rounded-[1px] bg-[var(--surface-raised)]">
           <div className={cn('mt-0.5 h-[76%] w-full rounded-[1px]', accent)} />
-          <div className={cn('absolute top-0.5 h-2.5 w-3.5 rounded-[1px]', cam)} />
+          {wideCam && <div className={cn('absolute top-0.5 h-2.5 w-3.5 rounded-[1px]', cam)} />}
         </div>
       )}
       {mode === 'blur' && (
@@ -55,22 +58,30 @@ function ModeGlyph({ mode, active }: { mode: LayoutMode; active: boolean }) {
 }
 
 export const LayoutRail = memo(function LayoutRail({
-  activeMode,
+  activeMode, sourceAspect, wideCam,
   presets,
   onSelectMode,
   onSavePreset,
   onApplyPreset,
   onDeletePreset,
+  onRestorePreset,
   libraryPanel
 }: LayoutRailProps) {
   const [tab, setTab] = useState<'layout' | 'library'>('layout')
+  const [removed, setRemoved] = useState<SavedPreset | null>(null)
   const [adding, setAdding] = useState(false)
   const [presetName, setPresetName] = useState('')
+
+  const descriptions = {
+    split: 'Cam on top', pip: 'Over game', 'wide-blur': wideCam ? 'Cam on' : 'Cam off',
+    blur: 'Whole video', full: fillDescription(sourceAspect)
+  }
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
     const clean = presetName.trim()
     if (!clean) return
+    setRemoved(null)
     onSavePreset(clean)
     setPresetName('')
     setAdding(false)
@@ -106,29 +117,29 @@ export const LayoutRail = memo(function LayoutRail({
 
       {tab === 'library' && <div className="mt-2 flex min-h-0 flex-1 flex-col">{libraryPanel}</div>}
       {tab === 'layout' && (
-        <>
+        <div className="-mx-2 min-h-0 flex-1 overflow-y-auto px-2 pb-2 [scrollbar-width:thin]">
           <div className="mt-2 flex flex-col gap-1.5" role="radiogroup" data-arrow-keys aria-label="Vertical layout mode" onKeyDown={navigateOptions}>
-            {MODES.map((m) => {
-              const active = activeMode === m.id
+            {MODES.map((mode) => {
+              const active = activeMode === mode
               return (
                 <button
-                  key={m.id}
+                  key={mode}
                   type="button"
                   role="radio"
                   tabIndex={active ? 0 : -1}
                   aria-checked={active}
-                  onClick={() => onSelectMode(m.id)}
+                  onClick={() => onSelectMode(mode)}
                   className={cn(
-                    'pressable flex items-center gap-2 rounded-md border px-2 py-1.5 text-left',
+                    'pressable flex items-center gap-1.5 rounded-md border px-1.5 py-1.5 text-left',
                     active
                       ? 'border-[var(--accent)] bg-[var(--surface-raised)] text-[var(--text-primary)]'
                       : 'border-transparent bg-transparent text-[var(--text-secondary)] hover:bg-[var(--surface-raised)] hover:text-[var(--text-primary)]'
                   )}
                 >
-                  <ModeGlyph mode={m.id} active={active} />
+                  <ModeGlyph mode={mode} active={active} wideCam={wideCam} />
                   <div className="min-w-0">
-                    <div className="truncate text-[13px] font-medium">{m.label}</div>
-                    <div className="truncate text-[12px] text-[var(--text-muted)]">{m.desc}</div>
+                    <div className="truncate text-[13px] font-medium">{layoutNames[mode]}</div>
+                    <div className="truncate text-[12px] text-[var(--text-muted)]">{descriptions[mode]}</div>
                   </div>
                 </button>
               )
@@ -136,19 +147,20 @@ export const LayoutRail = memo(function LayoutRail({
           </div>
 
           <div className="mt-4 flex items-center justify-between border-t border-[var(--border-hairline)] pt-3">
-            <span className="text-[12px] font-medium text-[var(--text-secondary)]">Presets</span>
             <button
               type="button"
-              aria-label="Save current layout as preset"
+              aria-expanded={adding}
+              title="Save the layout, crops, cutouts and caption style"
               onClick={() => setAdding((v) => !v)}
-              className="pressable inline-flex size-6 items-center justify-center rounded text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]"
+              className="pressable inline-flex h-6 w-full items-center justify-center gap-1.5 rounded border border-[var(--border-strong)] text-[12px] font-medium text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]"
             >
-              <Plus className="size-3.5" strokeWidth={1.5} />
+              <Plus className="size-3.5" strokeWidth={1.5} />Save preset
             </button>
           </div>
 
           {adding && (
-            <form onSubmit={handleSubmit} className="mt-2 flex flex-col gap-1.5">
+            <form onSubmit={handleSubmit} ref={revealForm} className="mt-2 flex flex-col gap-1.5">
+              <p className="text-[12px] text-[var(--text-secondary)]">Saves the layout, crops, cutouts and caption style.</p>
               <input
                 type="text"
                 autoFocus
@@ -183,30 +195,50 @@ export const LayoutRail = memo(function LayoutRail({
             </form>
           )}
 
-          <div className="mt-2 flex flex-1 flex-col gap-1 overflow-y-auto">
-            {presets.length === 0 ? (
+          {removed && (
+            <button type="button" autoFocus className="mt-2 w-full rounded py-1 text-[12px] text-[var(--accent)] hover:bg-[var(--surface-hover)]"
+              title={'Restore ' + removed.name}
+              onClick={async () => {
+                await onRestorePreset(removed)
+                setRemoved(null)
+              }}>Undo delete</button>
+          )}
+          <div className="mt-2 flex flex-col gap-1">
+            {!adding && presets.length === 0 ? (
               <p className="text-pretty text-[12px] text-[var(--text-muted)]">
-                Save your layout, framing sliders, and caption style to reuse on every clip.
+                Reuse your layout, cutouts and caption style on other clips.
               </p>
             ) : (
               presets.map((p) => (
                 <div
                   key={p.id}
-                  className="group flex h-7 items-center justify-between rounded px-1.5 hover:bg-[var(--surface-raised)]"
+                  className="group flex min-h-7 items-center justify-between rounded px-1.5 hover:bg-[var(--surface-raised)]"
                 >
-                  <button
-                    type="button"
-                    title={p.name}
-                    onClick={() => onApplyPreset(p)}
-                    className="flex min-w-0 flex-1 items-center gap-1.5 text-left text-[12px] text-[var(--text-secondary)] group-hover:text-[var(--text-primary)]"
-                  >
-                    <Bookmark className="size-3 shrink-0 text-[var(--text-muted)]" strokeWidth={1.5} />
-                    <span className="min-w-0 truncate">{p.name}</span>
-                  </button>
+                  <Tooltip.Root>
+                    <Tooltip.Trigger
+                      type="button"
+                      onClick={() => onApplyPreset(p)}
+                      className="flex min-w-0 flex-1 items-center gap-1.5 text-left text-[12px] text-[var(--text-secondary)] group-hover:text-[var(--text-primary)]"
+                    >
+                      <Bookmark className="size-3 shrink-0 text-[var(--text-muted)]" strokeWidth={1.5} />
+                      <span className="min-w-0 truncate">{p.name}</span>
+                    </Tooltip.Trigger>
+                    <Tooltip.Portal>
+                      <Tooltip.Positioner side="right" sideOffset={28} className="z-50">
+                        <Tooltip.Popup className="max-w-64 rounded border border-[var(--border-strong)] bg-[var(--surface-raised)] px-2 py-1 text-[12px] text-[var(--text-primary)] [overflow-wrap:anywhere]">
+                          {p.name}
+                        </Tooltip.Popup>
+                      </Tooltip.Positioner>
+                    </Tooltip.Portal>
+                  </Tooltip.Root>
                   <button
                     type="button"
                     aria-label={`Delete preset ${p.name}`}
-                    onClick={() => onDeletePreset(p.id)}
+                    title="Delete preset"
+                    onClick={async () => {
+                      await onDeletePreset(p.id)
+                      setRemoved(p)
+                    }}
                     className="hidden size-6 shrink-0 items-center justify-center rounded text-[var(--text-muted)] hover:text-[var(--danger)] focus-visible:inline-flex group-hover:inline-flex group-focus-within:inline-flex"
                   >
                     <Trash2 className="size-3" strokeWidth={1.5} />
@@ -215,7 +247,7 @@ export const LayoutRail = memo(function LayoutRail({
               ))
             )}
           </div>
-        </>
+        </div>
       )}
     </aside>
   )

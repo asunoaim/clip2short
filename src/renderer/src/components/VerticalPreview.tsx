@@ -45,6 +45,8 @@ function SafeAreas({ platform }: { platform: keyof typeof guides }) {
 
 interface VerticalPreviewProps {
   expanded: boolean
+  soloName?: string
+  onHearMix: () => void
   onToggleExpanded: () => void
   /** Drag handles drawn over the picture */
   overlay?: React.ReactNode
@@ -147,7 +149,7 @@ function drawPaddedBlur(
 }
 
 export const VerticalPreview = memo(function VerticalPreview({
-  expanded,
+  expanded, soloName, onHearMix,
   onToggleExpanded,
   overlay,
   onBackgroundPointerDown,
@@ -371,10 +373,10 @@ export const VerticalPreview = memo(function VerticalPreview({
         cur.blurStrength
       )
 
-      const fgW = previewW
-      const fgH = (previewW * vidH) / Math.max(1, vidW)
-      const fgY = (previewH - fgH) / 2
-      ctx.drawImage(frame, 0, fgY, fgW, fgH)
+      const fit = Math.min(previewW / vidW, previewH / vidH)
+      const fgW = vidW * fit
+      const fgH = vidH * fit
+      ctx.drawImage(frame, (previewW - fgW) / 2, (previewH - fgH) / 2, fgW, fgH)
     } else {
       const game = rectToEvenPixels(cur.gameplayRect, sourceWidth, sourceHeight)
       ctx.drawImage(
@@ -519,7 +521,7 @@ export const VerticalPreview = memo(function VerticalPreview({
   }, [clipId, videoEl, drawFrame])
 
   const canDragCaptions =
-    captionStyle.enabled &&
+    !expanded && captionStyle.enabled &&
     Boolean(captionDoc && captionDoc.words.some((w) => !w.deleted)) &&
     Boolean(onCaptionPositionLive && onCaptionPositionCommit)
 
@@ -585,13 +587,13 @@ export const VerticalPreview = memo(function VerticalPreview({
     <div className={expanded ? 'contents' : 'preview-pane preview-output @container'}>
       <div className={cn(
         'flex items-center justify-between text-[12px] text-[var(--text-secondary)]',
-        expanded ? 'absolute right-4 top-3 gap-2' : 'preview-toolbar gap-1'
+        expanded ? 'absolute right-4 top-3 max-w-48 flex-col items-end gap-2' : 'preview-toolbar gap-1'
       )}>
         <span title="1080×1920" className={expanded ? 'tabular-nums text-[var(--text-muted)]' : 'min-w-0 truncate'}>
-          {expanded ? '1080×1920' : <>9:16<span className="@max-[200px]:hidden"> Preview</span></>}
+          {expanded ? 'Clean preview · 1080×1920' : <>9:16<span className="@max-[240px]:hidden"> Preview</span></>}
         </span>
         <div className="flex shrink-0 items-center gap-1">
-          <select
+          {!expanded && <select
             aria-label="Platform safe areas"
             title="Shaded areas show where app controls may cover the video. Guides never export."
             value={guide}
@@ -599,23 +601,27 @@ export const VerticalPreview = memo(function VerticalPreview({
               setGuide(event.currentTarget.value as Guide)
               event.currentTarget.blur()
             }}
-            onKeyDown={(event) => {
-              if (expanded && event.key === 'Escape') onToggleExpanded()
-            }}
             className="h-7 cursor-pointer rounded border border-[var(--border-strong)] bg-[var(--surface-base)] px-1.5 text-[var(--text-primary)] hover:bg-[var(--surface-hover)]"
           >
             <option value="Off">Guides off</option>
-            <option value="Shorts">Shorts</option>
-            <option value="TikTok">TikTok</option>
-            <option value="Reels">Reels</option>
-          </select>
+            <option value="Shorts">Guides · Shorts</option>
+            <option value="TikTok">Guides · TikTok</option>
+            <option value="Reels">Guides · Reels</option>
+          </select>}
           <button type="button" onClick={onToggleExpanded}
             aria-label={expanded ? 'Restore editor' : 'Expand preview'}
-            title={expanded ? 'Restore editor (Esc)' : 'Expand preview'}
-            className="pressable grid size-7 place-items-center rounded hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]">
-            {expanded ? <Minimize2 size={16} strokeWidth={1.5} /> : <Maximize2 size={16} strokeWidth={1.5} />}
+            title={expanded ? 'Restore editor (Esc)' : 'Expand for a clean preview without guides or boxes'}
+            className={cn('pressable flex h-7 items-center justify-center gap-2 rounded hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]',
+              expanded ? 'border border-[var(--border-strong)] px-2' : 'w-7')}>
+            {expanded ? <><Minimize2 size={16} strokeWidth={1.5} />Back to editor · Esc</> : <Maximize2 size={16} strokeWidth={1.5} />}
           </button>
         </div>
+        {expanded && soloName && (
+          <button type="button" onClick={onHearMix} className="max-w-full rounded px-2 py-1 hover:bg-[var(--surface-hover)]">
+            <span className="block truncate">{soloName} only</span>
+            <span className="text-[var(--accent)]">Hear full mix</span>
+          </button>
+        )}
       </div>
 
       <div
@@ -638,9 +644,9 @@ export const VerticalPreview = memo(function VerticalPreview({
         <div className="absolute inset-0 overflow-hidden rounded-lg bg-[var(--surface-base)] outline -outline-offset-1 outline-[var(--border-strong)]">
           <canvas ref={canvasRef} className="block h-full w-full" />
         </div>
-        {overlay}
-        {guide !== 'Off' && <SafeAreas platform={guide} />}
-        {(draggingCaptionY || hoveringCaptionBand) && (
+        {!expanded && overlay}
+        {!expanded && guide !== 'Off' && <SafeAreas platform={guide} />}
+        {!expanded && (draggingCaptionY || hoveringCaptionBand) && (
           <div
             className={`pointer-events-none absolute inset-x-0 border-t border-dashed ${
               draggingCaptionY ? 'border-[var(--accent)]' : 'border-[var(--accent)]/45'

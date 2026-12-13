@@ -58,13 +58,15 @@ Open the pause panel again and choose **Restore** beside a cut to bring back tha
 
 | What you want to keep | Layout |
 | --- | --- |
-| The action in the middle of the screen | **Full** crops the game to fill the vertical frame. |
+| The action in the middle of the screen | **Fill frame** crops the game to fill the vertical frame. |
 | Your reaction above the game | **Split** gives the camera its own space. |
-| A small camera over the game | **PiP** lets you move and resize the camera. |
-| A wide view with room for a camera | **Wide Blur** fills the space around the game with blur. |
-| The entire widescreen recording | **Blur BG** keeps all four edges visible. |
+| A small camera over the game | **Floating cam** lets you move and resize the camera. |
+| A wide view with room for a camera | **Wide blur** fills the space around the game with blur. |
+| The entire recording | **Fit with blur** keeps all four edges visible. |
 
-Save a preset to reuse your framing, cutouts and caption style. Turn on the Shorts, Reels or TikTok guides to check where platform controls might cover the action. The guides stay out of the export.
+Framing applies throughout the Short. Clip2Short remembers framing for recordings of the same size. Choose **Save preset** to reuse a layout with its crops, cutouts and caption style on another clip. Use **Undo delete** to restore the last preset you removed.
+
+Expand the preview to hide editing boxes and guides. Press Esc to return. Turn on the Shorts, Reels or TikTok guides to check where platform controls might cover the action. The guides stay out of the export.
 
 ## Before you install
 

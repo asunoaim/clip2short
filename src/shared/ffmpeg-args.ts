@@ -302,10 +302,12 @@ function buildLayoutFilter(
   }
 
   if (layout.mode === 'blur') {
+    const fit = clip.width * OUTPUT_HEIGHT < clip.height * OUTPUT_WIDTH
+      ? '-2:' + OUTPUT_HEIGHT : OUTPUT_WIDTH + ':-2'
     return [
       `${input}split=2[vbg][vfg]`,
       blurredBackground(layout.blurStrength, clip.isHdr),
-      `[vfg]scale=${OUTPUT_WIDTH}:-2:${scaleFlags},setsar=1[fg]`,
+      `[vfg]scale=${fit}:${scaleFlags},setsar=1[fg]`,
       `[bg][fg]overlay=(W-w)/2:(H-h)/2,format=yuv420p[${outputLabel}]`
     ].join(';')
   }
