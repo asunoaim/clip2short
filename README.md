@@ -2,7 +2,7 @@
 
 Turn a widescreen gameplay recording into a vertical video for Shorts, Reels or TikTok. Keep your facecam in frame, adjust your mic and add captions on your Windows PC. Your clips stay on your computer. Exports have no watermark.
 
-**[Download Clip2Short for Windows 11 x64](https://github.com/asunoaim/clip2short-windows/releases/download/v0.1.0/Clip2Short-Setup-0.1.0-x64.exe)** · [Release notes and checksum](https://github.com/asunoaim/clip2short-windows/releases/tag/v0.1.0) · [Report a problem](https://github.com/asunoaim/clip2short-windows/issues/new/choose)
+**[Download Clip2Short for Windows 11 x64](https://github.com/asunoaim/clip2short/releases/download/v0.1.0/Clip2Short-Setup-0.1.0-x64.exe)** · [Release notes and checksum](https://github.com/asunoaim/clip2short/releases/tag/v0.1.0) · [Report a problem](https://github.com/asunoaim/clip2short/issues/new/choose)
 
 ![Clip2Short shows a widescreen rally clip on the left. The blue crop keeps the car centered in the vertical preview on the right.](docs/editor.png)
 
@@ -34,6 +34,6 @@ Captions need a one-time download for the model you choose. Small uses about 190
 
 ## Source and license
 
-[Build on Windows](docs/build.md) · [License](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md) · [FFmpeg source and build files](https://github.com/asunoaim/clip2short-windows/releases/tag/ffmpeg-lgpl-n8.1.3-ga8029b6528)
+[Build on Windows](docs/build.md) · [License](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md) · [FFmpeg source and build files](https://github.com/asunoaim/clip2short/releases/tag/ffmpeg-lgpl-n8.1.3-ga8029b6528)
 
 Clip2Short is proprietary. The source is public for inspection. You can use the installed app for personal and commercial videos. The [license](LICENSE) restricts copying and redistribution of the app and its source. Third-party components keep their own licenses.

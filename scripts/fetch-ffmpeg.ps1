@@ -10,7 +10,7 @@
 #>
 [CmdletBinding()]
 param(
-  [string]$MirrorRepo = 'asunoaim/clip2short-windows',
+  [string]$MirrorRepo = 'asunoaim/clip2short',
   [string]$MirrorTag = 'ffmpeg-lgpl-n8.1.3-ga8029b6528',
   [string]$ReleaseTag = 'autobuild-2026-11-26-12-56',
   [string]$AssetName = 'ffmpeg-n8.1.3-41-ga8029b6528-win64-lgpl-shared-8.1.zip',

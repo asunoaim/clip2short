@@ -44,8 +44,8 @@ GNU LGPL v3.0, GNU GPL v3.0, and SIL Open Font License 1.1 are bundled in the
   linked into those DLLs — including `gmp`, `libfribidi`, `librsvg`, `libiconv`,
   `libmp3lame`, `libtwolame`, `libsoxr`, `libgme`, `chromaprint`, `libplacebo`,
   `libssh`, `libbluray`, `libaribb24`, `openal`, `libsrt`, and `libzmq`) via the
-  project's release mirror at `https://github.com/asunoaim/clip2short-windows/releases`
-  or upon request through `https://github.com/asunoaim/clip2short-windows/issues` for no
+  project's release mirror at `https://github.com/asunoaim/clip2short/releases`
+  or upon request through `https://github.com/asunoaim/clip2short/issues` for no
   more than the reasonable cost of physical transfer.
 
 ### 1.1 Sub-Libraries Statically Linked Inside the Bundled FFmpeg DLLs

@@ -11,7 +11,7 @@ param(
   [string]$Backend = 'auto',
   [string]$VulkanZip = '',
   [string]$Tag = 'b5907',
-  [string]$Repo = 'asunoaim/clip2short-windows',
+  [string]$Repo = 'asunoaim/clip2short',
   [string]$ExpectedVulkanZipSha256 = '42f2a21fa53a8fa5e81e51c0c550e9ea72a9d76b201e9e3dd43c5872644924f2',
   [switch]$SkipPinnedShaCheck,
   [switch]$Force

@@ -1,6 +1,6 @@
 # Install Clip2Short on Windows 11
 
-Download `Clip2Short-Setup-0.1.0-x64.exe` and `SHA256SUMS.txt` from the [0.1.0 release](https://github.com/asunoaim/clip2short-windows/releases/tag/v0.1.0). The ZIP and TAR files on GitHub contain source code. You only need the EXE to install the app.
+Download `Clip2Short-Setup-0.1.0-x64.exe` and `SHA256SUMS.txt` from the [0.1.0 release](https://github.com/asunoaim/clip2short/releases/tag/v0.1.0). The ZIP and TAR files on GitHub contain source code. You only need the EXE to install the app.
 
 ## Check the installer
 
@@ -28,4 +28,4 @@ Clip2Short keeps app data when you uninstall. If you plan to remove it manually,
 - **The camera suggestion is wrong.** Dismiss it, choose a camera layout and drag the camera box over the source.
 - **The export folder is unavailable.** Open **Advanced Export** and pick a writable folder or reset the destination to the recording's folder.
 
-[Report a problem](https://github.com/asunoaim/clip2short-windows/issues/new/choose) with the app version and steps that reproduce it. Anyone can read public issues. Remove account names, full paths and private clip titles before posting.
+[Report a problem](https://github.com/asunoaim/clip2short/issues/new/choose) with the app version and steps that reproduce it. Anyone can read public issues. Remove account names, full paths and private clip titles before posting.
