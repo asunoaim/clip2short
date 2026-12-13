@@ -39,7 +39,10 @@ Remove-Item -LiteralPath $fullPath,$zoomPath -Force -ErrorAction SilentlyContinu
 Remove-Item Env:\ELECTRON_RUN_AS_NODE -ErrorAction SilentlyContinue
 $env:C2S_CAPTURE_DIR = $OutDir
 try {
-  $proc = Start-Process -FilePath $ElectronExe -ArgumentList @($RepoRoot) -WorkingDirectory $RepoRoot -PassThru
+  # Keep test recordings and draft saves out of the editor's normal profile.
+  $profileDir = Join-Path $OutDir 'capture-profile'
+  $launchArgs = @("--user-data-dir=`"$profileDir`"", "`"$RepoRoot`"")
+  $proc = Start-Process -FilePath $ElectronExe -ArgumentList $launchArgs -WorkingDirectory $RepoRoot -PassThru
   if (-not $proc.WaitForExit(15000)) {
     $proc.Kill()
     throw "Timed out waiting for Electron UI capture."

@@ -15,9 +15,36 @@ import { validPauseEdit } from './pauses'
 import { sanitizeCaptionStyle } from './captions'
 
 /** Everything needed to reopen or export a library clip exactly as it was left. */
-export interface ClipSession {
+export interface ClipSession extends ShortEdit {
   version: 1
   metadata: ClipMetadata
+  shorts?: ShortList
+}
+
+export interface NamedShort {
+  id: string
+  name: string
+  edit: ShortEdit
+}
+
+// The active edit stays in the original draft fields.
+export interface ShortList {
+  id: string
+  name: string
+  before: NamedShort[]
+  after: NamedShort[]
+}
+
+export function selectShort(rows: NamedShort[], index: number): ShortList {
+  const { id, name } = rows[index]
+  return { id, name, before: rows.slice(0, index), after: rows.slice(index + 1) }
+}
+
+export function listShorts(list: ShortList, edit: ShortEdit): NamedShort[] {
+  return [...list.before, { id: list.id, name: list.name, edit }, ...list.after]
+}
+
+export interface ShortEdit {
   layout: LayoutConfig
   trim: TrimRange
   captions: CaptionDocument | null
@@ -78,16 +105,40 @@ function sanitizeMetadata(raw: unknown): ClipMetadata | null {
 }
 
 /** Validates a stored session; anything essential missing makes it unusable (null). */
-export function sanitizeSession(raw: unknown, expectedPath: string): ClipSession | null {
+export function sanitizeSession(raw: unknown, expectedPath: string, onLoss?: () => void): ClipSession | null {
   if (!isObj(raw) || raw.version !== 1) return null
   const metadata = sanitizeMetadata(raw.metadata)
+  if (!metadata) return null
+  const edit = sanitizeEdit(raw, metadata, onLoss)
+  if (!edit) return null
+  const session: ClipSession = { version: 1, metadata: { ...metadata, filePath: expectedPath }, ...edit }
+  const list = raw.shorts
+  if (isObj(list) && typeof list.id === 'string' && typeof list.name === 'string') {
+    const ids = new Set([list.id])
+    const read = (items: unknown): NamedShort[] => {
+      if (!Array.isArray(items)) { onLoss?.(); return [] }
+      return items.flatMap((item) => {
+        if (!isObj(item) || typeof item.id !== 'string' || ids.has(item.id) ||
+            typeof item.name !== 'string' || !isObj(item.edit)) { onLoss?.(); return [] }
+        const other = sanitizeEdit(item.edit, metadata, onLoss)
+        if (!other) { onLoss?.(); return [] }
+        ids.add(item.id)
+        return [{ id: item.id, name: item.name, edit: other }]
+      })
+    }
+    session.shorts = { id: list.id, name: list.name, before: read(list.before), after: read(list.after) }
+  } else if (list !== undefined) onLoss?.()
+  return session
+}
+
+function sanitizeEdit(raw: Raw, metadata: ClipMetadata, onLoss?: () => void): ShortEdit | null {
   const layout = sanitizeStoredLayout(raw.layout)
   const trim = sanitizeRange(raw.trim)
   const captionStyle =
     layout && isObj(raw.captionStyle)
       ? sanitizeCaptionStyle(raw.captionStyle, layout.mode, { preserveEnabled: true })
       : null
-  if (!metadata || !layout || !trim || !captionStyle) return null
+  if (!layout || !trim || !captionStyle) return null
   if (trim.endSec > metadata.durationSec + 0.5) return null
   const pauses = (raw.trim as TrimRange).pauses
   if (pauses && validPauseEdit(pauses, trim)) {
@@ -98,17 +149,17 @@ export function sanitizeSession(raw: unknown, expectedPath: string): ClipSession
     }
     if (Array.isArray(restored) && restored.every(sanitizeRange)) trim.pauses.restored = restored
   }
+  const captions = sanitizeCaptions(raw.captions)
+  if (isObj(raw.captions) && Array.isArray(raw.captions.words) &&
+      (captions?.words.length ?? 0) < raw.captions.words.length) onLoss?.()
   const audioMix = (Array.isArray(raw.audioMix) ? raw.audioMix : []).filter(
     (m): m is AudioMixEntry =>
       isObj(m) && isNum(m.audioIndex) && isNum(m.gain) && typeof m.enabled === 'boolean'
   )
   return {
-    version: 1,
-    // The path always comes from the opened file, never from the stored file
-    metadata: { ...metadata, filePath: expectedPath },
     layout,
     trim,
-    captions: sanitizeCaptions(raw.captions),
+    captions,
     captionStyle,
     audioMix,
     captionSourceIndex: isNum(raw.captionSourceIndex) ? raw.captionSourceIndex : 0,

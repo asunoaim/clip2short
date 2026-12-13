@@ -1,0 +1,181 @@
+import { useEffect, useRef, useState } from 'react'
+import { Copy, Plus, Trash2 } from 'lucide-react'
+import type { NamedShort, ShortEdit } from '@shared/session'
+import type { ClipMetadata } from '@shared/types'
+import { formatTimecode } from '@shared/timecode'
+import { exportRequest, ShortQueue, type RowStatus } from '../short-queue'
+
+const button = 'inline-flex h-8 shrink-0 items-center justify-center gap-1 rounded px-2 hover:bg-[var(--surface-hover)] disabled:opacity-40'
+const modes = { full: 'Full', split: 'Split', pip: 'PiP', blur: 'Blur BG', 'wide-blur': 'Wide Blur' }
+
+function captionWarning({ captions, captionStyle, trim }: ShortEdit) {
+  if (!captionStyle.enabled) return null
+  if (!captions?.words.some(w => !w.deleted && w.text.trim())) return 'No captions to export'
+  const range = captions.transcribedRange
+  if (trim.startSec < range.startSec - 0.5 || trim.endSec > range.endSec + 0.5) {
+    return 'Captions cover only part of this Short'
+  }
+}
+
+interface Props {
+  clip: ClipMetadata
+  outputDir?: string
+  rows: NamedShort[]
+  active: number
+  fresh: () => ShortEdit
+  onChange: (rows: NamedShort[], index: number, edited: boolean) => void
+  onClose: () => void
+  onBusy: (busy: boolean) => void
+  onComplete: () => Promise<void>
+}
+
+export function ShortsDialog({ clip, outputDir, rows, active, fresh, onChange, onClose, onBusy, onComplete }: Props) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  const confirm = useRef<HTMLDialogElement>(null)
+  const [removing, setRemoving] = useState<number>()
+  const [unchecked, setUnchecked] = useState(new Set<string>())
+  const [status, setStatus] = useState<Record<string, RowStatus>>({})
+  const [busy, setBusy] = useState(false)
+  const [queue] = useState(() => new ShortQueue(window.clip2short, (id, value) =>
+    setStatus(prev => ({ ...prev, [id]: value }))))
+  useEffect(() => {
+    const node = dialog.current!
+    node.showModal()
+    const off = window.clip2short.onProgress(p => queue.progress(p.jobId, p.percent))
+    return () => { off(); node.close() }
+  }, [queue])
+
+  const selected = rows.filter(row => !unchecked.has(row.id))
+  async function run(items: NamedShort[]) {
+    if (busy || !items.length) return
+    setBusy(true)
+    onBusy(true)
+    try {
+      const requests = new Map(items.map(row => [row.id, exportRequest(clip, row, outputDir)]))
+      const complete = await queue.run(requests)
+      // A retry can finish the last outstanding Short in this dialog.
+      if (complete && rows.every(({ id }) => requests.has(id) || status[id]?.state === 'Saved')) {
+        await onComplete()
+      }
+    } finally {
+      setBusy(false)
+      onBusy(false)
+    }
+  }
+
+  function edit(next: NamedShort[], index: number) {
+    if (next !== rows || index !== active) onChange(next, index, next !== rows)
+    onClose()
+  }
+
+  function add(source?: NamedShort) {
+    const base = source ? source.name.slice(0, 52) + ' copy' : 'Short ' + (rows.length + 1)
+    let name = base
+    let n = 2
+    while (rows.some(row => row.name === name)) name = base + ' ' + n++
+    edit([...rows, { id: crypto.randomUUID(), name, edit: source ? structuredClone(source.edit) : fresh() }], rows.length)
+  }
+
+  return (
+    <dialog ref={dialog} aria-labelledby="shorts-title"
+      onCancel={e => { e.preventDefault(); if (!busy) onClose() }}
+      className="m-auto w-[660px] max-w-[94vw] rounded-lg border border-[var(--border-strong)] bg-[var(--surface-raised)] text-[13px] text-[var(--text-primary)] shadow-xl backdrop:bg-black/50">
+      <div className="flex items-center justify-between px-5 py-3">
+        <h2 id="shorts-title" className="text-[15px] font-semibold">Shorts</h2>
+        <button type="button" className={button} disabled={busy} onClick={() => add()}><Plus size={15} />Add Short</button>
+      </div>
+      <ul className="max-h-[60dvh] overflow-y-auto border-y border-[var(--border-hairline)]">
+        {rows.map((row, i) => {
+          const { id, name, edit: snapshot } = row
+          const { trim, layout } = snapshot
+          const result = status[id]
+          const warning = captionWarning(snapshot)
+          return (
+            <li key={id} className="border-b border-[var(--border-hairline)] px-4 py-3 last:border-0">
+              <div className="flex items-center gap-1">
+                <label className="grid size-8 shrink-0 place-items-center">
+                  <input type="checkbox" aria-label={'Export ' + name} disabled={busy} checked={!unchecked.has(id)}
+                    className="size-4 accent-[var(--accent)]"
+                    onChange={() => {
+                      const next = new Set(unchecked)
+                      if (!next.delete(id)) next.add(id)
+                      setUnchecked(next)
+                    }} />
+                </label>
+                <div className="min-w-0 flex-1">
+                  <input aria-label={'Short name ' + (i + 1)} defaultValue={name} maxLength={60} disabled={busy}
+                    title={name} className="h-7 w-full rounded border border-[var(--border-strong)] bg-[var(--surface-base)] px-2 font-medium"
+                    onKeyDown={e => {
+                      if (e.key === 'Escape') {
+                        e.preventDefault()
+                        e.currentTarget.value = name
+                        e.currentTarget.blur()
+                      } else if (e.key === 'Enter') e.currentTarget.blur()
+                    }}
+                    onBlur={e => {
+                      const value = e.currentTarget.value.trim() || name
+                      e.currentTarget.value = value
+                      if (value !== name) {
+                        setStatus(prev => {
+                          const next = { ...prev }
+                          delete next[id]
+                          return next
+                        })
+                        onChange(rows.map(r => r.id === id ? { ...r, name: value } : r), active, true)
+                      }
+                    }} />
+                  <div className="mt-1 flex flex-wrap gap-x-2 text-[12px] tabular-nums text-[var(--text-secondary)]">
+                    {i === active && <span className="text-[var(--accent)]">Active</span>}
+                    {formatTimecode(trim.startSec)} to {formatTimecode(trim.endSec)}
+                    <span>{modes[layout.mode]}</span>
+                    {warning && <span className="text-[var(--warning)]">{warning}</span>}
+                  </div>
+                </div>
+                <button type="button" className={button + ' ml-2'} disabled={busy} aria-label={'Edit ' + name} onClick={() => edit(rows, i)}>Edit</button>
+                <button type="button" className={button} disabled={busy} onClick={() => add(row)} title="Duplicate" aria-label={'Duplicate ' + name}><Copy size={15} /></button>
+                <button type="button" className={button} disabled={busy || rows.length === 1} aria-label={'Remove ' + name}
+                  title={rows.length === 1 ? 'Keep at least one Short' : 'Remove'}
+                  onClick={() => { setRemoving(i); confirm.current?.showModal() }}><Trash2 size={15} /></button>
+              </div>
+              {result && <div className="ml-9 mt-1 flex items-center gap-3 text-[12px] tabular-nums" role="status">
+                {result.state === 'Encoding' ? <>
+                  <progress aria-label={name} max={100} value={result.percent} className="h-2 w-32 appearance-none [&::-webkit-progress-bar]:bg-[var(--border-strong)] [&::-webkit-progress-value]:bg-[var(--accent)]" />
+                  {Math.round(result.percent)}%
+                </> : result.state}
+                {result.state === 'Saved' && <button type="button" title={result.path} className="h-7 truncate text-[var(--accent)] hover:underline"
+                  onClick={() => window.clip2short.showInFolder(result.path)}>Show in folder · {result.path.split(/[\\/]/).pop()}</button>}
+                {result.state === 'Failed' && <span className="min-w-0 [overflow-wrap:anywhere] text-[var(--warning)]">{result.message}</span>}
+                {(result.state === 'Waiting' || result.state === 'Encoding') &&
+                  <button type="button" className={button} aria-label={'Cancel ' + name} onClick={() => queue.cancel(id)}>Cancel</button>}
+                {(result.state === 'Cancelled' || result.state === 'Failed') &&
+                  <button type="button" className={button} disabled={busy} aria-label={'Retry ' + name} onClick={() => run([row])}>Retry</button>}
+              </div>}
+            </li>
+          )
+        })}
+      </ul>
+      <div className="flex items-center justify-end gap-3 px-5 py-3">
+        <span className="mr-auto text-[12px] text-[var(--text-secondary)]">Check the Shorts to export.</span>
+        <button type="button" className={button} disabled={busy} onClick={onClose}>Done</button>
+        <button type="button" className="h-8 rounded bg-[var(--accent)] px-3 font-medium text-[var(--accent-foreground)] disabled:opacity-50"
+          disabled={busy || !selected.length} onClick={() => run(selected)}>
+          {busy ? 'Exporting…' : 'Export selected (' + selected.length + ')'}
+        </button>
+      </div>
+      <dialog ref={confirm} role="alertdialog" aria-labelledby="remove-title" aria-describedby="remove-detail"
+        className="m-auto w-80 rounded-lg border border-[var(--border-strong)] bg-[var(--surface-raised)] p-5 text-[var(--text-primary)] backdrop:bg-black/50">
+        <h3 id="remove-title" className="break-words font-semibold">Remove "{rows[removing ?? 0]?.name}"?</h3>
+        <p id="remove-detail" className="my-3 text-[var(--text-secondary)]">This deletes its edits. The recording and exported files stay on disk.</p>
+        <div className="flex justify-end gap-2">
+          <button type="button" className={button} onClick={() => confirm.current?.close()}>Cancel</button>
+          <button type="button" className={button + ' text-[var(--warning)]'} onClick={() => {
+            if (removing === undefined) return
+            const next = rows.filter((_, i) => i !== removing)
+            onChange(next, removing < active ? active - 1 : Math.min(active, next.length - 1), true)
+            confirm.current?.close()
+          }}>Remove</button>
+        </div>
+      </dialog>
+    </dialog>
+  )
+}

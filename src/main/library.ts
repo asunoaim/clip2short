@@ -388,9 +388,8 @@ export class Library {
     } catch {
       // Damaged: backed up below
     }
-    const clean = sanitizeSession(raw, path)
-    const words = (raw as { captions?: { words?: unknown[] } | null } | null)?.captions?.words
-    const lost = Array.isArray(words) && (clean?.captions?.words.length ?? 0) < words.length
+    let lost = false
+    const clean = sanitizeSession(raw, path, () => { lost = true })
     if (!clean || lost) {
       try {
         await this.backUpSession(key)

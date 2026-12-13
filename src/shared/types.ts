@@ -325,6 +325,7 @@ export interface JobProgress {
 }
 
 export interface ExportRequest {
+  shortName?: string
   clip: ClipMetadata
   layout: LayoutConfig
   trim: TrimRange
