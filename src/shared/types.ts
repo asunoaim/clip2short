@@ -369,8 +369,9 @@ export type FacecamSearchResult =
 
 export interface Clip2ShortApi {
   getPathForFile: (file: File) => string
-  checkForUpdates: () => Promise<{ current: string; update: string | null }>
-  openRelease: () => Promise<void>
+  checkForUpdates: () => Promise<{ current: string; update: string | null; canInstall: boolean }>
+  installUpdate: (version: string) => Promise<'blocked' | 'restarting'>
+  onUpdateProgress: (cb: (percent: number) => void) => () => void
   getCapabilities: () => Promise<EngineCapabilities>
   openFileDialog: () => Promise<string | null>
   pickOutputFolder: (currentDir?: string) => Promise<string | null>

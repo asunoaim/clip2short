@@ -1437,9 +1437,13 @@ export function App() {
 
   // Keep the main process informed so closing the window can warn before work is lost
   const isExportRunning = queueBusy || exportProgress !== null
+  const updateBlocked = Boolean(isExportRunning || importProgress || transcribeProgress ||
+    modelDownloadProgress || facecamStatus === 'searching' ||
+    (clip && (draftStatus === 'saving' || (hasEditsSinceExport && !sessionKey))))
   const closeGuardFileName = clip?.metadata.fileName ?? null
   useEffect(() => {
     window.clip2short.setCloseGuard({
+      updateBlocked,
       hasUnexportedEdits:
         closeGuardFileName !== null &&
         hasEditsSinceExport &&
@@ -1447,7 +1451,7 @@ export function App() {
       isExporting: isExportRunning,
       fileName: closeGuardFileName
     })
-  }, [closeGuardFileName, hasEditsSinceExport, isExportRunning, sessionKey])
+  }, [closeGuardFileName, hasEditsSinceExport, isExportRunning, sessionKey, updateBlocked])
 
   const renderLibrary = (variant: 'rail' | 'start'): React.ReactNode => (
     <LibraryPanel
@@ -2246,6 +2250,7 @@ export function App() {
           returnFocus={shortcutFocus}
         />
         <TitleBar
+          updateBlocked={updateBlocked}
           shortName={shorts.name}
           shortCount={1 + shorts.before.length + shorts.after.length}
           shortsDisabled={Boolean(importProgress || transcribeProgress || modelDownloadProgress ||

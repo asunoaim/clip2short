@@ -7,6 +7,7 @@ import { middleTruncateFilename } from '@shared/timecode'
 import { cn } from '@renderer/lib/cn'
 
 interface TitleBarProps {
+  updateBlocked: boolean
   shortName: string
   shortCount: number
   shortsDisabled: boolean
@@ -68,6 +69,7 @@ function IconHintButton({
 }
 
 export const TitleBar = memo(function TitleBar({
+  updateBlocked,
   shortName, shortCount, shortsDisabled, onShorts,
   fileName,
   draftStatus,
@@ -122,7 +124,7 @@ export const TitleBar = memo(function TitleBar({
       </div>
 
       <div className="flex shrink-0 items-center gap-2">
-        <UpdateButton compact={canExport} />
+        <UpdateButton compact={canExport} blocked={updateBlocked} />
         <IconHintButton label="Keyboard shortcuts" shortcut="?" onClick={onShortcuts}>
           <Keyboard className="size-4" strokeWidth={1.5} />
         </IconHintButton>
