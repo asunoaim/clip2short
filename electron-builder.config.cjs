@@ -34,6 +34,11 @@ module.exports = {
       filter: ['**/*']
     },
     {
+      from: 'vendor/speech',
+      to: 'speech',
+      filter: [require('./src/main/silero.json').fileName]
+    },
+    {
       from: 'vendor/facecam',
       to: 'facecam',
       filter: ['**/*']

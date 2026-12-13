@@ -153,7 +153,7 @@ Detection runs on the user's own computer and makes no network request.
 
 ---
 
-## 3. Optional On-Demand Local Speech Models (Downloaded by User)
+## 3. Local speech models
 
 When a user chooses to enable offline auto-captions inside Clip2Short, the app
 downloads commit-pinned, SHA-256-verified model weights locally to the user's
@@ -162,7 +162,11 @@ application data directory (`%APPDATA%\clip2short\whisper-models\`):
 - **Whisper Small (`ggml-small-q5_1.bin`) & Whisper Large v3 Turbo (`ggml-large-v3-turbo-q5_0.bin`)**
   - Upstream weights: OpenAI Whisper (`https://github.com/openai/whisper`), MIT License.
   - Quantized GGML conversion: `ggerganov/whisper.cpp` on Hugging Face (commit `5359861c739e955e79d9a303bcbc70fb988958b1`).
+
+The installer includes the following detector for offline speech analysis.
+
 - **Silero VAD v6.2.0 (`ggml-silero-v6.2.0.bin`)**
+  - Copyright (c) 2020-present Silero Team. See `licenses/MIT.txt` for the license text.
   - Upstream model: Silero Team (`https://github.com/snakers4/silero-vad`), MIT License.
   - GGML conversion: `ggml-org/whisper-vad` on Hugging Face (commit `9ffd54a1e1ee413ddf265af9913beaf518d1639b`).
 

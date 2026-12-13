@@ -31,7 +31,7 @@ import {
 import { rectIou } from '@shared/facecam-detect'
 import { MAX_HUD_CUTOUTS, createHudCutout, sanitizeHudCutouts } from '@shared/hud'
 import { canReuseTranscript, sanitizeSession, type ClipSession } from '@shared/session'
-import { computeMixedWaveform } from '@shared/audio-analysis'
+import { computeMixedWaveform, previewAudioMix } from '@shared/audio-analysis'
 import {
   mergeCaptionWordWithNext,
   sanitizeCaptionStyle,
@@ -293,6 +293,30 @@ function buildInitialState(
   }
 }
 
+// Clip IDs include the recording's path, size and modification time.
+const SOURCE_KEY = 'clip2short.speechSources.v1'
+
+function speechSources(): Array<[string, number]> {
+  try {
+    const saved = JSON.parse(localStorage.getItem(SOURCE_KEY) ?? '[]')
+    if (Array.isArray(saved)) {
+      return saved.filter((v) => Array.isArray(v) && typeof v[0] === 'string' && Number.isInteger(v[1]))
+    }
+  } catch {
+    // Storage can be unavailable.
+  }
+  return []
+}
+
+function rememberSource(id: string, index: number): void {
+  try {
+    const recent = speechSources().filter(([key]) => key !== id).slice(-99)
+    localStorage.setItem(SOURCE_KEY, JSON.stringify([...recent, [id, index]]))
+  } catch {
+    // The selection still applies to the open clip.
+  }
+}
+
 const NON_TEXT_INPUT_TYPES = new Set([
   'range',
   'checkbox',
@@ -438,8 +462,13 @@ export function App() {
   const pendingSeekSecRef = useRef<number | null>(null)
   const recoveryCountRef = useRef(0)
   const scrubResumeRef = useRef(false)
-  const audioMixRef = useRef(audioMix)
-  audioMixRef.current = audioMix
+  const [soloTrack, setSoloTrack] = useState<number | null>(null)
+  const previewMix = useMemo(
+    () => previewAudioMix(audioMix, soloTrack),
+    [audioMix, soloTrack]
+  )
+  const audioMixRef = useRef(previewMix)
+  audioMixRef.current = previewMix
 
   const hasMultiTrackPreview = Boolean(
     clip &&
@@ -454,10 +483,10 @@ export function App() {
     () =>
       computeMixedWaveform(
         clip?.waveformsByTrack,
-        audioMix,
+        previewMix,
         clip?.waveform ?? []
       ),
-    [clip?.waveformsByTrack, clip?.waveform, audioMix]
+    [clip?.waveformsByTrack, clip?.waveform, previewMix]
   )
 
   const syncMultiTrackAudio = useCallback(
@@ -533,7 +562,7 @@ export function App() {
       vid.muted = false
       setPreviewGain(vid, 1)
     }
-  }, [audioMix, hasMultiTrackPreview, clip, videoReloadNonce, syncMultiTrackAudio])
+  }, [audioMix, previewMix, hasMultiTrackPreview, clip, videoReloadNonce, syncMultiTrackAudio])
 
   const hasManualCaptionEdits = Boolean(liveSnapshot.captions?.edited)
   const trimOutsideTranscript =
@@ -1082,6 +1111,10 @@ export function App() {
         const initialSnapshot = parts.snapshot
         const initialLayout = initialSnapshot.layout
         const initialTrim = initialSnapshot.trim
+        const remembered = speechSources().find(([key]) => key === imported.id)?.[1]
+        const hasChoice = remembered !== undefined &&
+          imported.metadata.audioTracks.some((track) => track.audioIndex === remembered)
+        if (!session && hasChoice) parts.captionSourceIndex = remembered
         const recommendedSource = parts.captionSourceIndex
 
         activeClipIdRef.current = imported.id
@@ -1100,7 +1133,8 @@ export function App() {
         setFacecamStatus('idle')
         preparingRef.current = image ? jobId : null
         mixEditedRef.current = false
-        sourceEditedRef.current = false
+        sourceEditedRef.current = hasChoice
+        setSoloTrack(null)
         setPoster(image)
         setClip(imported)
         setHistory(createHistory(initialSnapshot))
@@ -1332,8 +1366,9 @@ export function App() {
 
   const handleSelectCaptionSource = useCallback(
     (audioIndex: number) => {
-      if (audioIndex === captionSourceIndex) return
+      if (clipRef.current) rememberSource(clipRef.current.id, audioIndex)
       sourceEditedRef.current = true
+      if (audioIndex === captionSourceIndex) return
       setCaptionSourceIndex(audioIndex)
       retranscribe({ audioIndex })
     },
@@ -1984,7 +2019,10 @@ export function App() {
     if (path) requestImportFile(path)
   }
 
-  const handleToggleExpanded = useCallback(() => setExpanded((prev) => !prev), [])
+  const handleToggleExpanded = useCallback(() => {
+    setSoloTrack(null)
+    setExpanded((prev) => !prev)
+  }, [])
   const handleClearSelectedHud = useCallback(() => setSelectedHudId(null), [])
   const handleCropLiveChange = useCallback(
     (next: LayoutConfig) => {
@@ -2411,6 +2449,7 @@ export function App() {
                         const curSnap = liveSnapshotRef.current
                         setPendingStaleCaptionsChoice(null)
                         if (!curClip || !curCaps?.installedModels.includes(curModel)) {
+                          setSoloTrack(null)
                           setInspectorTab('captions')
                           return
                         }
@@ -2493,11 +2532,16 @@ export function App() {
                 <Inspector
                   preparing={!clip.proxyUrl}
                   activeTab={inspectorTab}
-                  onSelectTab={setInspectorTab}
+                  onSelectTab={(tab) => {
+                    setSoloTrack(null)
+                    setInspectorTab(tab)
+                  }}
                   layout={liveSnapshot.layout}
                   audioTracks={clip.metadata.audioTracks}
                   audioAnalysis={clip.audioAnalysis}
                   audioMix={audioMix}
+                  soloTrack={soloTrack}
+                  onSoloTrack={hasMultiTrackPreview ? setSoloTrack : undefined}
                   captionSourceIndex={captionSourceIndex}
                   captionLanguage={captionLanguage}
                   activeModelId={activeModelId}
@@ -2558,7 +2602,7 @@ export function App() {
             <TrimBar
               pauseControls={
                 <PauseControls
-                  key={`${clip.id}:${liveSnapshot.trim.startSec}:${liveSnapshot.trim.endSec}`}
+                  key={`${clip.id}:${captionSourceIndex}:${liveSnapshot.trim.startSec}:${liveSnapshot.trim.endSec}`}
                   clip={clip.metadata}
                   trim={liveSnapshot.trim}
                   words={liveSnapshot.captions?.words}

@@ -12,7 +12,7 @@ npm run fetch:facecam
 npm run dev
 ```
 
-The downloads populate `vendor/`. The [FFmpeg release](https://github.com/asunoaim/clip2short/releases/tag/ffmpeg-lgpl-n8.1.3-ga8029b6528) includes the Windows binaries, matching source archives and build scripts. The [whisper.cpp release](https://github.com/asunoaim/clip2short/releases/tag/whisper-vulkan-b5907) includes the speech engine. Its [build recipe](build-whisper-vulkan.yml) is here for reference. The app downloads speech models separately when you choose one.
+The downloads populate `vendor/`. The [FFmpeg release](https://github.com/asunoaim/clip2short/releases/tag/ffmpeg-lgpl-n8.1.3-ga8029b6528) includes the Windows binaries, matching source archives and build scripts. The [whisper.cpp release](https://github.com/asunoaim/clip2short/releases/tag/whisper-vulkan-b5907) includes the speech engine. Its [build recipe](build-whisper-vulkan.yml) is here for reference. The Whisper setup step also downloads and checks the small Silero speech detector for offline use. The app downloads caption models separately when you choose one.
 
 ## Verify the build
 
