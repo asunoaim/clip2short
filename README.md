@@ -2,7 +2,7 @@
 
 Turn widescreen gameplay into vertical clips for Shorts, Reels or TikTok. Keep your facecam in frame, balance your mic and game audio, and add captions. Your recordings stay on your computer. Exports have no watermark.
 
-**[Download Clip2Short](https://github.com/asunoaim/clip2short/releases/download/v0.1.0/Clip2Short-Setup-0.1.0-x64.exe)** · Windows 11 x64 · [Release notes and checksum](https://github.com/asunoaim/clip2short/releases/tag/v0.1.0) · [Report a problem](https://github.com/asunoaim/clip2short/issues/new/choose)
+**[Download Clip2Short](https://github.com/asunoaim/clip2short/releases/download/v0.2.0/Clip2Short-Setup-0.2.0-x64.exe)** · Windows 11 x64 · [Release notes and checksum](https://github.com/asunoaim/clip2short/releases/tag/v0.2.0) · [Report a problem](https://github.com/asunoaim/clip2short/issues/new/choose)
 
 ![Clip2Short shows a widescreen rally clip on the left. The blue crop keeps the car centered in the vertical preview on the right.](docs/editor.png)
 
@@ -14,35 +14,35 @@ Turn widescreen gameplay into vertical clips for Shorts, Reels or TikTok. Keep y
 4. **Check the sound.** If OBS recorded your mic and game separately, adjust each track. Open **Captions** to transcribe the selection and correct individual words.
 5. **Export.** Press `Ctrl+E`. Clip2Short reads the original recording and saves a 1080 × 1920 MP4 beside it. To save elsewhere, open **Advanced Export**.
 
-In a source build, press `?` or click the keyboard icon in the title bar to see the editor shortcuts. Press `Esc` to return to the editor.
+Press `?` or click the keyboard icon in the title bar to see the editor shortcuts. Press `Esc` to return to the editor.
 
 ## Trim a long recording
 
-In a source build, scroll over the waveform to zoom around the pointer. Hold Shift and scroll to pan, or drag the bar above the time markers. **Fit selection** fills the timeline with the selected range. **Whole clip** shows the entire recording. Neither changes the export.
+Scroll over the waveform to zoom around the pointer. Hold Shift and scroll to pan, or drag the bar above the time markers. **Fit selection** fills the timeline with the selected range. **Whole clip** shows the entire recording. Neither changes the export.
 
 Type seconds or a time such as `1:02:03.500` into **Start** or **End** and press Enter. Use Up or Down in either field to move one source frame. You can also select a trim handle and press Left or Right. Hold Shift with Left or Right to move one second.
 
 ## Resume a draft
 
-In a source build, Clip2Short saves edits on your PC even when you drop a recording into the editor or open it outside the library. Look for **Draft saved** beside the filename. Reopen the original recording or choose it under **Recent drafts** on the start screen. Exporting keeps the draft.
+Clip2Short saves edits on your PC even when you drop a recording into the editor or open it outside the library. Look for **Draft saved** beside the filename. Reopen the original recording or choose it under **Recent drafts** on the start screen. Exporting keeps the draft.
 
 If you move a recording, open it in its new folder. Clip2Short checks the file size, modification time and duration to match the draft when the old folder is still available. To discard saved edits, use the trash button beside the draft. The recording and exported videos stay on disk.
 
 ## Make several Shorts from one recording
 
-In a source build, choose **Shorts** beside **Export Short**. Type a name in the list. Choose **Add Short** to start a new selection or **Duplicate** to copy an existing edit. Choose **Edit** to switch. Each Short keeps its own trim, framing, sound, pause cuts and captions. Older drafts open as **Short 1**.
+Choose **Shorts** beside **Export Short**. Type a name in the list. Choose **Add Short** to start a new selection or **Duplicate** to copy an existing edit. Choose **Edit** to switch. Each Short keeps its own trim, framing, sound, pause cuts and captions. Older drafts open as **Short 1**.
 
 Check the Shorts you want and choose **Export selected**. Keep the list open while the app saves each video. You can cancel a waiting or running item and retry it when the queue finishes. Choose **Show in folder** to find a finished video. If a name already exists, the app adds a number. **Export Short** and Ctrl+E still export only the active Short.
 
 ## Check the microphone
 
-In a source build, use the headphones beside a track to hear it alone during playback. Click again to hear the full mix. Solo only affects the preview. The microphone button selects the track for captions and new pause scans. The app remembers your choice for that recording.
+Use the headphones beside a track to hear it alone during playback. Click again to hear the full mix. Solo only affects the preview. The microphone button selects the track for captions and new pause scans. The app remembers your choice for that recording.
 
 If the app cannot identify a microphone, it leaves separate tracks at their original volume. Check the mix before exporting.
 
 ## Shorten pauses
 
-In a source build, choose **Shorten pauses** beside the timeline. Pick the microphone track if the recording has separate tracks, then choose **Find pauses**. The app includes a 0.9 MB speech detector and scans on your PC.
+Choose **Shorten pauses** beside the timeline. Pick the microphone track if the recording has separate tracks, then choose **Find pauses**. The app includes a 0.9 MB speech detector and scans on your PC.
 
 Clip2Short keeps one second on each side of a pause by default. Adjust the slider between zero and two seconds. Play any proposed join to hear the cut. Choose **Keep** beside a pause you want to leave in, then **Apply cuts**. Playback skips the shaded gaps.
 
