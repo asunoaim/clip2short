@@ -16,7 +16,9 @@ Run the installer and choose a destination. Open Clip2Short from the Start menu.
 
 ## Check for updates
 
-In builds with **Check for updates**, select it beside the keyboard shortcuts button. In a narrow editor window, look for the circular arrows. If a newer version is available, select **Update and restart**. Clip2Short downloads the Windows installer from GitHub, checks its size and checksum, then installs the update and reopens. Windows may ask for permission.
+Clip2Short checks GitHub in the background when it starts. A prompt appears only if a newer stable version is available. Select **Update and restart** to download the Windows installer, verify its size and checksum, install the update and reopen the app. Windows may ask for permission.
+
+Select **Later** to dismiss the prompt. **Update available** stays in the title bar so you can reopen it. To check manually, select **Check for updates** beside the keyboard shortcuts button. In a narrow editor window, look for the circular arrows.
 
 Versions 0.1.0 and 0.2.0 need one manual upgrade to a release with this button. Source builds can check for updates, but only installed copies can run the installer.
 
