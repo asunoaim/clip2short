@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { getDefaultCaptionStyle } from '../captions'
 import { getDefaultLayout } from '../layout'
-import { canReuseTranscript, sanitizeSession, type ClipSession } from '../session'
+import { canReuseTranscript, captionExportIssue, matchingTranscript, sanitizeSession, type ClipSession } from '../session'
+import { createHistory, pushHistory, redoHistory, switchShortHistory, undoHistory } from '../history'
 
 describe('clip sessions', () => {
   const session: ClipSession = {
@@ -34,6 +35,48 @@ describe('clip sessions', () => {
     fps: 60,
     bitrateMbps: 16
   }
+
+  it('protects edited words and their input settings across Short switches and removal', () => {
+    const original = { ...session, captions: { ...session.captions!, edited: true } }
+    const replacement = {
+      ...session, captionSourceIndex: 0, captionLanguage: 'en' as const,
+      captions: { ...session.captions!, audioIndex: 0, words: [] }
+    }
+    const first = pushHistory(createHistory<ClipSession>(original), replacement)
+    const parked = new Map<string, typeof first>()
+    const rows = [{ id: 'a' }, { id: 'b' }]
+    const second = switchShortHistory(parked, rows, 'a', first, 'b', session)
+    expect(second.past).toHaveLength(0)
+    const back = switchShortHistory(parked, rows, 'b', second, 'a', replacement)
+    const restored = undoHistory(back)
+    expect(restored.present).toEqual(original)
+    expect(redoHistory(restored).present).toEqual(replacement)
+    expect(switchShortHistory(parked, [rows[0]], 'a', restored, 'a', original)).toBe(restored)
+    expect(parked.size).toBe(0)
+  })
+
+  it('distinguishes missing captions from silence, disabled captions and incomplete coverage', () => {
+    const missing = { ...session, captions: null }
+    expect(captionExportIssue(missing, true)).toBe('missing')
+    expect(captionExportIssue(missing, false)).toBeNull()
+    expect(captionExportIssue({ ...missing, captionStyle: { ...session.captionStyle, enabled: false } }, true)).toBeNull()
+    const silent = { ...session, captions: { ...session.captions!, words: [] } }
+    expect(captionExportIssue(silent, true)).toBeNull()
+    expect(captionExportIssue({ ...silent, trim: { startSec: 0, endSec: 121 } }, true)).toBe('partial')
+    expect(captionExportIssue({ ...session, trim: { startSec: 0, endSec: 120.5 } }, true)).toBeNull()
+  })
+
+  it('shares only a matching unedited transcript with a fresh Short', () => {
+    const rows = [{ id: 'one', name: 'Intro', edit: session }]
+    const fresh = { ...session, captions: null }
+    expect(matchingTranscript(rows, fresh, 'small-q5_1')).toBe(session.captions)
+    expect(matchingTranscript(rows, { ...fresh, captionSourceIndex: 0 }, 'small-q5_1')).toBeNull()
+    expect(matchingTranscript(rows, { ...fresh, captionLanguage: 'en' }, 'small-q5_1')).toBeNull()
+    expect(matchingTranscript(rows, fresh, 'large-v3-turbo-q5_0')).toBeNull()
+    expect(matchingTranscript(rows, { ...fresh, trim: { startSec: 0, endSec: 122 } }, 'small-q5_1')).toBeNull()
+    const edited = { ...session, captions: { ...session.captions!, edited: true } }
+    expect(matchingTranscript([{ ...rows[0], edit: edited }], fresh, 'small-q5_1')).toBeNull()
+  })
 
   it('survives a round trip and always uses the current file path', () => {
     const back = sanitizeSession(JSON.parse(JSON.stringify(session)), 'D:\\rec\\clip1.mp4')

@@ -181,7 +181,35 @@ export function canReuseTranscript(
     doc.modelId === wanted.modelId &&
     session.captionLanguage === wanted.language &&
     doc.audioIndex === wanted.audioIndex &&
-    doc.transcribedRange.startSec <= session.trim.startSec + 0.5 &&
-    doc.transcribedRange.endSec >= session.trim.endSec - 0.5
+    coversTrim(doc, session.trim)
   )
+}
+
+export function coversTrim(doc: CaptionDocument, trim: TrimRange): boolean {
+  return doc.transcribedRange.startSec <= trim.startSec + 0.5 &&
+    doc.transcribedRange.endSec >= trim.endSec - 0.5
+}
+
+/** A completed scan with no speech is different from a scan that never ran. */
+export function captionExportIssue(
+  edit: Pick<ShortEdit, 'captions' | 'captionStyle' | 'trim'>,
+  canTranscribe: boolean
+): 'missing' | 'partial' | null {
+  if (!edit.captionStyle.enabled) return null
+  if (!edit.captions) return canTranscribe ? 'missing' : null
+  return coversTrim(edit.captions, edit.trim) ? null : 'partial'
+}
+
+/** Add Short can share an automatic transcript. Only Duplicate should copy manual edits. */
+export function matchingTranscript(
+  rows: NamedShort[], edit: ShortEdit, modelId: WhisperModelId
+): CaptionDocument | null {
+  for (const row of rows) {
+    const source = row.edit
+    if (!source.captions || source.captions.edited) continue
+    if (canReuseTranscript({ ...source, trim: edit.trim }, {
+      modelId, language: edit.captionLanguage, audioIndex: edit.captionSourceIndex
+    })) return source.captions
+  }
+  return null
 }

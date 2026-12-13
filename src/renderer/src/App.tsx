@@ -1,10 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { joinPreview, retrim, skipPause } from '@shared/pauses'
 import { ShortsDialog } from './components/ShortsDialog'
-import { listShorts, selectShort, type ShortList, type ShortEdit } from '@shared/session'
+import {
+  canReuseTranscript, captionExportIssue, coversTrim, listShorts, matchingTranscript,
+  sanitizeSession, selectShort, type ClipSession, type ShortList, type ShortEdit
+} from '@shared/session'
 import { PauseControls } from './components/PauseControls'
 import { Film, X } from 'lucide-react'
 import { Tooltip } from '@base-ui/react/tooltip'
+import { Dialog } from '@base-ui/react/dialog'
 import type {
   AudioMixEntry,
   CaptionDocument,
@@ -33,7 +37,6 @@ import {
 } from '@shared/framing-memory'
 import { rectIou } from '@shared/facecam-detect'
 import { MAX_HUD_CUTOUTS, createHudCutout, sanitizeHudCutouts } from '@shared/hud'
-import { canReuseTranscript, sanitizeSession, type ClipSession } from '@shared/session'
 import { computeMixedWaveform, previewAudioMix } from '@shared/audio-analysis'
 import {
   mergeCaptionWordWithNext,
@@ -51,6 +54,7 @@ import {
   mapHistory,
   pushHistory,
   redoHistory,
+  switchShortHistory,
   undoHistory,
   type HistoryStack
 } from '@shared/history'
@@ -71,13 +75,8 @@ import { releasePreviewAudio, resumePreviewAudio, setPreviewGain } from './lib/p
 import { PlaybackClock } from './lib/playbackClock'
 import { loadCaptionFontStylesheets } from './lib/captionFonts'
 
-interface EditorSnapshot {
-  audioMix: AudioMixEntry[]
-  layout: LayoutConfig
-  trim: TrimRange
-  captions: CaptionDocument | null
-  captionStyle: CaptionStyleConfig
-}
+type EditorSnapshot = Omit<ShortEdit, 'fps' | 'bitrateMbps'>
+type SpeechChange = { modelId?: WhisperModelId; language?: CaptionLanguage; audioIndex?: number }
 
 interface StoredCaptionPrefs {
   styleId?: CaptionStyleId
@@ -202,14 +201,12 @@ function applyFacecam(
 interface SessionParts {
   shorts?: ShortList
   snapshot: EditorSnapshot
-  captionSourceIndex: number
-  captionLanguage: CaptionLanguage
   fps: 30 | 60
   bitrateMbps: number
 }
 
-function toEdit({ snapshot, captionSourceIndex, captionLanguage, fps, bitrateMbps }: SessionParts): ShortEdit {
-  return { ...snapshot, captionSourceIndex, captionLanguage, fps, bitrateMbps }
+function toEdit({ snapshot, fps, bitrateMbps }: SessionParts): ShortEdit {
+  return { ...snapshot, fps, bitrateMbps }
 }
 
 function toSession(clip: ImportedClip, parts: SessionParts): ClipSession {
@@ -238,6 +235,8 @@ function buildInitialState(
           trim: retrim(trim, clampTrimRange(trim.startSec, trim.endSec, durationSec)),
           captions,
           captionStyle,
+          captionSourceIndex: session.captionSourceIndex,
+          captionLanguage: session.captionLanguage,
           audioMix: audioTracks.map(
             (t) =>
               session.audioMix.find((m) => m.audioIndex === t.audioIndex) ?? {
@@ -247,8 +246,6 @@ function buildInitialState(
               }
           )
         },
-        captionSourceIndex: session.captionSourceIndex,
-        captionLanguage: session.captionLanguage,
         fps: session.fps,
         bitrateMbps: session.bitrateMbps
       }
@@ -276,6 +273,8 @@ function buildInitialState(
         layout,
         trim: initialSelection(durationSec),
         captions: null,
+        captionSourceIndex: imported.recommendedCaptionAudioIndex ?? audioTracks[0]?.audioIndex ?? 0,
+        captionLanguage: opts.captionLanguage,
         captionStyle: matched?.captionStyle
           ? sanitizeCaptionStyle(matched.captionStyle, layout.mode, { preserveEnabled: false })
           : loadLastCaptionStyle(layout.mode),
@@ -288,8 +287,6 @@ function buildInitialState(
                 gain: 1
               }))
       },
-      captionSourceIndex: imported.recommendedCaptionAudioIndex ?? audioTracks[0]?.audioIndex ?? 0,
-      captionLanguage: opts.captionLanguage,
       fps: fps >= 50 ? 60 : 30,
       bitrateMbps: 16
     }
@@ -372,8 +369,7 @@ export function App() {
   const [importError, setImportError] = useState<string | null>(null)
 
   const [inspectorTab, setInspectorTab] = useState<InspectorTab>('layout')
-  const [captionSourceIndex, setCaptionSourceIndex] = useState(0)
-  const [captionLanguage, setCaptionLanguage] = useState<CaptionLanguage>('auto')
+  const [replacement, setReplacement] = useState<SpeechChange | null>(null)
   const [activeModelId, setActiveModelId] = useState<WhisperModelId>('small-q5_1')
   // Set when a new transcription replaced hand-edited text (Ctrl+Z brings it back)
   const [replacedEditsNote, setReplacedEditsNote] = useState(false)
@@ -384,6 +380,7 @@ export function App() {
   hasEditsRef.current = hasEditsSinceExport
   const [shorts, setShorts] = useState(firstShort)
   const [shortsOpen, setShortsOpen] = useState(false)
+  const [excludedShorts, setExcludedShorts] = useState(new Set<string>())
   const [queueBusy, setQueueBusy] = useState(false)
   const multiple = shorts.before.length + shorts.after.length > 0
   const [draftStatus, setDraftStatus] = useState<'saving' | 'saved' | 'failed' | null>(null)
@@ -407,6 +404,8 @@ export function App() {
   const [history, setHistory] = useState<HistoryStack<EditorSnapshot>>(() =>
     createHistory({
       audioMix: [],
+      captionSourceIndex: 0,
+      captionLanguage: 'auto',
       layout: getDefaultLayout('full'),
       trim: { startSec: 0, endSec: 30 },
       captions: null,
@@ -414,7 +413,8 @@ export function App() {
     })
   )
   const [liveSnapshot, setLiveSnapshot] = useState<EditorSnapshot>(history.present)
-  const { audioMix } = liveSnapshot
+  const { audioMix, captionSourceIndex, captionLanguage } = liveSnapshot
+  const otherHistories = useRef(new Map<string, HistoryStack<EditorSnapshot>>())
   const [expanded, setExpanded] = useState(false)
   const [exportSettings, setExportSettings] = useState<ExportSettings>(() => ({
     fps: 60,
@@ -444,7 +444,7 @@ export function App() {
     null
   )
   const [pendingStaleCaptionsChoice, setPendingStaleCaptionsChoice] = useState<{
-    rangeLabel: string
+    rangeLabel: string | null
     hasManualEdits: boolean
   } | null>(null)
 
@@ -575,19 +575,15 @@ export function App() {
     }
   }, [audioMix, previewMix, hasMultiTrackPreview, clip, videoReloadNonce, syncMultiTrackAudio])
 
-  const hasManualCaptionEdits = Boolean(liveSnapshot.captions?.edited)
-  const trimOutsideTranscript =
-    Boolean(liveSnapshot.captions) &&
-    !transcribeProgress &&
-    !modelDownloadProgress &&
-    (liveSnapshot.trim.startSec < liveSnapshot.captions!.transcribedRange.startSec - 0.5 ||
-      liveSnapshot.trim.endSec > liveSnapshot.captions!.transcribedRange.endSec + 0.5)
+  const canTranscribe = Boolean(clip?.metadata.audioTracks.length && capabilities?.whisperFound &&
+    capabilities.installedModels.length)
+  const trimOutsideTranscript = Boolean(liveSnapshot.captions && !transcribeProgress &&
+    !modelDownloadProgress && !coversTrim(liveSnapshot.captions, liveSnapshot.trim))
 
   // Live state refs so async callbacks & confirmations never read stale closures
   const activeClipIdRef = useRef<string | null>(null)
   const activeImportJobIdRef = useRef<string | null>(null)
   const activeTranscribeJobIdRef = useRef<string | null>(null)
-  const waitingExportRef = useRef(false)
   const dragDepthRef = useRef(0)
   const capabilitiesRef = useRef<EngineCapabilities | null>(null)
   capabilitiesRef.current = capabilities
@@ -595,10 +591,6 @@ export function App() {
   clipRef.current = clip
   const liveSnapshotRef = useRef<EditorSnapshot>(liveSnapshot)
   liveSnapshotRef.current = liveSnapshot
-  const captionSourceIndexRef = useRef(captionSourceIndex)
-  captionSourceIndexRef.current = captionSourceIndex
-  const captionLanguageRef = useRef(captionLanguage)
-  captionLanguageRef.current = captionLanguage
   const activeModelIdRef = useRef(activeModelId)
   activeModelIdRef.current = activeModelId
 
@@ -682,24 +674,25 @@ export function App() {
     setReplacedEditsNote(false)
   }, [])
 
-  const handleUndo = useCallback(() => {
-    setHistory((prev) => {
-      const next = undoHistory(prev)
-      setLiveSnapshot(next.present)
-      return next
-    })
+  const restoreHistory = useCallback((next: HistoryStack<EditorSnapshot>) => {
+    if (next === history) return
+    const restored = next.present
+    if (clip && restored.captionSourceIndex !== history.present.captionSourceIndex) {
+      rememberSource(clip.id, restored.captionSourceIndex)
+      sourceEditedRef.current = true
+    }
+    if (restored.captions && capabilitiesRef.current?.installedModels.includes(restored.captions.modelId)) {
+      setActiveModelId(restored.captions.modelId)
+    }
+    setHistory(next)
+    setLiveSnapshot(restored)
     setHasEditsSinceExport(true)
     setReplacedEditsNote(false)
-  }, [])
+    setPendingStaleCaptionsChoice(null)
+  }, [clip, history])
 
-  const handleRedo = useCallback(() => {
-    setHistory((prev) => {
-      const next = redoHistory(prev)
-      setLiveSnapshot(next.present)
-      return next
-    })
-    setHasEditsSinceExport(true)
-  }, [])
+  const handleUndo = useCallback(() => restoreHistory(undoHistory(history)), [history, restoreHistory])
+  const handleRedo = useCallback(() => restoreHistory(redoHistory(history)), [history, restoreHistory])
 
   // Remember every committed layout change (crop drags, mode, sliders, undo/redo) per source
   // resolution, so the next clip from the same capture setup opens already framed.
@@ -717,8 +710,6 @@ export function App() {
   const sessionParts: SessionParts = {
     shorts,
     snapshot: history.present,
-    captionSourceIndex,
-    captionLanguage,
     fps: exportSettings.fps,
     bitrateMbps: exportSettings.bitrateMbps
   }
@@ -749,8 +740,6 @@ export function App() {
       saved.key === sessionKey &&
       saved.parts.shorts === shorts &&
       saved.parts.snapshot === sessionParts.snapshot &&
-      saved.parts.captionSourceIndex === sessionParts.captionSourceIndex &&
-      saved.parts.captionLanguage === sessionParts.captionLanguage &&
       saved.parts.fps === sessionParts.fps &&
       saved.parts.bitrateMbps === sessionParts.bitrateMbps
     ) {
@@ -775,22 +764,18 @@ export function App() {
     saveDraft,
     shorts,
     history.present,
-    captionSourceIndex,
-    captionLanguage,
     exportSettings.fps,
     exportSettings.bitrateMbps
   ])
 
   const runExportNow = useCallback(
-    async (opts?: { includeCaptions?: boolean; overrideDoc?: CaptionDocument | null }) => {
+    async ({ includeCaptions: useCaptions }: { includeCaptions: boolean }) => {
       if (!clip?.proxyUrl || exportProgress) return
       const jobId = crypto.randomUUID()
       activeExportJobIdRef.current = jobId
-      const useCaptions = opts?.includeCaptions ?? true
-      const docForExport = opts?.overrideDoc !== undefined ? opts.overrideDoc : liveSnapshot.captions
+      const docForExport = liveSnapshot.captions
       setPendingCaptionsChoice(null)
       setPendingStaleCaptionsChoice(null)
-      waitingExportRef.current = false
       setExportError(null)
       setExportResult(null)
       setExportProgress({
@@ -805,11 +790,7 @@ export function App() {
       })
 
       const exportedKey = sessionKeyRef.current
-      const currentParts = sessionPartsRef.current
-      const exportedParts: SessionParts =
-        opts?.overrideDoc !== undefined
-          ? { ...currentParts, snapshot: { ...currentParts.snapshot, captions: opts.overrideDoc } }
-          : currentParts
+      const exportedParts = sessionPartsRef.current
       const skippedCaptions = !useCaptions && liveSnapshot.captionStyle.enabled
       try {
         // Fixed now: edits made while this export runs belong to a later revision
@@ -843,7 +824,7 @@ export function App() {
         )
         setExportResult(res)
         // Changes made while this export ran are still unexported
-        if (!multiple && JSON.stringify(sessionPartsRef.current) === JSON.stringify(exportedParts)) {
+        if (!multiple && !skippedCaptions && JSON.stringify(sessionPartsRef.current) === JSON.stringify(exportedParts)) {
           setHasEditsSinceExport(false)
         }
         if (!multiple && exportedKey && exportedRev !== undefined) {
@@ -863,8 +844,6 @@ export function App() {
     [clip, exportProgress, liveSnapshot, audioMix, exportSettings, saveDraft, multiple, shorts.name]
   )
 
-  const runExportNowRef = useRef(runExportNow)
-  runExportNowRef.current = runExportNow
   const requestImportFileRef = useRef<((filePath: string) => void) | null>(null)
 
   const startTranscription = useCallback(
@@ -923,40 +902,29 @@ export function App() {
         }
 
         // A result started before the latest edit must not replace the user's new text.
-        const current = liveSnapshotRef.current.captions
-        if (current?.edited && (!isManualRerun || current !== originalCaptions)) {
-          waitingExportRef.current = false
+        const latest = liveSnapshotRef.current
+        const current = latest.captions
+        const superseded = isManualRerun
+          ? current !== originalCaptions
+          : current?.edited || latest.captionSourceIndex !== audioIndex || latest.captionLanguage !== language
+        if (superseded) {
           setPendingCaptionsChoice(null)
           return
         }
 
         setPendingStaleCaptionsChoice(null)
+        setActiveModelId(modelId)
 
         if (isManualRerun) {
-          setReplacedEditsNote(Boolean(liveSnapshotRef.current.captions?.edited))
-          setLiveSnapshot((prev) => {
-            const next = { ...prev, captions: doc }
-            setHistory((h) => pushHistory(h, next))
-            return next
-          })
-          setHasEditsSinceExport(true)
+          if (audioIndex !== latest.captionSourceIndex) rememberSource(targetClip.id, audioIndex)
+          commitSnapshot({ ...latest, captions: doc, captionSourceIndex: audioIndex, captionLanguage: language })
+          setReplacedEditsNote(Boolean(current?.edited))
         } else {
-          // Async undo-baseline backfill: attach freshly arrived captions across history
-          // without pushing a new undo step so Ctrl+Z never wipes auto-captions.
+          // Backfill only entries that used the same speech settings.
           setLiveSnapshot((prev) => ({ ...prev, captions: doc }))
-          setHistory((prev) => ({
-            past: prev.past.map((snap) => (snap.captions === null ? { ...snap, captions: doc } : snap)),
-            present: prev.present.captions === null ? { ...prev.present, captions: doc } : { ...prev.present, captions: doc },
-            future: prev.future.map((snap) => (snap.captions === null ? { ...snap, captions: doc } : snap))
-          }))
-        }
-
-        if (waitingExportRef.current) {
-          waitingExportRef.current = false
-          setPendingCaptionsChoice(null)
-          setTimeout(() => {
-            void runExportNowRef.current({ includeCaptions: true, overrideDoc: doc })
-          }, 0)
+          setHistory(prev => mapHistory(prev, snap =>
+            snap === prev.present || (!snap.captions && snap.captionSourceIndex === audioIndex && snap.captionLanguage === language)
+              ? { ...snap, captions: doc } : snap))
         }
       } catch (err) {
         if (activeTranscribeJobIdRef.current !== jobId) return
@@ -964,10 +932,7 @@ export function App() {
         if (!msg.includes('CANCELLED')) {
           setTranscribeError(msg)
         }
-        if (waitingExportRef.current) {
-          waitingExportRef.current = false
-          setPendingCaptionsChoice(null)
-        }
+        setPendingCaptionsChoice(null)
       } finally {
         if (activeTranscribeJobIdRef.current === jobId) {
           activeTranscribeJobIdRef.current = null
@@ -975,7 +940,7 @@ export function App() {
         }
       }
     },
-    [playbackClock]
+    [commitSnapshot]
   )
 
   const searchFacecam = useCallback(async (target: ImportedClip) => {
@@ -1102,10 +1067,10 @@ export function App() {
 
       const jobId = crypto.randomUUID()
       activeImportJobIdRef.current = jobId
-      waitingExportRef.current = false
       setPendingCaptionsChoice(null)
       setPendingStaleCaptionsChoice(null)
       setReplacedEditsNote(false)
+      setReplacement(null)
       setPendingOpenClipPath(null)
       setImportError(null)
       setTranscribeError(null)
@@ -1135,12 +1100,13 @@ export function App() {
         const remembered = speechSources().find(([key]) => key === imported.id)?.[1]
         const hasChoice = remembered !== undefined &&
           imported.metadata.audioTracks.some((track) => track.audioIndex === remembered)
-        if (!session && hasChoice) parts.captionSourceIndex = remembered
-        const recommendedSource = parts.captionSourceIndex
+        if (!session && hasChoice) initialSnapshot.captionSourceIndex = remembered
 
         activeClipIdRef.current = imported.id
         lastSeenLayoutRef.current = initialLayout
         setRestoredFramingLayout(framing === 'remembered' ? initialLayout : null)
+        otherHistories.current.clear()
+        setExcludedShorts(new Set())
         setShorts(session?.shorts ?? firstShort())
         savedSessionRef.current = null
         saveId.current++
@@ -1165,8 +1131,6 @@ export function App() {
         setHistory(createHistory(initialSnapshot))
         setLiveSnapshot(initialSnapshot)
         setExpanded(false)
-        setCaptionLanguage(parts.captionLanguage)
-        setCaptionSourceIndex(recommendedSource)
         setHasEditsSinceExport(false)
         setExportSettings((prev) => ({
           ...prev,
@@ -1213,9 +1177,9 @@ export function App() {
         const { parts, framing, session } = initial
         const initialLayout = parts.snapshot.layout
         const mounted = opening && clipRef.current?.id === imported.id && !clipRef.current.proxyUrl
-        let recommendedSource = mounted ? captionSourceIndexRef.current : parts.captionSourceIndex
-        const language = mounted ? captionLanguageRef.current : parts.captionLanguage
-        const trim = mounted ? liveSnapshotRef.current.trim : parts.snapshot.trim
+        const snapshot = mounted ? liveSnapshotRef.current : parts.snapshot
+        let recommendedSource = snapshot.captionSourceIndex
+        const { captionLanguage: language, trim } = snapshot
         const model = mounted && activeModelIdRef.current !== activeModelId
           ? activeModelIdRef.current
           : parts.snapshot.captions?.modelId ?? activeModelId
@@ -1231,7 +1195,9 @@ export function App() {
           setClip(imported)
           if (!session && !sourceEditedRef.current && imported.recommendedCaptionAudioIndex != null) {
             recommendedSource = imported.recommendedCaptionAudioIndex
-            setCaptionSourceIndex(recommendedSource)
+            const update = (snap: EditorSnapshot) => ({ ...snap, captionSourceIndex: recommendedSource })
+            setLiveSnapshot(update)
+            setHistory((h) => mapHistory(h, update))
           }
           const mix = imported.recommendedAudioMix
           if (!session && !mixEditedRef.current && mix?.length) {
@@ -1251,6 +1217,7 @@ export function App() {
             ? model
             : caps.installedModels[0]
           setActiveModelId(chosenModel)
+          if (!snapshot.captionStyle.enabled) return
           if (
             session &&
             canReuseTranscript(session, {
@@ -1301,7 +1268,6 @@ export function App() {
     if (jobId === activeTranscribeJobIdRef.current) {
       activeTranscribeJobIdRef.current = null
       setTranscribeProgress(null)
-      waitingExportRef.current = false
       setPendingCaptionsChoice(null)
     }
   }, [clearPreparingClip])
@@ -1309,6 +1275,8 @@ export function App() {
   const handleDownloadModel = useCallback(
     async (modelId: WhisperModelId) => {
       if (modelDownloadProgress) return
+      const target = clipRef.current
+      const original = liveSnapshotRef.current.captions
       const jobId = crypto.randomUUID()
       setModelDownloadError(null)
       setModelDownloadProgress({
@@ -1323,16 +1291,17 @@ export function App() {
         const freshCaps = await window.clip2short.downloadWhisperModel(modelId, jobId)
         setCapabilities(freshCaps)
 
-        // Read live refs: the clip, trim or settings may have changed during the download
         const curClip = clipRef.current
         const curSnap = liveSnapshotRef.current
-        setActiveModelId(modelId)
+        // A download can finish after a different clip opens or a word changes.
+        if (curClip !== target || curSnap.captions !== original) return
+        if (!original) setActiveModelId(modelId)
         if (curClip) {
           void startTranscription({
             targetClip: curClip,
-            audioIndex: captionSourceIndexRef.current,
+            audioIndex: curSnap.captionSourceIndex,
             modelId,
-            language: captionLanguageRef.current,
+            language: curSnap.captionLanguage,
             trimRange: curSnap.trim,
             isManualRerun: Boolean(curSnap.captions)
           })
@@ -1349,60 +1318,69 @@ export function App() {
     [modelDownloadProgress, startTranscription]
   )
 
-  /** Transcribes the trim again. Text edits it replaces stay one Ctrl+Z away. */
+  // Keep the old transcript and its inputs together until a replacement succeeds.
   const retranscribe = useCallback(
-    (changes: { modelId?: WhisperModelId; language?: CaptionLanguage; audioIndex?: number } = {}) => {
+    (changes: SpeechChange) => {
       const curClip = clipRef.current
+      if (!curClip) return
+      if (changes.modelId && !capabilitiesRef.current?.installedModels.includes(changes.modelId)) {
+        void handleDownloadModel(changes.modelId)
+        return
+      }
       const modelId = changes.modelId ?? activeModelIdRef.current
-      if (!curClip || !capabilitiesRef.current?.installedModels.includes(modelId)) return
       const curSnap = liveSnapshotRef.current
+      const audioIndex = changes.audioIndex ?? curSnap.captionSourceIndex
+      const language = changes.language ?? curSnap.captionLanguage
+      if (changes.audioIndex !== undefined) sourceEditedRef.current = true
+      if (!curSnap.captions) {
+        if (changes.audioIndex !== undefined) rememberSource(curClip.id, audioIndex)
+        if (changes.modelId) setActiveModelId(modelId)
+        if (changes.audioIndex !== undefined || changes.language) {
+          commitSnapshot({ ...curSnap, captionSourceIndex: audioIndex, captionLanguage: language })
+        }
+      }
+      if (!capabilitiesRef.current?.installedModels.includes(modelId)) return
       void startTranscription({
         targetClip: curClip,
-        audioIndex: changes.audioIndex ?? captionSourceIndexRef.current,
+        audioIndex,
         modelId,
-        language: changes.language ?? captionLanguageRef.current,
+        language,
         trimRange: curSnap.trim,
         isManualRerun: Boolean(curSnap.captions)
       })
     },
-    [startTranscription]
+    [commitSnapshot, handleDownloadModel, startTranscription]
   )
+
+  const requestTranscription = useCallback((changes: SpeechChange) => {
+    if (liveSnapshotRef.current.captions?.edited) setReplacement(changes)
+    else retranscribe(changes)
+  }, [retranscribe])
 
   const handleSelectModel = useCallback(
     (modelId: WhisperModelId) => {
-      if (!capabilities?.installedModels.includes(modelId)) {
-        void handleDownloadModel(modelId)
-        return
-      }
-      setActiveModelId(modelId)
-      if (modelId !== liveSnapshot.captions?.modelId) retranscribe({ modelId })
+      if (modelId !== activeModelId) requestTranscription({ modelId })
     },
-    [capabilities, liveSnapshot.captions?.modelId, handleDownloadModel, retranscribe]
+    [activeModelId, requestTranscription]
   )
 
   const handleSelectLanguage = useCallback(
     (lang: CaptionLanguage) => {
       if (lang === captionLanguage) return
-      setHasEditsSinceExport(true)
-      setCaptionLanguage(lang)
-      retranscribe({ language: lang })
+      requestTranscription({ language: lang })
     },
-    [captionLanguage, retranscribe]
+    [captionLanguage, requestTranscription]
   )
 
   const handleSelectCaptionSource = useCallback(
     (audioIndex: number) => {
-      if (clipRef.current) rememberSource(clipRef.current.id, audioIndex)
-      sourceEditedRef.current = true
       if (audioIndex === captionSourceIndex) return
-      setHasEditsSinceExport(true)
-      setCaptionSourceIndex(audioIndex)
-      retranscribe({ audioIndex })
+      requestTranscription({ audioIndex })
     },
-    [captionSourceIndex, retranscribe]
+    [captionSourceIndex, requestTranscription]
   )
 
-  const handleRetranscribe = useCallback(() => retranscribe(), [retranscribe])
+  const handleRetranscribe = useCallback(() => requestTranscription({}), [requestTranscription])
 
   const requestImportFile = useCallback(
     (filePath: string) => {
@@ -1890,13 +1868,13 @@ export function App() {
       setPendingCaptionsChoice({ waiting: false })
       return
     }
-    if (trimOutsideTranscript && liveSnapshot.captionStyle.enabled && liveSnapshot.captions) {
-      const { startSec, endSec } = liveSnapshot.captions.transcribedRange
+    if (captionExportIssue(liveSnapshot, canTranscribe)) {
+      const range = liveSnapshot.captions?.transcribedRange
       setExportResult(null)
       setExportError(null)
       setPendingStaleCaptionsChoice({
-        rangeLabel: `${formatCompactDuration(startSec)}–${formatCompactDuration(endSec)}`,
-        hasManualEdits: hasManualCaptionEdits
+        rangeLabel: range ? `${formatCompactDuration(range.startSec)}–${formatCompactDuration(range.endSec)}` : null,
+        hasManualEdits: Boolean(liveSnapshot.captions?.edited)
       })
       return
     }
@@ -1905,16 +1883,24 @@ export function App() {
     clip,
     exportProgress,
     transcribeProgress,
-    trimOutsideTranscript,
-    liveSnapshot.captionStyle.enabled,
-    liveSnapshot.captions,
-    hasManualCaptionEdits,
+    canTranscribe,
+    liveSnapshot,
     runExportNow
   ])
 
+  // Recheck the latest trim after the transcript has committed. The selection can
+  // change while a queued export is waiting for speech recognition.
+  useEffect(() => {
+    if (transcribeProgress || !pendingCaptionsChoice) return
+    setPendingCaptionsChoice(null)
+    if (pendingCaptionsChoice.waiting && liveSnapshot.captionStyle.enabled && liveSnapshot.captions) {
+      handleExport()
+    }
+  }, [transcribeProgress, pendingCaptionsChoice, liveSnapshot, handleExport])
+
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (shortcutsOpen || shortsOpen || e.isComposing) return
+      if (shortcutsOpen || shortsOpen || replacement || e.isComposing) return
       const target = e.target as HTMLElement | null
       const ctrl = e.ctrlKey || e.metaKey
       if (target?.closest?.('[data-pause-controls]') && !ctrl) return
@@ -1947,7 +1933,6 @@ export function App() {
         }
         if (pendingStaleCaptionsChoice || pendingCaptionsChoice) {
           e.preventDefault()
-          waitingExportRef.current = false
           setPendingStaleCaptionsChoice(null)
           setPendingCaptionsChoice(null)
           return
@@ -2041,6 +2026,7 @@ export function App() {
     shortsOpen,
     expanded,
     pendingOpenClipPath,
+    replacement,
     pendingCaptionsChoice,
     pendingStaleCaptionsChoice,
     selectedHudId,
@@ -2199,13 +2185,45 @@ export function App() {
         onDrop={handleGlobalDrop}
         className="relative flex h-dvh w-full flex-col overflow-hidden bg-[var(--surface-base)] text-[var(--text-primary)]"
       >
+        {replacement && (
+          <Dialog.Root open onOpenChange={open => { if (!open) setReplacement(null) }}>
+            <Dialog.Portal>
+              <Dialog.Backdrop className="fixed inset-0 z-50 bg-black/55" />
+              <Dialog.Popup className="fixed left-1/2 top-1/2 z-50 w-96 -translate-x-1/2 -translate-y-1/2 rounded-lg border border-[var(--border-strong)] bg-[var(--surface-base)] p-4 text-[13px] text-[var(--text-primary)]">
+                <Dialog.Title className="text-[15px] font-semibold">Replace edited captions?</Dialog.Title>
+                <Dialog.Description className="mt-2 text-pretty leading-5 text-[var(--text-secondary)]">
+                  {replacement.audioIndex !== undefined ? 'Changing the speech track'
+                    : replacement.language ? 'Changing the language'
+                    : replacement.modelId ? 'Switching models' : 'Transcribing again'} will replace
+                  the words you edited in this Short. You can undo this with Ctrl+Z.
+                </Dialog.Description>
+                <div className="mt-4 flex justify-end gap-2">
+                  <Dialog.Close className="h-8 rounded px-2 hover:bg-[var(--surface-hover)]">Keep edits</Dialog.Close>
+                  <button type="button" className="h-8 rounded border border-[var(--border-strong)] bg-[var(--surface-raised)] px-3 font-medium hover:bg-[var(--surface-hover)]"
+                    onClick={() => { setReplacement(null); retranscribe(replacement) }}>
+                    Replace captions
+                  </button>
+                </div>
+              </Dialog.Popup>
+            </Dialog.Portal>
+          </Dialog.Root>
+        )}
         {shortsOpen && clip && (
           <ShortsDialog
             clip={clip.metadata}
             outputDir={exportSettings.outputDir}
             active={shorts.before.length}
             rows={listShorts(shorts, toEdit(sessionParts))}
-            fresh={() => toEdit(buildInitialState(clip, presets, { session: null, captionLanguage }).parts)}
+            canTranscribe={canTranscribe}
+            unchecked={excludedShorts}
+            setUnchecked={setExcludedShorts}
+            onReviewCaptions={() => setInspectorTab('captions')}
+            fresh={() => {
+              const edit = toEdit(buildInitialState(clip, presets, { session: null, captionLanguage }).parts)
+              edit.captionSourceIndex = captionSourceIndex
+              edit.captions = matchingTranscript(listShorts(shorts, toEdit(sessionParts)), edit, activeModelId)
+              return edit
+            }}
             onClose={() => setShortsOpen(false)}
             onBusy={setQueueBusy}
             onComplete={async () => {
@@ -2219,14 +2237,17 @@ export function App() {
             }}
             onChange={(rows, index, edited) => {
               const next = selectShort(rows, index)
+              const { fps, bitrateMbps, ...edit } = rows[index].edit
+              const restored = switchShortHistory(otherHistories.current, rows, shorts.id, history, next.id, edit)
               setShorts(next)
               if (edited) setHasEditsSinceExport(true)
               if (next.id === shorts.id) return
-              const { captionSourceIndex, captionLanguage, fps, bitrateMbps, ...snapshot } = rows[index].edit
-              setCaptionSourceIndex(captionSourceIndex)
-              setCaptionLanguage(captionLanguage)
+              const snapshot = restored.present
+              if (snapshot.captions && capabilities?.installedModels.includes(snapshot.captions.modelId)) {
+                setActiveModelId(snapshot.captions.modelId)
+              }
               setExportSettings(prev => ({ ...prev, fps, bitrateMbps }))
-              setHistory(createHistory(snapshot))
+              setHistory(restored)
               liveSnapshotRef.current = snapshot
               setLiveSnapshot(snapshot)
               setSoloTrack(null)
@@ -2583,7 +2604,6 @@ export function App() {
                       }
                       pendingStaleCaptionsChoice={pendingStaleCaptionsChoice}
                       onWaitForCaptionsExport={() => {
-                        waitingExportRef.current = true
                         setPendingCaptionsChoice({ waiting: true })
                       }}
                       onExportWithoutCaptions={() => {
@@ -2600,13 +2620,12 @@ export function App() {
                           setInspectorTab('captions')
                           return
                         }
-                        waitingExportRef.current = true
                         setPendingCaptionsChoice({ waiting: true })
                         void startTranscription({
                           targetClip: curClip,
-                          audioIndex: captionSourceIndexRef.current,
+                          audioIndex: curSnap.captionSourceIndex,
                           modelId: curModel,
-                          language: captionLanguageRef.current,
+                          language: curSnap.captionLanguage,
                           trimRange: curSnap.trim,
                           isManualRerun: Boolean(curSnap.captions)
                         })
@@ -2615,7 +2634,6 @@ export function App() {
                         void runExportNow({ includeCaptions: true })
                       }}
                       onCancelPendingChoice={() => {
-                        waitingExportRef.current = false
                         setPendingCaptionsChoice(null)
                         setPendingStaleCaptionsChoice(null)
                       }}
@@ -2734,7 +2752,7 @@ export function App() {
                   }}
                   onPickOutputFolder={handlePickOutputFolder}
                   onClearOutputFolder={handleClearOutputFolder}
-                  onDownloadModel={handleDownloadModel}
+                  onDownloadModel={modelId => requestTranscription({ modelId })}
                   onCancelJob={handleCancelJob}
                   onSelectModel={handleSelectModel}
                   onSelectLanguage={handleSelectLanguage}
