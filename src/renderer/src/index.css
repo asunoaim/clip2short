@@ -82,6 +82,61 @@
   }
 }
 
+.preview-stage {
+  container-type: size;
+  --output-aspect: calc(9 / 16);
+  --pane-gap: 32px;
+  --toolbar-height: 28px;
+  --toolbar-gap: 8px;
+  --toolbar-space: calc(var(--toolbar-height) + var(--toolbar-gap));
+  gap: var(--pane-gap);
+}
+
+/* Match picture heights for narrow sources. A wide source gets twice
+   the width of the Short, plus any space left once the Short fits. */
+.preview-pane {
+  --picture-height: calc(100cqh - var(--toolbar-space));
+  --picture-width: calc(var(--picture-height) * var(--preview-aspect));
+  flex: min(2, var(--preview-aspect) / var(--output-aspect)) 1 0;
+  max-width: var(--picture-width);
+}
+
+.preview-source {
+  --preview-aspect: var(--source-aspect);
+}
+
+.preview-output {
+  --preview-aspect: var(--output-aspect);
+  min-width: min(13rem, var(--picture-width));
+}
+
+/* Keep the expanded controls beside the picture, or above it on a tall display. */
+.preview-expanded {
+  max-width: min(100% - 460px, 100cqh * var(--output-aspect));
+}
+
+@container (aspect-ratio < 1) {
+  .preview-expanded {
+    max-width: calc((100cqh - 2 * var(--toolbar-space)) * var(--output-aspect));
+  }
+}
+
+/* In a tall window both pictures can grow if the wide source sits above the Short. */
+@container (aspect-ratio < 3 / 5) {
+  [data-wide-source] .preview-source {
+    flex-basis: 100%;
+  }
+
+  [data-wide-source] .preview-output {
+    --picture-height: calc(100cqh - 100cqw / var(--source-aspect) - 2 * var(--toolbar-space) - var(--pane-gap));
+  }
+}
+
+.preview-toolbar {
+  height: var(--toolbar-height);
+  margin-bottom: var(--toolbar-gap);
+}
+
 .timeline-pan {
   appearance: none;
   background: transparent;

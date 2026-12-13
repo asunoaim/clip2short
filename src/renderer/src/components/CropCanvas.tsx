@@ -3,6 +3,7 @@ import type { LayoutConfig, NormalizedRect } from '@shared/types'
 import { clamp, getTargetAspect, resizeCamRect, snapRectPosition, type BoxHandle } from '@shared/layout'
 import { resizeFreeRect } from '@shared/hud'
 import { cn } from '@renderer/lib/cn'
+import { observePreviewWidth } from '@renderer/lib/previewSize'
 
 interface CropCanvasProps {
   clipId: string
@@ -55,7 +56,6 @@ export const CropCanvas = memo(function CropCanvas({
   onRemoveHud
 }: CropCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
-  const stageRef = useRef<HTMLDivElement | null>(null)
   const containerRef = useRef<HTMLDivElement | null>(null)
   const dragRef = useRef<DragTarget | null>(null)
   const keyEditRef = useRef(false)
@@ -64,37 +64,8 @@ export const CropCanvas = memo(function CropCanvas({
 
   const [guides, setGuides] = useState<{ x?: number; y?: number }>({})
   const [activeRegion, setActiveRegion] = useState<Region | null>(null)
-  const [boxSize, setBoxSize] = useState<{ width: number; height: number } | null>(null)
 
   const srcAspect = sourceWidth / Math.max(1, sourceHeight)
-
-  useEffect(() => {
-    const stage = stageRef.current
-    if (!stage) return
-
-    const updateSize = () => {
-      const rect = stage.getBoundingClientRect()
-      const maxW = Math.min(720, Math.max(160, rect.width - 32))
-      const maxH = Math.max(140, rect.height - 64)
-      if (maxW <= 0 || maxH <= 0) return
-
-      let width = maxW
-      let height = width / srcAspect
-      if (height > maxH) {
-        height = maxH
-        width = height * srcAspect
-      }
-      setBoxSize({
-        width: Math.max(120, Math.round(width)),
-        height: Math.max(100, Math.round(height))
-      })
-    }
-
-    updateSize()
-    const observer = new ResizeObserver(updateSize)
-    observer.observe(stage)
-    return () => observer.disconnect()
-  }, [srcAspect])
 
   useEffect(() => {
     const canvas = canvasRef.current
@@ -112,14 +83,15 @@ export const CropCanvas = memo(function CropCanvas({
     let vfcHandle: number | null = null
     const hasRvfc = typeof videoEl.requestVideoFrameCallback === 'function'
 
+    let pixelWidth = 0
     const draw = () => {
       const frame = videoEl.readyState >= 2 ? videoEl : poster
-      if (!active || !frame) return
-      const dpr = Math.min(2, Math.max(1, window.devicePixelRatio || 1))
-      const targetW = boxSize
-        ? Math.max(320, Math.min(1440, Math.round(boxSize.width * dpr)))
-        : 960
-      const targetH = Math.max(180, Math.min(1080, Math.round(targetW / srcAspect)))
+      if (!active || !frame || !pixelWidth) return
+      const frameWidth = 'videoWidth' in frame ? frame.videoWidth : frame.naturalWidth
+      if (!frameWidth) return
+      // Drawing more pixels than the decoded frame contains adds no detail.
+      const targetW = Math.min(pixelWidth, frameWidth)
+      const targetH = Math.max(1, Math.round(targetW / srcAspect))
       if (canvas.width !== targetW || canvas.height !== targetH) {
         canvas.width = targetW
         canvas.height = targetH
@@ -146,11 +118,15 @@ export const CropCanvas = memo(function CropCanvas({
     }
     videoEl.addEventListener('play', onPlayEvent)
     videoEl.addEventListener('playing', onPlayEvent)
-    draw()
+    const stopObserving = observePreviewWidth(canvas, (width) => {
+      pixelWidth = width
+      draw()
+    })
     ensureRvfc()
 
     return () => {
       active = false
+      stopObserving()
       videoEl.removeEventListener('loadeddata', onEvent)
       videoEl.removeEventListener('canplay', onEvent)
       videoEl.removeEventListener('seeked', onEvent)
@@ -163,7 +139,7 @@ export const CropCanvas = memo(function CropCanvas({
         videoEl.cancelVideoFrameCallback(vfcHandle)
       }
     }
-  }, [clipId, poster, videoEl, paused, boxSize, srcAspect])
+  }, [clipId, poster, videoEl, paused, srcAspect])
 
   const startDrag = (
     e: React.PointerEvent,
@@ -426,19 +402,16 @@ export const CropCanvas = memo(function CropCanvas({
   }
 
   return (
-    <div ref={stageRef} className="flex min-h-0 min-w-0 flex-1 flex-col items-center justify-center p-4">
-      <div
-        style={boxSize ? { width: `${boxSize.width}px` } : undefined}
-        className="mb-2 flex w-full max-w-[720px] items-center justify-between gap-2 text-[12px] text-[var(--text-secondary)]"
-      >
+    <>
+      <div className="preview-toolbar flex items-center justify-between gap-2 text-[12px] text-[var(--text-secondary)]">
         <span
           title={`Source (${sourceWidth}×${sourceHeight})`}
-          className="min-w-0 truncate tabular-nums"
+          className="truncate tabular-nums"
         >
           Source ({sourceWidth}×{sourceHeight})
         </span>
         {showHint && layout.mode !== 'blur' && (
-          <span className="shrink-0 text-[var(--text-muted)]">Drag frames to crop</span>
+          <span className="truncate text-[var(--text-muted)]">Drag frames to crop</span>
         )}
       </div>
 
@@ -449,14 +422,9 @@ export const CropCanvas = memo(function CropCanvas({
           onSelectHud(null)
           if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
         }}
-        style={
-          boxSize
-            ? { width: `${boxSize.width}px`, height: `${boxSize.height}px` }
-            : { aspectRatio: `${sourceWidth} / ${Math.max(1, sourceHeight)}` }
-        }
-        className="relative w-full max-w-[720px]"
+        className="relative aspect-[var(--preview-aspect)] w-full"
       >
-        <div className="h-full w-full overflow-hidden rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-base)]">
+        <div className="absolute inset-0 overflow-hidden rounded-lg bg-[var(--surface-base)] outline -outline-offset-1 outline-[var(--border-hairline)]">
           <canvas ref={canvasRef} className="block h-full w-full" />
           {layout.mode !== 'blur' && (
             <div className="pointer-events-none absolute inset-0 rounded-lg bg-black/25" />
@@ -508,6 +476,6 @@ export const CropCanvas = memo(function CropCanvas({
           </div>
         )}
       </div>
-    </div>
+    </>
   )
 })
