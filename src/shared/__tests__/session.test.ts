@@ -40,6 +40,14 @@ describe('clip sessions', () => {
     expect(back).toEqual({ ...session, metadata: { ...session.metadata, filePath: 'D:\\rec\\clip1.mp4' } })
   })
 
+  it('restores valid pause cuts and ignores a damaged edit without losing the session', () => {
+    const pauses = { audioIndex: 0, paddingSec: 1, cuts: [{ startSec: 3, endSec: 8 }] }
+    const saved = { ...session, trim: { ...session.trim, pauses } }
+    expect(sanitizeSession(saved, 'clip.mp4')?.trim.pauses).toEqual(pauses)
+    pauses.cuts[0].endSec = 200
+    expect(sanitizeSession(saved, 'clip.mp4')?.trim).toEqual(session.trim)
+  })
+
   it('rejects unusable data and drops damaged words', () => {
     expect(sanitizeSession(null, 'x')).toBeNull()
     expect(sanitizeSession({ ...session, version: 2 }, 'x')).toBeNull()

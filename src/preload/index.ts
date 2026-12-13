@@ -8,6 +8,7 @@ import type {
   FacecamSearchResult,
   JobProgress,
   SavedPreset,
+  SpeechRequest,
   TranscribeRequest,
   WhisperModelId
 } from '@shared/types'
@@ -38,6 +39,7 @@ const api: Clip2ShortApi = {
   detectFacecam: (searchId: string, request: FacecamDetectRequest) =>
     invoke<FacecamSearchResult>('facecam:detect', searchId, request),
   cancelFacecam: (searchId: string) => invoke<void>('facecam:cancel', searchId),
+  detectSpeech: (request: SpeechRequest, jobId: string) => invoke('engine:detect-speech', request, jobId),
   transcribeClip: (request: TranscribeRequest, jobId: string) =>
     invoke('engine:transcribe-clip', request, jobId),
   setOpenClip: (clipId: string | null) => ipcRenderer.send('engine:open-clip', clipId),

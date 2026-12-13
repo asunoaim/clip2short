@@ -1,3 +1,4 @@
+import { outputDuration, parseSpeechSegments } from '@shared/pauses'
 import { createHash, randomUUID } from 'node:crypto'
 import {
   accessSync,
@@ -27,6 +28,7 @@ import {
   type ExportResult,
   type ImportedClip,
   type JobProgress,
+  type SpeechRequest,
   type TranscribeRequest,
   type VideoEncoderId
 } from '@shared/types'
@@ -94,6 +96,14 @@ type EngineRequest =
       type: 'import'
       jobId: string
       filePath: string
+      resourcesPath?: string
+      userDataPath?: string
+    }
+  | {
+      id: string
+      type: 'detect-speech'
+      jobId: string
+      request: SpeechRequest
       resourcesPath?: string
       userDataPath?: string
     }
@@ -450,7 +460,7 @@ async function ensureCapabilities(
  */
 function assertUsableFfmpeg(
   caps: EngineCapabilities,
-  action: 'import' | 'export',
+  action: 'import' | 'export' | 'analyze speech',
   resourcesPath?: string
 ): asserts caps is EngineCapabilities & { ffmpegPath: string; ffprobePath: string } {
   if (!caps.ffmpegFound || !caps.ffmpegPath || !caps.ffprobePath) {
@@ -709,44 +719,57 @@ async function extractTrackMonoWav(params: {
   })
 }
 
-async function measureSpeechRatioWithVad(params: {
+async function detectSpeechSegments(params: {
   jobKey: string
   vadCliPath: string
   vadModelPath: string
   wavPath: string
   analyzedDurationSec: number
-}): Promise<number | null> {
+}) {
+  const { stdout } = await execFileTracked(
+    params.jobKey,
+    params.vadCliPath,
+    ['-np', '-vm', params.vadModelPath, '-f', params.wavPath, '-vp', '0', '-vsd', '100', '-vspd', '200'],
+    {
+      cwd: dirname(params.vadCliPath),
+      timeout: 15000 + Math.ceil(params.analyzedDurationSec * 100),
+      maxBuffer: 8 * 1024 * 1024
+    }
+  )
+  return parseSpeechSegments(stdout)
+}
+
+async function handleDetectSpeech(
+  jobId: string,
+  request: SpeechRequest,
+  resourcesPath?: string,
+  userDataPath?: string
+) {
+  const caps = await ensureCapabilities(resourcesPath, userDataPath, 'models')
+  assertUsableFfmpeg(caps, 'analyze speech', resourcesPath)
+  const { startSec, endSec, filePath, audioIndex } = request
+  const durationSec = endSec - startSec
+  if (!Number.isFinite(durationSec) || startSec < 0 || durationSec <= 0 ||
+      !Number.isInteger(audioIndex) || audioIndex < 0) throw new Error('Invalid speech selection.')
+  const vadModelPath = getVadModelFilePath(getWhisperModelsDir(userDataPath))
+  if (!caps.vadCliPath || !existsSync(vadModelPath)) throw new Error('Speech detector unavailable.')
+  sendProgress({ jobId, kind: 'speech', stage: 'Reading audio…', percent: 5, etaSec: null })
+  const wavPath = join(tmpdir(), 'clip2short-speech-' + randomUUID() + '.wav')
   try {
-    const { stdout, stderr } = await execFileTracked(
-      params.jobKey,
-      params.vadCliPath,
-      ['-vm', params.vadModelPath, '-f', params.wavPath],
-      { cwd: dirname(params.vadCliPath), timeout: 15000, maxBuffer: 2 * 1024 * 1024 }
-    )
-    const combined = `${stdout}\n${stderr}`
-    // Parse segments like: "Speech segment 0: start = 0.42, end = 2.18" or "[00:00.420 --> 00:02.180]"
-    let speechSec = 0
-    const floatMatches = combined.matchAll(/start\s*=\s*([0-9.]+)\s*,\s*end\s*=\s*([0-9.]+)/gi)
-    for (const m of floatMatches) {
-      const s = Number(m[1])
-      const e = Number(m[2])
-      if (Number.isFinite(s) && Number.isFinite(e) && e > s) {
-        speechSec += e - s
-      }
-    }
-    if (speechSec === 0) {
-      const tsMatches = combined.matchAll(
-        /(\d{2}):(\d{2}):(\d{2})[.,](\d{3})\s*-->\s*(\d{2}):(\d{2}):(\d{2})[.,](\d{3})/g
-      )
-      for (const m of tsMatches) {
-        const s = Number(m[1]) * 3600 + Number(m[2]) * 60 + Number(m[3]) + Number(m[4]) / 1000
-        const e = Number(m[5]) * 3600 + Number(m[6]) * 60 + Number(m[7]) + Number(m[8]) / 1000
-        if (e > s) speechSec += e - s
-      }
-    }
-    return Math.max(0, Math.min(1, speechSec / Math.max(0.5, params.analyzedDurationSec)))
-  } catch {
-    return null
+    // Audio extraction already pads delayed tracks to the start of the selection.
+    await extractTrackMonoWav({
+      jobKey: jobId + ':wav', ffmpegPath: caps.ffmpegPath, filePath, audioIndex,
+      outWavPath: wavPath, startSec, durationSec
+    })
+    if (cancelledJobs.has(jobId)) throw new Error('CANCELLED')
+    sendProgress({ jobId, kind: 'speech', stage: 'Finding speech…', percent: 50, etaSec: null })
+    return await detectSpeechSegments({
+      jobKey: jobId + ':vad', vadCliPath: caps.vadCliPath, vadModelPath, wavPath,
+      analyzedDurationSec: durationSec
+    })
+  } finally {
+    await unlinkWithRetry(wavPath)
+    cancelledJobs.delete(jobId)
   }
 }
 
@@ -789,13 +812,17 @@ async function analyzeMultiTrackAudio(params: {
 
         let ratio: number | null = null
         if (canUseSilero && caps.vadCliPath && vadModelPath) {
-          ratio = await measureSpeechRatioWithVad({
+          const ranges = await detectSpeechSegments({
             jobKey: `${jobId}:vad${track.audioIndex}`,
             vadCliPath: caps.vadCliPath,
             vadModelPath,
             wavPath,
             analyzedDurationSec: analyzeDurationSec
-          })
+          }).catch(() => null)
+          if (ranges) {
+            const seconds = ranges.reduce((sum, r) => sum + (r.endSec - r.startSec), 0)
+            ratio = Math.min(1, seconds / Math.max(0.5, analyzeDurationSec))
+          }
         }
         if (ratio === null) {
           ratio = estimateSpeechActivityHeuristic(decoded.samples, decoded.sampleRate)
@@ -1198,7 +1225,7 @@ interface CachedProbeMeta {
 }
 
 interface CachedAudioMeta {
-  version: 1
+  version: 2
   trackCount: number
   usedSileroVad: boolean
   waveformsByTrack: Record<number, number[]>
@@ -1257,7 +1284,7 @@ function readCachedAudioMeta(
   try {
     const parsed = JSON.parse(readFileSync(audioMetaPath, 'utf8')) as Partial<CachedAudioMeta>
     if (
-      parsed.version !== 1 ||
+      parsed.version !== 2 ||
       parsed.trackCount !== trackCount ||
       !parsed.waveformsByTrack ||
       typeof parsed.waveformsByTrack !== 'object'
@@ -1472,7 +1499,7 @@ async function handleImport(
         allTracks.every((t) => Array.isArray(waveformsByTrack[t.audioIndex]) && waveformsByTrack[t.audioIndex].length > 0)
       if (hasAllWaveforms) {
         writeJsonAtomicBestEffort(audioMetaPath, {
-          version: 1,
+          version: 2,
           trackCount: allTracks.length,
           usedSileroVad: canUseSilero,
           waveformsByTrack,
@@ -1909,14 +1936,22 @@ async function handleExport(
   })
 
   activeExportParts.set(jobId, partOutput)
+  let graphFile: string | undefined
   try {
+    // Many cuts can exceed the Windows command line limit.
+    const graph = args.indexOf('-filter_complex')
+    if (graph >= 0 && args[graph + 1].length > 16000) {
+      graphFile = join(tmpdir(), 'clip2short-filter-' + randomUUID() + '.txt')
+      writeFileSync(graphFile, args[graph + 1])
+      args.splice(graph, 2, '-/filter_complex', graphFile)
+    }
     await runFfmpegWithProgress({
       jobId,
       kind: 'export',
       stage: captionOverlay ? 'Encoding Short with captions…' : 'Encoding 1080×1920 Short…',
       ffmpegPath: caps.ffmpegPath,
       args,
-      totalDurationSec: Math.max(0.5, request.trim.endSec - request.trim.startSec),
+      totalDurationSec: Math.max(0.5, outputDuration(request.trim)),
       captionPort,
       captionOverlay
     })
@@ -1925,6 +1960,7 @@ async function handleExport(
     await unlinkWithRetry(partOutput)
     throw err
   } finally {
+    if (graphFile) await unlinkWithRetry(graphFile)
     activeExportParts.delete(jobId)
     cancelledJobs.delete(jobId)
     jobFailureReasons.delete(jobId)
@@ -1999,6 +2035,8 @@ if (process.parentPort) {
         )
       } else if (msg.type === 'thumb') {
         result = await handleThumb(msg.jobId, msg.filePath, msg.resourcesPath, msg.userDataPath)
+      } else if (msg.type === 'detect-speech') {
+        result = await handleDetectSpeech(msg.jobId, msg.request, msg.resourcesPath, msg.userDataPath)
       } else if (msg.type === 'transcribe') {
         result = await handleTranscribe(
           msg.jobId,

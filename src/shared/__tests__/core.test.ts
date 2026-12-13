@@ -192,6 +192,26 @@ describe('ffmpeg filter and argument generation', () => {
     expect(args[args.length - 1]).toBe('C:\\Clips\\valorant_ace_short.mp4')
   })
 
+  it.each([30, 60] as const)('cuts video and mixed audio on the same grid at %i fps', (fps) => {
+    const args = buildExportArgs({
+      clip: sampleClip,
+      layout: getDefaultLayout('split', 1920, 1080),
+      trim: {
+        startSec: 5, endSec: 25,
+        pauses: { audioIndex: 1, paddingSec: 1, cuts: [{ startSec: 7, endSec: 15 }] }
+      },
+      audioMix: [0, 1].map((audioIndex) => ({ audioIndex, enabled: true, gain: 1 })),
+      settings: { fps, bitrateMbps: 16 },
+      encoder: 'h264_nvenc',
+      outputPath: 'short.mp4'
+    })
+    const graph = args[args.indexOf('-filter_complex') + 1]
+    expect(graph).toContain(`fps=${fps},select='if(lt(n,${2 * fps}),1,if(lt(n,${10 * fps}),0,1))',setpts=N,split`)
+    expect(graph).toContain('amix=inputs=2:duration=longest:normalize=0[aout];[aout]asetnsamples=n=1600')
+    expect(graph).toContain("aselect='if(lt(n,60),1,if(lt(n,300),0,1))',asetpts=N/SR/TB[acut]")
+    expect(args).toContain('[acut]')
+  })
+
   it('inserts zscale + hable tone-mapping when source clip is HDR', () => {
     const hdrClip: ClipMetadata = { ...sampleClip, isHdr: true }
     const vf = buildVideoFilter(hdrClip, getDefaultLayout('split', 1920, 1080), 60)

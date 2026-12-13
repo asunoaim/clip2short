@@ -1,3 +1,4 @@
+import { CUT_RATE, validPauseEdit } from './pauses'
 import type {
   AudioMixEntry,
   AudioTrackInfo,
@@ -157,7 +158,8 @@ export function clampTrackGain(gain: number): number {
  */
 export function buildAudioFilter(
   audioTrackCount: number,
-  audioMix: AudioMixEntry[]
+  audioMix: AudioMixEntry[],
+  alignToCuts = false
 ): { filter: string | null; mapLabel: string | null } {
   if (audioTrackCount <= 0) {
     return { filter: null, mapLabel: null }
@@ -171,18 +173,19 @@ export function buildAudioFilter(
     return { filter: null, mapLabel: null }
   }
 
+  const resample = alignToCuts ? 'aresample=48000:async=1:first_pts=0' : 'aresample=async=1'
   if (active.length === 1) {
     const t = active[0]
     const gainStr = clampTrackGain(t.gain).toFixed(3)
     return {
-      filter: `[0:a:${t.audioIndex}]aresample=async=1,volume=${gainStr}[aout]`,
+      filter: `[0:a:${t.audioIndex}]${resample},volume=${gainStr}[aout]`,
       mapLabel: '[aout]'
     }
   }
 
   const prepParts = active.map((t, idx) => {
     const gainStr = clampTrackGain(t.gain).toFixed(3)
-    return `[0:a:${t.audioIndex}]aresample=async=1,volume=${gainStr}[a${idx}]`
+    return `[0:a:${t.audioIndex}]${resample},volume=${gainStr}[a${idx}]`
   })
   const inputs = active.map((_, idx) => `[a${idx}]`).join('')
   return {
@@ -200,9 +203,10 @@ export function buildVideoFilter(
   clip: ClipMetadata,
   layout: LayoutConfig,
   targetFps: number,
-  outputLabel = 'vout'
+  outputLabel = 'vout',
+  afterFps = ''
 ): string {
-  const prepStep = clip.isHdr ? `fps=${targetFps},${HDR_TO_SDR_CHAIN}` : `fps=${targetFps}`
+  const prepStep = `fps=${targetFps}${afterFps}` + (clip.isHdr ? ',' + HDR_TO_SDR_CHAIN : '')
   const cutouts = layout.hudCutouts ?? []
   if (cutouts.length === 0) {
     return buildLayoutFilter(clip, layout, `[0:v]${prepStep},`, outputLabel)
@@ -315,18 +319,44 @@ export function buildExportArgs(params: {
 }): string[] {
   const { clip, layout, trim, audioMix, settings, encoder, outputPath, captionOverlay } = params
   const duration = Math.max(0.1, trim.endSec - trim.startSec)
+  if (trim.pauses && !validPauseEdit(trim.pauses, trim)) throw new Error('Invalid pause cuts.')
+  const cuts = (trim.pauses?.cuts ?? []).map((cut) => ({
+    start: Math.round((cut.startSec - trim.startSec) * CUT_RATE),
+    end: Math.round((cut.endSec - trim.startSec) * CUT_RATE)
+  }))
+  // A flat product hits FFmpeg's expression depth limit on long lists of pauses.
+  function keep(factor: number, low = 0, high = cuts.length): string {
+    if (low >= high) return '1'
+    const mid = Math.floor((low + high) / 2)
+    const { start, end } = cuts[mid]
+    const before = keep(factor, low, mid)
+    const after = keep(factor, mid + 1, high)
+    return `if(lt(n,${start * factor}),${before},if(lt(n,${end * factor}),0,${after}))`
+  }
+  const afterFps = cuts.length ? `,select='${keep(settings.fps / CUT_RATE)}',setpts=N` : ''
   const baseVideoFilter = buildVideoFilter(
     clip,
     layout,
     settings.fps,
-    captionOverlay ? 'vbase' : 'vout'
+    captionOverlay ? 'vbase' : 'vout',
+    afterFps
   )
 
   const videoFilter = captionOverlay
     ? `${baseVideoFilter};[vbase]setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv[vbase709];[1:v]scale=in_range=full:out_range=tv:out_color_matrix=bt709,format=yuva420p[cap];[vbase709][cap]overlay=0:${captionOverlay.bandY}:eof_action=pass,format=yuv420p[vout]`
     : baseVideoFilter
 
-  const audio = buildAudioFilter(clip.audioTracks.length, audioMix)
+  const audio = buildAudioFilter(clip.audioTracks.length, audioMix, cuts.length > 0)
+  if (cuts.length && audio.filter) {
+    // One audio block per cut grid frame. Fade only the 5 ms on each side of a join.
+    const samples = 48000 / CUT_RATE
+    const fades = cuts.flatMap(({ start, end }) => [
+      `afade=t=out:ss=${start * samples - 240}:ns=240:enable='eq(n,${start - 1})'`,
+      `afade=t=in:ss=${end * samples}:ns=240:enable='eq(n,${end})'`
+    ])
+    audio.filter += `;[aout]asetnsamples=n=${samples}:p=0,${fades.join(',')},aselect='${keep(1)}',asetpts=N/SR/TB[acut]`
+    audio.mapLabel = '[acut]'
+  }
   const filterComplex = audio.filter ? `${videoFilter};${audio.filter}` : videoFilter
 
   const args: string[] = [

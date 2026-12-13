@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { retrim, skipPause } from '@shared/pauses'
+import { PauseControls } from './components/PauseControls'
 import { Film, X } from 'lucide-react'
 import { Tooltip } from '@base-ui/react/tooltip'
 import type {
@@ -230,7 +232,7 @@ function buildInitialState(
       parts: {
         snapshot: {
           layout: normalizeLayoutForSource(layout, width, height),
-          trim: clampTrimRange(trim.startSec, trim.endSec, durationSec),
+          trim: retrim(trim, clampTrimRange(trim.startSec, trim.endSec, durationSec)),
           captions,
           captionStyle,
           audioMix: audioTracks.map(
@@ -1701,6 +1703,28 @@ export function App() {
     safePlay(vid)
   }, [safePlay, syncMultiTrackAudio])
 
+  // Media timeupdate events can be several frames apart. Check for cuts on each display refresh.
+  useEffect(() => {
+    const trim = liveSnapshot.trim
+    if (!videoEl || !trim.pauses) return
+    let frame = 0
+    const check = () => {
+      if (!videoEl.seeking && videoEl.readyState >= 1) {
+        const time = videoEl.currentTime
+        const target = skipPause(trim, time)
+        if (target !== time) {
+          syncMultiTrackAudio('pause')
+          videoEl.currentTime = target
+          syncMultiTrackAudio('seek', target)
+          playbackClock.set(target)
+        }
+      }
+      if (isPlaying) frame = requestAnimationFrame(check)
+    }
+    check()
+    return () => cancelAnimationFrame(frame)
+  }, [liveSnapshot.trim, videoEl, isPlaying, playbackClock, syncMultiTrackAudio])
+
   const handleSeek = useCallback(
     (sec: number) => {
       const vid = videoRef.current
@@ -1710,7 +1734,7 @@ export function App() {
         Number.isFinite(vid.duration) && vid.duration > 0
           ? vid.duration
           : (clipRef.current?.metadata.durationSec ?? sec)
-      const clamped = Math.max(0, Math.min(sec, maxDur))
+      const clamped = skipPause(liveSnapshotRef.current.trim, Math.max(0, Math.min(sec, maxDur)))
       playbackClock.set(clamped)
       if (vid.error) {
         pendingSeekSecRef.current = null
@@ -1746,7 +1770,7 @@ export function App() {
       const stepSec = deltaFrames / (clip.proxyFps ?? PROXY_FPS)
       const next = (vid.readyState ? vid.currentTime : playbackClock.get()) + stepSec
       const steps = queuedFrameSteps.current + deltaFrames
-      handleSeek(next)
+      handleSeek(skipPause(liveSnapshotRef.current.trim, next, stepSec < 0 ? -stepSec : 0))
       if (!clip.proxyUrl && next >= 0 && next <= clip.metadata.durationSec) {
         queuedFrameSteps.current = steps
       }
@@ -1788,6 +1812,7 @@ export function App() {
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null
       const ctrl = e.ctrlKey || e.metaKey
+      if (target?.closest?.('[data-pause-controls]') && !ctrl) return
 
       // Let active text inputs handle Escape (e.g. cancelling inline transcript word edit) and typing first
       if (isTextEntryTarget(target)) {
@@ -1883,12 +1908,12 @@ export function App() {
         e.preventDefault()
         const snap = liveSnapshotRef.current
         const next = clampTrimRange(nowSec, snap.trim.endSec, clip.metadata.durationSec)
-        commitSnapshot({ ...snap, trim: next })
+        commitSnapshot({ ...snap, trim: retrim(snap.trim, next) })
       } else if (lower === 'o') {
         e.preventDefault()
         const snap = liveSnapshotRef.current
         const next = clampTrimRange(snap.trim.startSec, nowSec, clip.metadata.durationSec)
-        commitSnapshot({ ...snap, trim: next })
+        commitSnapshot({ ...snap, trim: retrim(snap.trim, next) })
       }
     }
 
@@ -1997,13 +2022,13 @@ export function App() {
     [commitSnapshot]
   )
   const handleTrimLiveChange = useCallback((trim: TrimRange) => {
-    setLiveSnapshot((prev) => ({ ...prev, trim }))
-  }, [])
+    setLiveSnapshot((prev) => ({ ...prev, trim: retrim(history.present.trim, trim) }))
+  }, [history.present.trim])
   const handleTrimCommit = useCallback(
     (trim: TrimRange) => {
-      commitSnapshot({ ...liveSnapshotRef.current, trim })
+      commitSnapshot({ ...liveSnapshotRef.current, trim: retrim(history.present.trim, trim) })
     },
-    [commitSnapshot]
+    [commitSnapshot, history.present.trim]
   )
   const handleApplyPreset = useCallback(
     (preset: SavedPreset) => {
@@ -2132,6 +2157,9 @@ export function App() {
                 }
               }
               syncMultiTrackAudio('seek', vid.currentTime)
+              if (!vid.paused && liveSnapshotRef.current.trim.pauses) {
+                syncMultiTrackAudio('play', vid.currentTime)
+              }
             }}
             onEnded={(e) => {
               const vid = e.currentTarget
@@ -2519,6 +2547,22 @@ export function App() {
             </div>
 
             <TrimBar
+              pauseControls={
+                <PauseControls
+                  key={`${clip.id}:${liveSnapshot.trim.startSec}:${liveSnapshot.trim.endSec}`}
+                  clip={clip.metadata}
+                  trim={liveSnapshot.trim}
+                  words={liveSnapshot.captions?.words}
+                  defaultTrack={captionSourceIndex}
+                  capabilities={capabilities}
+                  preparing={!clip.proxyUrl}
+                  onApply={(pauses) => {
+                    handlePauseForEdit()
+                    const snap = liveSnapshotRef.current
+                    commitSnapshot({ ...snap, trim: { ...snap.trim, pauses } })
+                  }}
+                />
+              }
               durationSec={clip.metadata.durationSec}
               playbackClock={playbackClock}
               videoEl={videoEl}

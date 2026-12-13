@@ -1,3 +1,4 @@
+import { sourceTime } from '@shared/pauses'
 import '@fontsource/montserrat/800.css'
 import '@fontsource/montserrat/900.css'
 import '@fontsource/rubik/800.css'
@@ -73,7 +74,7 @@ async function runExportLoop(port: MessagePort, init: CaptionExportInit): Promis
         const frame = nextFrame++
         credits--
 
-        const timeSec = init.trim.startSec + frame / init.fps
+        const timeSec = sourceTime(init.trim, frame / init.fps)
         const key = getCaptionFrameKey(timeSec, init.doc, init.style, init.trim, cues)
 
         if (!key) {

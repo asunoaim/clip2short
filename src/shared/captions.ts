@@ -1,3 +1,4 @@
+import { insideCut } from './pauses'
 import type {
   CaptionDocument,
   CaptionStyleConfig,
@@ -343,6 +344,9 @@ export function groupWordsIntoCues(
     .filter((w) => !w.deleted && w.text.trim().length > 0)
     .filter((w) => {
       if (!trimRange) return true
+      if (trimRange.pauses && insideCut(trimRange.pauses.cuts, w)) {
+        return false
+      }
       return w.endSec > trimRange.startSec + 0.01 && w.startSec < trimRange.endSec - 0.01
     })
     .map((w) => {

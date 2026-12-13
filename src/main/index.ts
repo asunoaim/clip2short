@@ -1,3 +1,4 @@
+import { outputDuration } from '@shared/pauses'
 import { randomUUID } from 'node:crypto'
 import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { open as openFile, stat as statFileAsync, type FileHandle } from 'node:fs/promises'
@@ -26,6 +27,7 @@ import type {
   FacecamSearchResult,
   JobProgress,
   SavedPreset,
+  SpeechRequest,
   TranscribeRequest,
   WhisperModelId
 } from '@shared/types'
@@ -777,6 +779,12 @@ function registerIpcHandlers(): void {
   )
   ipcMain.handle('facecam:cancel', (_ev, searchId: string) => facecamSearches.get(searchId)?.())
 
+  ipcMain.handle('engine:detect-speech', async (_ev, request: SpeechRequest, jobId: string) => {
+    if (!modelManager) throw new Error('Speech detector unavailable.')
+    await modelManager.ensureDetector(jobId, (p) => sendProgressToRenderer({ ...p, kind: 'speech' }))
+    return callEngine({ type: 'detect-speech', request, jobId })
+  })
+
   ipcMain.handle(
     'engine:transcribe-clip',
     (_ev, request: TranscribeRequest, jobId: string) =>
@@ -824,8 +832,8 @@ function registerIpcHandlers(): void {
               return plain
             }
 
-            const duration = Math.max(0.1, request.trim.endSec - request.trim.startSec)
-            const totalFrames = Math.max(1, Math.ceil(duration * request.settings.fps))
+            const duration = outputDuration(request.trim)
+            const totalFrames = Math.max(1, Math.ceil(duration * request.settings.fps - 1e-8))
             const bandRect = getCaptionBandRect(request.captions.style)
 
             const captionWin = await createHiddenCaptionWindow()
