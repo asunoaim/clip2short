@@ -1,3 +1,4 @@
+import { RecentDrafts } from './RecentDrafts'
 import { useState } from 'react'
 import { AlertTriangle, Film, FolderOpen, Info } from 'lucide-react'
 import type { EngineCapabilities, JobProgress } from '@shared/types'
@@ -156,6 +157,8 @@ export function DropZone({
     onDrop: handleDrop
   }
 
+  const drafts = <RecentDrafts disabled={importBlocked || !!importProgress} onOpen={onDropFile} />
+
   if (hasLibrary) {
     return (
       <main
@@ -191,6 +194,7 @@ export function DropZone({
           )}
         </div>
         <div className="shrink-0 *:mb-4 *:mt-0">{alerts}</div>
+        {drafts}
         {libraryPanel}
       </main>
     )
@@ -244,6 +248,7 @@ export function DropZone({
         {alerts}
       </div>
 
+      {drafts}
       {libraryPanel && (
         <div className="mt-3 w-full max-w-lg rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-base)] px-4 py-3">
           {libraryPanel}

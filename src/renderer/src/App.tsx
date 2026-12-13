@@ -377,7 +377,9 @@ export function App() {
   const [hasEditsSinceExport, setHasEditsSinceExport] = useState(false)
   const hasEditsRef = useRef(hasEditsSinceExport)
   hasEditsRef.current = hasEditsSinceExport
-  // Set while the open clip's edits are saved as they happen (library clips)
+  const [draftStatus, setDraftStatus] = useState<'saving' | 'saved' | 'failed' | null>(null)
+  const saveId = useRef(0)
+  const hasDraft = useRef(false)
   const [sessionKey, setSessionKey] = useState<string | null>(null)
   const sessionKeyRef = useRef<string | null>(null)
   sessionKeyRef.current = sessionKey
@@ -714,8 +716,21 @@ export function App() {
   const sessionPartsRef = useRef(sessionParts)
   sessionPartsRef.current = sessionParts
 
-  // Library clips are saved immediately on every committed change (never debounced in the renderer
-  // because library clips have closeGuard off and quick Alt+F4/X must never drop the last edit).
+  const saveDraft = useCallback(async (key: string, source: ImportedClip, parts: SessionParts) => {
+    const id = ++saveId.current
+    if (hasEditsRef.current) hasDraft.current = true
+    if (hasDraft.current) setDraftStatus('saving')
+    const rev = await window.clip2short
+      .saveClipSession(key, toSession(source, parts), hasEditsRef.current)
+      .catch(() => false as const)
+    if (id === saveId.current && sessionKeyRef.current === key) {
+      setDraftStatus(rev === false ? 'failed' : hasDraft.current ? 'saved' : null)
+      if (rev === false) setSessionKey(null)
+    }
+    return rev
+  }, [])
+
+  // Send every committed edit immediately so the desktop process can finish it on close.
   useEffect(() => {
     if (!clip || !sessionKey) return
     const saved = savedSessionRef.current
@@ -740,18 +755,13 @@ export function App() {
       return
     }
     savedSessionRef.current = { key: sessionKey, json, parts: sessionParts }
-    const save = window.clip2short
-      .saveClipSession(sessionKey, toSession(clip, sessionParts), hasEditsRef.current)
-      .catch(() => false as const)
-    void save.then((rev) => {
-      // The file changed on disk or could not be saved: go back to the normal unsaved-edits warning
-      if (rev === false && sessionKeyRef.current === sessionKey) setSessionKey(null)
-    })
+    void saveDraft(sessionKey, clip, sessionParts)
     // sessionParts is rebuilt every render from exactly these values
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     clip,
     sessionKey,
+    saveDraft,
     history.present,
     captionSourceIndex,
     captionLanguage,
@@ -799,9 +809,7 @@ export function App() {
             json: JSON.stringify(exportedParts),
             parts: exportedParts
           }
-          const rev = await window.clip2short
-            .saveClipSession(exportedKey, toSession(clip, exportedParts), hasEditsRef.current)
-            .catch(() => false as const)
+          const rev = await saveDraft(exportedKey, clip, exportedParts)
           if (rev !== false) exportedRev = rev
         }
         // Cancelled while saving
@@ -839,7 +847,7 @@ export function App() {
         setExportProgress(null)
       }
     },
-    [clip, exportProgress, liveSnapshot, audioMix, exportSettings]
+    [clip, exportProgress, liveSnapshot, audioMix, exportSettings, saveDraft]
   )
 
   const runExportNowRef = useRef(runExportNow)
@@ -1121,6 +1129,9 @@ export function App() {
         lastSeenLayoutRef.current = initialLayout
         setRestoredFramingLayout(framing === 'remembered' ? initialLayout : null)
         savedSessionRef.current = null
+        saveId.current++
+        hasDraft.current = libraryClip?.edited === true
+        setDraftStatus(!libraryClip ? 'failed' : hasDraft.current ? 'saved' : null)
         setSessionKey(libraryClip?.key ?? null)
         window.clip2short.setOpenClip(imported.id)
         if (facecamSearchRef.current) {
@@ -1358,6 +1369,7 @@ export function App() {
   const handleSelectLanguage = useCallback(
     (lang: CaptionLanguage) => {
       if (lang === captionLanguage) return
+      setHasEditsSinceExport(true)
       setCaptionLanguage(lang)
       retranscribe({ language: lang })
     },
@@ -1369,6 +1381,7 @@ export function App() {
       if (clipRef.current) rememberSource(clipRef.current.id, audioIndex)
       sourceEditedRef.current = true
       if (audioIndex === captionSourceIndex) return
+      setHasEditsSinceExport(true)
       setCaptionSourceIndex(audioIndex)
       retranscribe({ audioIndex })
     },
@@ -2125,6 +2138,7 @@ export function App() {
         className="relative flex h-dvh w-full flex-col overflow-hidden bg-[var(--surface-base)] text-[var(--text-primary)]"
       >
         <TitleBar
+          draftStatus={clip ? draftStatus : null}
           fileName={clip?.metadata.fileName ?? null}
           canUndo={history.past.length > 0}
           canRedo={history.future.length > 0}
@@ -2578,7 +2592,12 @@ export function App() {
                   onLayoutCommit={handleLayoutCommit}
                   onAudioMixLive={handleAudioMixLive}
                   onAudioMixChange={handleAudioMixChange}
-                  onExportSettingsChange={setExportSettings}
+                  onExportSettingsChange={(next) => {
+                    if (next.fps !== exportSettings.fps || next.bitrateMbps !== exportSettings.bitrateMbps) {
+                      setHasEditsSinceExport(true)
+                    }
+                    setExportSettings(next)
+                  }}
                   onPickOutputFolder={handlePickOutputFolder}
                   onClearOutputFolder={handleClearOutputFolder}
                   onDownloadModel={handleDownloadModel}

@@ -16,6 +16,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { getDefaultCaptionStyle } from '@shared/captions'
+import { sanitizeSession } from '@shared/session'
 import { getDefaultLayout } from '@shared/layout'
 import { Library, clipKey } from '../library'
 
@@ -100,6 +101,60 @@ describe('library listing', () => {
   })
 })
 
+describe('local drafts', () => {
+  it('restores a direct import after export, restart and a move without a library folder', async () => {
+    rmSync(join(root, 'library.json'))
+    const app = make()
+    const { key } = (await app.openClip(clip, 5))!
+    expect(await app.recentDrafts()).toEqual([])
+    const trim = { startSec: 0.5, endSec: 4.5, pauses: {
+      audioIndex: 0, paddingSec: 0, cuts: [{ startSec: 2, endSec: 3 }]
+    } }
+    const audioMix = [{ audioIndex: 0, enabled: true, gain: 0.6 }]
+    const original = sanitizeSession(session(), clip)!
+    const captions = { ...original.captions!, edited: true,
+      words: [{ ...original.captions!.words[0], text: 'Corrected' }] }
+    const draft = { ...original, captions, trim, audioMix }
+    expect(await app.saveSession(key, draft, true)).toBe(1)
+    await app.markExported(key, 1)
+    const restarted = make()
+    expect(await restarted.draftSource(key)).toBe(clip)
+    expect((await restarted.openClip(clip, 5))?.edited).toBe(true)
+    expect(await restarted.recentDrafts()).toMatchObject([{ key, path: clip }])
+    const moved = join(root, 'moved.mkv')
+    renameSync(clip, moved)
+    expect(await restarted.draftSource(key)).toBeNull()
+    const reopened = (await restarted.openClip(moved, 5))!
+    expect(sanitizeSession(reopened.session, moved)).toMatchObject({
+      trim, audioMix, captions, layout: original.layout
+    })
+    expect(await make().recentDrafts()).toMatchObject([{ key: reopened.key, path: moved }])
+  })
+
+  it('keeps a replacement separate and removes only the chosen draft', async () => {
+    const { key } = (await library.openClip(clip, 5))!
+    await library.saveSession(key, session(), true)
+    writeFileSync(clip, 'replacement')
+    expect(await library.draftSource(key)).toBeNull()
+    const next = (await library.openClip(clip, 5))!
+    expect(next.session).toBeNull()
+    await library.saveSession(next.key, session(2), true)
+    expect(await library.removeDraft('../library')).toBe(false)
+    expect(await library.removeDraft(key)).toBe(true)
+    expect(await make().recentDrafts()).toMatchObject([{ key: next.key }])
+    expect(await library.removeDraft(next.key)).toBe(true)
+    expect(await make().recentDrafts()).toEqual([])
+    expect((await make().openClip(clip, 5))!.session).toBeNull()
+    expect(readFileSync(clip, 'utf8')).toBe('replacement')
+  })
+
+  it('reports a failed save when the draft index cannot be written', async () => {
+    const { key } = (await library.openClip(clip, 5))!
+    mkdirSync(join(root, 'library.json.tmp'))
+    expect(await library.saveSession(key, session(), true)).toBe(false)
+  })
+})
+
 describe('library edits', () => {
   it('reopens edits after another folder was chosen, and keeps saving the open clip', async () => {
     const opened = (await library.openClip(clip, 5))!
@@ -114,7 +169,7 @@ describe('library edits', () => {
     expect((again.session as { captions: { words: unknown[] } }).captions.words).toHaveLength(2)
     const loose = join(root, 'loose.mp4')
     writeFileSync(loose, 'x')
-    expect(await library.openClip(loose, 5)).toBeNull()
+    expect(await library.openClip(loose, 5)).toMatchObject({ session: null })
   })
 
   it('marks a clip edited only for real edits, and keeps the mark', async () => {
@@ -177,7 +232,7 @@ describe('library edits', () => {
     const moved = join(root, 'copy.mkv')
     renameSync(clip, moved)
     renameSync(rec, join(root, 'unplugged'))
-    expect(await library.openClip(moved, 5)).toBeNull()
+    expect(await library.openClip(moved, 5)).toMatchObject({ session: null })
   })
 
   it('sets aside damaged sessions and library files instead of overwriting them', async () => {

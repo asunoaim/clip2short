@@ -759,6 +759,24 @@ function registerIpcHandlers(): void {
   ipcMain.handle('library:thumb', (_ev, key: string, jobId: string) =>
     typeof jobId === 'string' ? (library?.thumb(key, jobId) ?? null) : null
   )
+  ipcMain.handle('library:drafts', () => library?.recentDrafts() ?? [])
+  ipcMain.handle('library:draft-source', (_ev, key: string) => library?.draftSource(key) ?? null)
+  ipcMain.handle('library:remove-draft', async (_ev, key: string) => {
+    if (!library || !mainWindow) return false
+    const draft = (await library.recentDrafts()).find((item) => item.key === key)
+    if (!draft) return false
+    const { response } = await dialog.showMessageBox(mainWindow, {
+      type: 'warning',
+      message: `Remove the draft for ${draft.name}?`,
+      detail: 'This deletes the saved edits. The recording and exported videos stay on disk.',
+      buttons: ['Cancel', 'Remove draft'],
+      defaultId: 0,
+      cancelId: 0
+    })
+    if (response === 0) return false
+    if (!(await library.removeDraft(key))) throw new Error('Could not remove draft')
+    return true
+  })
   ipcMain.handle('library:open', (_ev, path: unknown, durationSec: unknown) =>
     typeof path === 'string' && typeof durationSec === 'number' && Number.isFinite(durationSec)
       ? (library?.openClip(path, durationSec) ?? null)

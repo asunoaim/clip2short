@@ -1,5 +1,5 @@
 import type { CloseGuardState } from './close-guard'
-import type { ClipCheck, LibraryListing, LibraryThumb } from './library'
+import type { ClipCheck, LibraryListing, LibraryThumb, RecentDraft } from './library'
 import type { ClipSession } from './session'
 
 export type { CloseGuardState }
@@ -380,11 +380,13 @@ export interface Clip2ShortApi {
   getLibraryThumb: (key: string, jobId: string) => Promise<LibraryThumb | 'later' | null>
   cancelLibraryThumb: (jobId: string) => Promise<void>
   getLibraryFolder: () => Promise<string | null>
-  /** After an import: the key to save edits under and the saved session, or null for clips that don't save */
+  recentDrafts: () => Promise<RecentDraft[]>
+  draftSource: (key: string) => Promise<string | null>
+  removeDraft: (key: string) => Promise<boolean>
   openLibraryClip: (
     path: string,
     durationSec: number
-  ) => Promise<{ key: string; session: unknown } | null>
+  ) => Promise<{ key: string; session: unknown; edited: boolean } | null>
   /** The saved revision; false when the file changed on disk since it was opened */
   saveClipSession: (key: string, session: ClipSession, edited: boolean) => Promise<number | false>
   markClipExported: (key: string, rev: number) => Promise<void>

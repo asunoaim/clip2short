@@ -14,6 +14,12 @@ Turn a widescreen gameplay recording into a vertical video for Shorts, Reels or 
 4. **Check the sound.** If OBS recorded your mic and game separately, adjust each track. Open **Captions** to transcribe the selection and correct individual words.
 5. **Export.** Press `Ctrl+E`. Clip2Short reads the original recording and saves a 1080 × 1920 MP4 beside it. To save elsewhere, open **Advanced Export**.
 
+## Resume a draft
+
+In a source build, Clip2Short saves edits on your PC even when you drop a recording into the editor or open it outside the library. Look for **Draft saved** beside the filename. Reopen the original recording or choose it under **Recent drafts** on the start screen. Exporting keeps the draft.
+
+If you move a recording, open it in its new folder. Clip2Short checks the file size, modification time and duration to match the draft when the old folder is still available. To discard saved edits, use the trash button beside the draft. The recording and exported videos stay on disk.
+
 ## Check the microphone
 
 In a source build, use the headphones beside a track to hear it alone during playback. Click again to hear the full mix. Solo only affects the preview. The microphone button selects the track for captions and new pause scans. The app remembers your choice for that recording.

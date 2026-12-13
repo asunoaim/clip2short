@@ -7,6 +7,7 @@ import { cn } from '@renderer/lib/cn'
 
 interface TitleBarProps {
   fileName: string | null
+  draftStatus: 'saving' | 'saved' | 'failed' | null
   canUndo: boolean
   canRedo: boolean
   canExport: boolean
@@ -62,6 +63,7 @@ function IconHintButton({
 
 export const TitleBar = memo(function TitleBar({
   fileName,
+  draftStatus,
   canUndo,
   canRedo,
   canExport,
@@ -101,6 +103,14 @@ export const TitleBar = memo(function TitleBar({
             {middleTruncateFilename(fileName, 40)}
           </span>
         )}
+        <span
+          role="status"
+          className={cn('shrink-0 text-[12px]', draftStatus === 'failed'
+            ? 'text-[var(--warning)]' : 'text-[var(--text-muted)]')}
+        >
+          {draftStatus === 'failed' ? 'Draft not saved' : draftStatus === 'saving'
+            ? 'Saving draft…' : draftStatus === 'saved' ? 'Draft saved' : ''}
+        </span>
       </div>
 
       <div className="flex shrink-0 items-center">
