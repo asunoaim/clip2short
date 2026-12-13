@@ -1,4 +1,4 @@
-import { RecentDrafts } from './RecentDrafts'
+import { RecentDrafts, type LocateDraft } from './RecentDrafts'
 import { useState } from 'react'
 import { AlertTriangle, Film, FolderOpen, Info } from 'lucide-react'
 import type { EngineCapabilities, JobProgress } from '@shared/types'
@@ -10,8 +10,9 @@ interface DropZoneProps {
   importProgress: JobProgress | null
   errorMessage: string | null
   onRetry: () => void
+  onLocate: LocateDraft
   onPickFile: () => void
-  onDropFile: (filePath: string) => void
+  onDropFile: (filePath: string, skipped?: number) => void
   onCancelImport: (jobId: string) => void
   onRetryEngineCheck?: () => void
   isRetryingEngineCheck?: boolean
@@ -46,7 +47,7 @@ export function DropZone({
   capabilities,
   importProgress,
   errorMessage, onRetry,
-  onPickFile,
+  onPickFile, onLocate,
   onDropFile,
   onCancelImport,
   onRetryEngineCheck,
@@ -64,7 +65,7 @@ export function DropZone({
     const file = e.dataTransfer.files?.[0]
     if (!file) return
     const path = window.clip2short.getPathForFile(file)
-    if (path) onDropFile(path)
+    if (path) onDropFile(path, e.dataTransfer.files.length - 1)
   }
 
   const progressBlock = importProgress && (
@@ -164,7 +165,7 @@ export function DropZone({
     onDrop: handleDrop
   }
 
-  const drafts = <RecentDrafts disabled={importBlocked || !!importProgress} onOpen={onDropFile} />
+  const drafts = <RecentDrafts disabled={importBlocked || !!importProgress} onOpen={onDropFile} onLocate={onLocate} />
 
   if (hasLibrary) {
     return (
@@ -185,7 +186,7 @@ export function DropZone({
           ) : (
             <>
               <p className="min-w-0 text-pretty text-[13px] text-[var(--text-secondary)]">
-                Drop a clip here, or pick one from your library below.
+                Drop one recording here or open a clip from the library.
               </p>
               <button
                 type="button"
@@ -194,7 +195,7 @@ export function DropZone({
                 className="pressable inline-flex h-8 shrink-0 items-center gap-2 rounded-md bg-[var(--accent)] px-3 text-[13px] font-medium text-[var(--accent-foreground)] hover:bg-[var(--accent-hover)] disabled:cursor-not-allowed disabled:opacity-45"
               >
                 <FolderOpen className="size-4" strokeWidth={1.5} />
-                <span>Choose Clip</span>
+                <span>Open recording</span>
                 <kbd className="rounded bg-black/10 px-1.5 py-0.5 text-[12px] font-normal">Ctrl+O</kbd>
               </button>
             </>
@@ -241,7 +242,7 @@ export function DropZone({
             className="pressable mt-6 inline-flex h-9 items-center gap-2 rounded-md bg-[var(--accent)] px-4 text-[13px] font-medium text-[var(--accent-foreground)] hover:bg-[var(--accent-hover)] disabled:cursor-not-allowed disabled:opacity-45"
           >
             <FolderOpen className="size-4" strokeWidth={1.5} />
-            <span>Choose Clip</span>
+            <span>Open recording</span>
             <kbd className="ml-1 rounded bg-black/10 px-1.5 py-0.5 text-[12px] font-normal">Ctrl+O</kbd>
           </button>
         )}

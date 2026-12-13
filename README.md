@@ -22,11 +22,13 @@ Scroll over the waveform to zoom around the pointer. Hold Shift and scroll to pa
 
 Type seconds or a time such as `1:02:03.500` into **Start** or **End** and press Enter. Use Up or Down in either field to move one source frame. You can also select a trim handle and press Left or Right. Hold Shift with Left or Right to move one second.
 
+Choose **Browse folder** to see a folder of recordings. **Show exports** includes the Shorts you saved there. Use **Older** and **Newer** to browse folders with more than 1,000 clips.
+
 ## Resume a draft
 
-Clip2Short saves edits on your PC even when you drop a recording into the editor or open it outside the library. Look for **Draft saved** beside the filename. Reopen the original recording or choose it under **Recent drafts** on the start screen. Exporting keeps the draft.
+Clip2Short saves edits on your PC even when you drop a recording into the editor or open it outside the library. Look for **Draft saved** beside the filename. Choose **Home** to return to **Recent drafts** and the full library. If a recording moved, select its draft, choose **Locate recording** and pick the original file. Exporting keeps the draft.
 
-If you move a recording, open it in its new folder. Clip2Short checks the file size, modification time and duration to match the draft when the old folder is still available. To discard saved edits, use the trash button beside the draft. The recording and exported videos stay on disk.
+Clip2Short matches moved recordings by file size, modification time and duration. If the original folder still exists, opening the moved recording can also restore its draft automatically. To discard saved edits, use the trash button beside the draft. The recording and exported videos stay on disk.
 
 ## Make several Shorts from one recording
 

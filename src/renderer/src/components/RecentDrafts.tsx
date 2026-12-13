@@ -3,19 +3,41 @@ import { Trash2 } from 'lucide-react'
 import { middleTruncateFilename } from '@shared/timecode'
 import type { RecentDraft } from '@shared/library'
 
-export function RecentDrafts({ disabled, onOpen }: {
+export type LocateDraft = (path: string, key: string, onMismatch: () => void) => void
+
+export function RecentDrafts({ disabled, onOpen, onLocate }: {
+  onLocate: LocateDraft
   disabled: boolean
   onOpen: (path: string) => void
 }) {
   const [drafts, setDrafts] = useState<RecentDraft[]>([])
   const [error, setError] = useState('')
+  const [missing, setMissing] = useState<RecentDraft>()
   const [busy, setBusy] = useState(false)
 
   useEffect(() => {
     window.clip2short.recentDrafts().then(setDrafts).catch(() => setError('Could not load drafts.'))
   }, [])
 
+  async function locate(draft: RecentDraft) {
+    setBusy(true)
+    try {
+      const picked = await window.clip2short.openFileDialog()
+      if (picked) {
+        setError('')
+        onLocate(picked, draft.key, () => {
+          setError('Could not match this file to ' + draft.name + '. Choose the original recording. Your draft is unchanged.')
+        })
+      }
+    } catch {
+      setError('Could not open the file picker. Try again.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
   async function select(draft: RecentDraft, remove: boolean) {
+    setMissing(undefined)
     setBusy(true)
     setError('')
     try {
@@ -26,7 +48,10 @@ export function RecentDrafts({ disabled, onOpen }: {
       } else {
         const path = await window.clip2short.draftSource(draft.key)
         if (path) onOpen(path)
-        else setError('Recording missing or changed. If you moved it, open it in its new folder.')
+        else {
+          setMissing(draft)
+          setError(draft.name + ' is missing or changed. Locate the original recording to reopen this draft.')
+        }
       }
     } catch {
       setError(remove ? 'Could not remove the draft.' : 'Could not open the draft.')
@@ -51,6 +76,7 @@ export function RecentDrafts({ disabled, onOpen }: {
             >
               <span className="truncate">{middleTruncateFilename(draft.name, 44)}</span>
               <span className="shrink-0 tabular-nums text-[var(--text-muted)]">
+                {(draft.shortCount ?? 1) > 1 && <span className="mr-3 text-[var(--text-secondary)]">{draft.shortCount} Shorts</span>}
                 {new Date(draft.savedAt).toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'short' })}
               </span>
             </button>
@@ -67,7 +93,9 @@ export function RecentDrafts({ disabled, onOpen }: {
           </li>
         ))}
       </ul>
-      {error && <p role="alert" className="mt-1 text-[var(--warning)]">{error}</p>}
+      {error && <p role="alert" className="mt-1 text-[var(--warning)] [overflow-wrap:anywhere]">{error}</p>}
+      {missing && !disabled && <button type="button" className="mt-1 h-7 rounded border border-[var(--border-strong)] px-2 hover:bg-[var(--surface-hover)]"
+        disabled={busy} onClick={() => locate(missing)}>Locate recording</button>}
     </section>
   )
 }

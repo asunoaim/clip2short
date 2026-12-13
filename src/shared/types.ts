@@ -388,7 +388,7 @@ export interface Clip2ShortApi {
   /** Tells the engine which clip's cached preview files must not be evicted */
   setOpenClip: (clipId: string | null) => void
   pickLibraryFolder: () => Promise<boolean>
-  listLibrary: (subpath: string[], showExports: boolean, onFocus?: boolean) => Promise<LibraryListing>
+  listLibrary: (subpath: string[], showExports: boolean, onFocus?: boolean, page?: number) => Promise<LibraryListing>
   checkLibraryClip: (path: string) => Promise<ClipCheck>
   /** Null when there is no picture; 'later' for files still being written or no longer listed */
   getLibraryThumb: (key: string, jobId: string) => Promise<LibraryThumb | 'later' | null>
@@ -399,7 +399,8 @@ export interface Clip2ShortApi {
   removeDraft: (key: string) => Promise<boolean>
   openLibraryClip: (
     path: string,
-    durationSec: number
+    durationSec: number,
+    draftKey?: string
   ) => Promise<{ key: string; session: unknown; edited: boolean } | null>
   /** The saved revision; false when the file changed on disk since it was opened */
   saveClipSession: (key: string, session: ClipSession, edited: boolean) => Promise<number | false>

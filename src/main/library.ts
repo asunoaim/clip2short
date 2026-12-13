@@ -78,6 +78,12 @@ export interface LibraryOptions {
   makeThumb: (path: string, jobId: string) => Promise<{ durationSec: number; jpeg: Uint8Array }>
 }
 
+function countShorts(session: object) {
+  const shorts = (session as { shorts?: { before?: unknown; after?: unknown } }).shorts
+  return Array.isArray(shorts?.before) && Array.isArray(shorts.after)
+    ? 1 + shorts.before.length + shorts.after.length : 1
+}
+
 /** Lists a folder of clips on request and keeps the saved edits of clips opened from it. */
 export class Library {
   private file: LibraryFile
@@ -235,7 +241,8 @@ export class Library {
     }
   }
 
-  async list(subpathRaw: unknown, showExports: boolean, onFocus = false): Promise<LibraryListing> {
+  async list(subpathRaw: unknown, showExports: boolean, onFocus = false, page = 0): Promise<LibraryListing> {
+    if (!Number.isSafeInteger(page) || page < 0) page = 0
     const id = ++this.listId
     this.retryLoad()
     // Marks of edits still being written belong in this list
@@ -255,7 +262,8 @@ export class Library {
       modified = (await stat(dir)).mtimeMs
       const cached = this.lastListing
       if (onFocus && cached && cached.dir === dir && cached.modified === modified &&
-          cached.file === file && cached.showExports === showExports) return cached.result
+          cached.file === file && cached.showExports === showExports &&
+          cached.result.offset === page * MAX_LISTED_CLIPS) return cached.result
       if (id === this.listId) watcher = this.watchFolder(dir)
       entries = await readdir(dir, { withFileTypes: true })
     } catch (err) {
@@ -302,8 +310,11 @@ export class Library {
       }
     }
     await Promise.all(Array.from({ length: STAT_PARALLEL }, worker))
-    clips.sort((a, b) => b.mtimeMs - a.mtimeMs)
-    const shown = clips.slice(0, MAX_LISTED_CLIPS)
+    // Concurrent file reads can finish in any order. Keep tied timestamps stable across pages.
+    clips.sort((a, b) => b.mtimeMs - a.mtimeMs || (a.name < b.name ? -1 : a.name === b.name ? 0 : 1))
+    const lastPage = Math.max(0, Math.ceil(clips.length / MAX_LISTED_CLIPS) - 1)
+    const offset = Math.min(page, lastPage) * MAX_LISTED_CLIPS
+    const shown = clips.slice(offset, offset + MAX_LISTED_CLIPS)
     if (id === this.listId) {
       this.listed.clear()
       for (const clip of shown) this.listed.set(clip.key, clip)
@@ -314,7 +325,8 @@ export class Library {
       folders: folders.sort((a, b) => a.localeCompare(b, undefined, { numeric: true })),
       clips: shown,
       hiddenExports,
-      moreClips: clips.length - shown.length
+      offset,
+      moreClips: clips.length - shown.length - offset
     }
     if (id === this.listId && watcher && watcher === this.folderWatch) {
       this.lastListing = { dir, modified, showExports, file, result }
@@ -400,8 +412,7 @@ export class Library {
     return clean ? raw : null
   }
 
-  async openClip(path: string, durationSec: number): Promise<OpenedClip | null> {
-    this.openKey = null
+  async openClip(path: string, durationSec: number, draftKey?: string): Promise<OpenedClip | null> {
     let st
     try {
       st = await stat(path)
@@ -409,23 +420,35 @@ export class Library {
       return null
     }
     const key = clipKey(path, st.size, st.mtimeMs)
+    if (draftKey !== undefined) {
+      // Only a missing recording with the same file details can claim this draft.
+      const draft = isClipKey(draftKey) && this.file.clips[draftKey]
+      if (!draft || !draft.edited || draft.sizeBytes !== st.size || draft.mtimeMs !== st.mtimeMs ||
+          Math.abs(draft.durationSec - durationSec) >= 0.1) return null
+      if (key !== draftKey) {
+        if (this.file.clips[key]?.edited || await this.draftSource(draftKey)) return null
+        await this.saving.get(draftKey)
+      }
+    }
     await this.saving.get(key)
     let session = await this.readSession(key, path)
     if (this.unreadable.has(key)) return null
-    const renamedFrom = session ? null : await this.findRenamed(key, st.size, st.mtimeMs, durationSec)
+    if (draftKey !== undefined && key !== draftKey && session) return null
+    const renamedFrom = session ? null
+      : draftKey !== undefined ? (key === draftKey ? null : draftKey)
+      : await this.findRenamed(key, st.size, st.mtimeMs, durationSec)
     if (renamedFrom) {
       try {
-        // Moved, not copied: after another rename there must be one session to find
+        // Keep the original until the updated library index is on disk.
         await copyFile(this.sessionPath(renamedFrom), this.sessionPath(key), constants.COPYFILE_EXCL)
         session = await this.readSession(key, path)
-        if (session) await unlink(this.sessionPath(renamedFrom))
       } catch {
         // Opens with whatever was readable; the original session is untouched
       }
     }
-    if (this.unreadable.has(key)) return null
+    if (this.unreadable.has(key) || (draftKey !== undefined && !session)) return null
     const clips = { ...this.file.clips }
-    const old = clips[key] ?? (renamedFrom && session ? clips[renamedFrom] : undefined)
+    const old = renamedFrom && session ? clips[renamedFrom] : clips[key]
     if (renamedFrom && session) delete clips[renamedFrom]
     this.openKey = key
     await this.commitAsync({
@@ -435,16 +458,31 @@ export class Library {
         [key]: { ...old, path, sizeBytes: st.size, mtimeMs: st.mtimeMs, durationSec }
       }
     })
+    if (renamedFrom && session && !this.commitFailed && !this.loadFailed) {
+      await unlink(this.sessionPath(renamedFrom)).catch(() => {})
+    }
     return { key, session, edited: !!session && old?.edited === true }
   }
 
   async recentDrafts(): Promise<RecentDraft[]> {
     await this.flush()
-    return Object.entries(this.file.clips)
+    const drafts = Object.entries(this.file.clips)
       .flatMap(([key, record]) => record.edited && record.savedAt
-        ? [{ key, path: record.path, name: basename(record.path), savedAt: record.savedAt }]
+        ? [{ key, path: record.path, name: basename(record.path), savedAt: record.savedAt, shortCount: record.shortCount }]
         : [])
       .sort((a, b) => b.savedAt - a.savedAt)
+    // Older versions only stored the count inside the draft. Read those once per session.
+    for (const draft of drafts) {
+      if (draft.shortCount !== undefined) continue
+      try {
+        draft.shortCount = countShorts(JSON.parse(await readFile(this.sessionPath(draft.key), 'utf8')))
+        const record = this.file.clips[draft.key]
+        if (record?.savedAt === draft.savedAt) record.shortCount = draft.shortCount
+      } catch {
+        // Keep an unreadable draft available for recovery.
+      }
+    }
+    return drafts
   }
 
   async draftSource(key: string): Promise<string | null> {
@@ -548,7 +586,8 @@ export class Library {
     await writeFile(`${target}.tmp`, JSON.stringify({ ...session, edited: stillEdited }), 'utf8')
     await rename(`${target}.tmp`, target)
     const rev = edited ? (record.rev ?? 0) + 1 : (record.rev ?? 1)
-    await this.patchRecord(key, { rev, ...(stillEdited ? { edited: true, savedAt: Date.now() } : {}) })
+    const shortCount = countShorts(session)
+    await this.patchRecord(key, { rev, shortCount, ...(stillEdited ? { edited: true, savedAt: Date.now() } : {}) })
     if (this.commitFailed) return false
     void this.pruneSessions()
     return rev

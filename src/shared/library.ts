@@ -25,6 +25,8 @@ export interface LibraryListing {
   folders: string[]
   clips: LibraryClip[]
   hiddenExports: number
+  /** Index of the first displayed clip in the sorted folder. */
+  offset?: number
   /** Clips found beyond the listed ones */
   moreClips: number
   error?: 'missing' | 'unreadable'
@@ -43,10 +45,12 @@ export interface RecentDraft {
   key: string
   path: string
   name: string
+  shortCount?: number
   savedAt: number
 }
 
 export interface LibraryRecord {
+  shortCount?: number
   savedAt?: number
   path: string
   sizeBytes: number
@@ -136,6 +140,8 @@ function sanitizeRecord(raw: unknown): LibraryRecord | null {
     sizeBytes: d.sizeBytes,
     mtimeMs: d.mtimeMs,
     durationSec: d.durationSec,
+    ...(isNum(d.shortCount) && Number.isSafeInteger(d.shortCount) && d.shortCount > 0
+      ? { shortCount: d.shortCount } : {}),
     ...(isNum(d.savedAt) ? { savedAt: d.savedAt } : {}),
     ...(isNum(d.rev) ? { rev: d.rev } : {}),
     ...(isNum(d.exportedRev) ? { exportedRev: d.exportedRev } : {}),
