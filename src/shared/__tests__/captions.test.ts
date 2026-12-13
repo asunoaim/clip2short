@@ -5,6 +5,8 @@ import {
   estimateSpeechActivityHeuristic
 } from '@shared/audio-analysis'
 import {
+  defaultSplitCursor,
+  previewCaptionSplit,
   findActiveWordId,
   getActiveCueAtTime,
   getDefaultCaptionStyle,
@@ -418,6 +420,29 @@ describe('transcript merge & split helpers (Wave 3)', () => {
     expect(merged![1].confidence).toBe(1)
     for (let i = 0; i < merged!.length - 1; i++) {
       expect(merged![i].endSec).toBeLessThanOrEqual(merged![i + 1].startSec + 0.001)
+    }
+  })
+
+  it('uses the previewed cursor even when the caption already contains spaces', () => {
+    const word = { id: 'w', text: 'one more time', startSec: 1, endSec: 1.01, confidence: 1 }
+    expect(defaultSplitCursor(word.text)).toBe(3)
+    const preview = previewCaptionSplit(word.text, 8)
+    expect(preview).toEqual(['one more', 'time'])
+    const result = splitCaptionWord([word], word.id, word.text, 8)!
+    expect(result.words.map((part) => part.text)).toEqual(preview)
+    expect(result.words[0].startSec).toBe(word.startSec)
+    expect(result.words[0].endSec).toBe(result.words[1].startSec)
+    expect(result.words[1].endSec).toBe(word.endSec)
+    expect(word.text).toBe('one more time')
+  })
+
+  it('rejects empty parts and cursors inside a combined character', () => {
+    const word = { id: 'w', text: 'e\u0301x', startSec: 1, endSec: 2, confidence: 1 }
+    expect(defaultSplitCursor(word.text)).toBe(2)
+    expect(defaultSplitCursor('e\u0301')).toBeNull()
+    for (const cursor of [0, 1, word.text.length]) {
+      expect(previewCaptionSplit(word.text, cursor)).toEqual([])
+      expect(splitCaptionWord([word], word.id, word.text, cursor)).toBeNull()
     }
   })
 
