@@ -1,7 +1,12 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowDownToLine, Eye, EyeOff, Merge, Scissors } from 'lucide-react'
 import type { CaptionDocument, CaptionWord, TrimRange } from '@shared/types'
-import { findActiveWordId, inspectAdjacentMerge, sanitizeCaptionWordText } from '@shared/captions'
+import {
+  defaultSplitCursor,
+  findActiveWordId,
+  previewCaptionSplit,
+  sanitizeCaptionWordText
+} from '@shared/captions'
 import { formatTimecode } from '@shared/timecode'
 import { cn } from '@renderer/lib/cn'
 import type { PlaybackClock } from '@renderer/lib/playbackClock'
@@ -19,8 +24,14 @@ interface TranscriptEditorProps {
   onSplitWord: (wordId: string, splitInputText?: string, cursorIndex?: number) => string | null
 }
 
+type Preview = { words: CaptionWord[] } & (
+  | { mode: 'merge'; first?: CaptionWord; second?: CaptionWord; warning?: string }
+  | { mode: 'split'; first?: CaptionWord; text?: string; cursor?: number; warning?: string }
+)
+
 const TranscriptWordButton = memo(function TranscriptWordButton({
   word,
+  picking,
   isActive,
   isSelected,
   isOutOfTrim,
@@ -30,6 +41,7 @@ const TranscriptWordButton = memo(function TranscriptWordButton({
   onToggleDelete
 }: {
   word: CaptionWord
+  picking: boolean
   isActive: boolean
   isSelected: boolean
   isOutOfTrim: boolean
@@ -43,14 +55,19 @@ const TranscriptWordButton = memo(function TranscriptWordButton({
     <button
       ref={(el) => onRegisterRef(word.id, el)}
       type="button"
+      disabled={picking && word.deleted}
+      aria-pressed={picking ? isSelected : undefined}
       title={
-        word.deleted
-          ? `${formatTimecode(word.startSec)} — Hidden from captions (still plays in the video). Click to seek, double-click to edit`
-          : `${formatTimecode(word.startSec)} — Click to seek, double-click to edit`
+        picking
+          ? undefined
+          : word.deleted
+            ? `${formatTimecode(word.startSec)} — Hidden from captions (still plays in the video). Click to seek, double-click to edit`
+            : `${formatTimecode(word.startSec)} — Click to seek, double-click to edit`
       }
       onClick={() => onSelectSeek(word)}
-      onDoubleClick={() => onStartEdit(word)}
+      onDoubleClick={picking ? undefined : () => onStartEdit(word)}
       onKeyDown={(e) => {
+        if (picking) return
         if (e.key === 'Enter') {
           e.preventDefault()
           onStartEdit(word)
@@ -60,15 +77,15 @@ const TranscriptWordButton = memo(function TranscriptWordButton({
         }
       }}
       className={cn(
-        'max-w-full rounded px-1 py-0.5 text-left text-[13px] transition-colors [overflow-wrap:anywhere]',
+        'max-w-full rounded px-1 py-0.5 text-left text-[13px] [overflow-wrap:anywhere]',
         word.deleted
           ? 'text-[var(--text-muted)] line-through opacity-55 hover:opacity-90'
-          : isActive
-            ? 'bg-[var(--surface-hover)] text-[var(--text-primary)] ring-1 ring-[var(--accent)]'
+          : isActive || (picking && isSelected)
+            ? 'bg-[var(--surface-hover)] text-[var(--text-primary)] ring-1 ring-[var(--accent)] focus-visible:outline-offset-0'
             : isSelected
               ? 'bg-[var(--surface-raised)] text-[var(--text-primary)]'
               : 'text-[var(--text-primary)] hover:bg-[var(--surface-raised)]',
-        isOutOfTrim && !word.deleted && 'opacity-40',
+        isOutOfTrim && !isSelected && !word.deleted && 'opacity-40',
         isLowConf && 'underline decoration-dotted decoration-[var(--warning)] underline-offset-2'
       )}
     >
@@ -91,8 +108,9 @@ export const TranscriptEditor = memo(function TranscriptEditor({
 }: TranscriptEditorProps) {
   const [editingWordId, setEditingWordId] = useState<string | null>(null)
   const [draftText, setDraftText] = useState('')
-  const [splittingWordId, setSplittingWordId] = useState<string | null>(null)
-  const [splitDraft, setSplitDraft] = useState('')
+  const [draft, setDraft] = useState<Preview | null>(null)
+  const preview = draft?.words === doc.words ? draft : null
+  const splitting = preview?.mode === 'split' ? preview.first : undefined
   const [selectedWordId, setSelectedWordId] = useState<string | null>(null)
   const [showDeleted, setShowDeleted] = useState(false)
   const [isFollowing, setIsFollowing] = useState(true)
@@ -106,7 +124,7 @@ export const TranscriptEditor = memo(function TranscriptEditor({
   useEffect(() => {
     setIsFollowing(true)
     setEditingWordId(null)
-    setSplittingWordId(null)
+    setDraft(null)
   }, [doc.clipId])
 
   // Reset auto-follow when playback pauses so a stale paused state never carries over to next Play
@@ -124,13 +142,16 @@ export const TranscriptEditor = memo(function TranscriptEditor({
   }, [editingWordId])
 
   useEffect(() => {
-    if (splittingWordId && splitInputRef.current) {
-      const el = splitInputRef.current
-      el.focus()
-      const mid = Math.ceil(el.value.length / 2)
-      el.setSelectionRange(mid, mid)
-    }
-  }, [splittingWordId])
+    const input = splitInputRef.current
+    if (!input || !splitting) return
+    const cursor = defaultSplitCursor(splitting.text)
+    input.focus()
+    input.setSelectionRange(cursor, cursor)
+  }, [splitting])
+
+  useEffect(() => {
+    setDraft(null)
+  }, [doc.words])
 
   const deletedCount = useMemo(() => doc.words.filter((w) => w.deleted).length, [doc.words])
 
@@ -182,9 +203,9 @@ export const TranscriptEditor = memo(function TranscriptEditor({
 
   // Auto-scroll active word during playback unless user manually scrolled away or is editing
   useEffect(() => {
-    if (!isPlaying || !isFollowing || !activeWordId || editingWordId || splittingWordId) return
+    if (!isPlaying || !isFollowing || !activeWordId || editingWordId || preview) return
     scrollWordIntoView(activeWordId, false)
-  }, [activeWordId, isPlaying, isFollowing, editingWordId, splittingWordId, scrollWordIntoView])
+  }, [activeWordId, isPlaying, isFollowing, editingWordId, preview, scrollWordIntoView])
 
   const registerWordRef = useCallback((id: string, el: HTMLButtonElement | null) => {
     if (el) wordButtonRefs.current.set(id, el)
@@ -193,17 +214,49 @@ export const TranscriptEditor = memo(function TranscriptEditor({
 
   const handleSelectSeek = useCallback(
     (word: CaptionWord) => {
-      setSelectedWordId(word.id)
-      setIsFollowing(true)
-      onSeek(word.startSec)
+      if (!preview) {
+        setSelectedWordId(word.id)
+        setIsFollowing(true)
+        onSeek(word.startSec)
+        return
+      }
+      const words = preview.words
+      if (preview.mode === 'split') {
+        const cursor = defaultSplitCursor(word.text)
+        setDraft(
+          cursor === null || word.endSec <= word.startSec
+            ? { mode: 'split', words, warning: 'Choose a longer word.' }
+            : { mode: 'split', words, first: word, text: word.text, cursor }
+        )
+        return
+      }
+      if (!preview.first || preview.second || word === preview.first) {
+        setDraft({ mode: 'merge', words, first: word })
+        return
+      }
+      const a = words.indexOf(preview.first)
+      const b = words.indexOf(word)
+      if (Math.abs(a - b) !== 1) {
+        const hidden = words.slice(Math.min(a, b) + 1, Math.max(a, b)).some((w) => w.deleted)
+        setDraft({
+          ...preview,
+          warning: hidden ? 'Cannot merge across a hidden word.' : 'Choose a neighboring word.'
+        })
+        return
+      }
+      setDraft({
+        mode: 'merge',
+        words,
+        first: words[Math.min(a, b)],
+        second: words[Math.max(a, b)]
+      })
     },
-    [onSeek]
+    [onSeek, preview]
   )
 
   const startEditing = useCallback(
     (word: CaptionWord) => {
       onPauseForEdit()
-      setSplittingWordId(null)
       setSelectedWordId(word.id)
       setEditingWordId(word.id)
       setDraftText(word.text)
@@ -228,41 +281,41 @@ export const TranscriptEditor = memo(function TranscriptEditor({
     setDraftText('')
   }
 
-  const startSplitting = (word: CaptionWord) => {
-    if (word.deleted) return
-    // If word already contains whitespace (e.g. "no way"), split immediately in one click
-    if (/\s+/.test(word.text.trim())) {
-      const firstId = onSplitWord(word.id, word.text)
-      if (firstId) setSelectedWordId(firstId)
-      return
-    }
-    if (Array.from(word.text.trim()).length < 2) return
+  const beginPreview = (mode: Preview['mode']) => {
     onPauseForEdit()
-    setEditingWordId(null)
-    setSelectedWordId(word.id)
-    setSplittingWordId(word.id)
-    setSplitDraft(word.text)
+    setDraft({ mode, words: doc.words })
+    const first = visibleWords.find((word) => !word.deleted)
+    const target = first && wordButtonRefs.current.get(first.id)
+    target?.focus({ preventScroll: true })
   }
 
-  const commitSplitting = (word: CaptionWord) => {
-    const cursor = splitInputRef.current?.selectionStart ?? undefined
-    const firstId = onSplitWord(word.id, splitDraft, cursor)
-    setSplittingWordId(null)
-    setSplitDraft('')
-    if (firstId) {
-      setSelectedWordId(firstId)
+  const parts =
+    preview?.mode === 'split' && splitting && preview.cursor !== undefined
+      ? previewCaptionSplit(preview.text ?? splitting.text, preview.cursor)
+      : []
+  const merged =
+    preview?.mode === 'merge' && preview.first && preview.second
+      ? sanitizeCaptionWordText(preview.first.text + preview.second.text)
+      : ''
+  const canApply = Boolean(merged || parts.length)
+
+  const applyPreview = () => {
+    if (!preview?.first || !canApply) return
+    if (preview.mode === 'merge') {
+      onMergeWordWithNext(preview.first.id)
+      setSelectedWordId(preview.first.id)
+    } else {
+      setSelectedWordId(onSplitWord(preview.first.id, preview.text, preview.cursor))
     }
-  }
-
-  const cancelSplitting = () => {
-    setSplittingWordId(null)
-    setSplitDraft('')
+    setDraft(null)
   }
 
   if (doc.words.length === 0) {
     return (
       <div className="flex flex-1 flex-col items-center justify-center rounded-md border border-[var(--border-hairline)] bg-[var(--surface-backdrop)] p-4 text-center">
-        <p className="text-[12px] text-[var(--text-secondary)]">No speech detected in this track.</p>
+        <p className="text-[12px] text-[var(--text-secondary)]">
+          No speech detected in this track.
+        </p>
         <p className="mt-1 text-[12px] text-[var(--text-muted)]">
           Try switching the Caption Source or Language above.
         </p>
@@ -271,20 +324,19 @@ export const TranscriptEditor = memo(function TranscriptEditor({
   }
 
   const selectedWord = doc.words.find((w) => w.id === selectedWordId) ?? null
-  const mergeCheck =
-    selectedWord && !selectedWord.deleted ? inspectAdjacentMerge(doc.words, selectedWord.id) : null
-  const nextAdjacentWord =
-    mergeCheck && mergeCheck.nextIndex !== null ? doc.words[mergeCheck.nextIndex] : null
-  const canSplitSelected =
-    Boolean(selectedWord) &&
-    !selectedWord!.deleted &&
-    Array.from(selectedWord!.text.trim()).length >= 2
-
   const activeWordCount = doc.words.length - deletedCount
   const formattedWordCount = `${activeWordCount.toLocaleString()} ${activeWordCount === 1 ? 'word' : 'words'}`
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-2">
+    <div
+      className="flex min-h-0 flex-1 flex-col gap-2"
+      onKeyDown={(e) => {
+        if (preview && e.key === 'Escape') {
+          e.preventDefault()
+          setDraft(null)
+        }
+      }}
+    >
       <div className="flex min-h-5 flex-wrap items-center justify-between gap-x-2 gap-y-1 text-[12px]">
         <div className="flex items-center gap-1.5">
           <span className="font-medium text-[var(--text-secondary)]">Transcript</span>
@@ -339,10 +391,12 @@ export const TranscriptEditor = memo(function TranscriptEditor({
           {visibleWords.map((word) => {
             const isOutOfTrim =
               word.endSec <= trim.startSec + 0.01 || word.startSec >= trim.endSec - 0.01
-            const isActive = word.id === activeWordId
-            const isSelected = word.id === selectedWordId
+            const isActive = !preview && word.id === activeWordId
+            const isSelected = preview
+              ? word === preview.first || (preview.mode === 'merge' && word === preview.second)
+              : word.id === selectedWordId
             const isEditing = editingWordId === word.id
-            const isSplitting = splittingWordId === word.id
+            const isSplitting = word === splitting
 
             if (isEditing) {
               return (
@@ -369,27 +423,34 @@ export const TranscriptEditor = memo(function TranscriptEditor({
               )
             }
 
-            if (isSplitting) {
+            if (isSplitting && preview?.mode === 'split') {
               return (
                 <input
                   key={word.id}
                   ref={splitInputRef}
                   type="text"
-                  value={splitDraft}
-                  aria-label="Split caption word (insert space or place cursor and press Enter)"
-                  onChange={(e) => setSplitDraft(e.target.value)}
-                  onBlur={cancelSplitting}
+                  value={preview.text}
+                  onChange={({ currentTarget: input }) => {
+                    setDraft({
+                      ...preview,
+                      text: input.value,
+                      cursor: input.selectionStart ?? undefined
+                    })
+                  }}
+                  aria-label="Place the cursor where the word should split"
+                  onSelect={({ currentTarget: input }) => {
+                    const cursor =
+                      input.selectionStart === input.selectionEnd ? input.selectionStart : null
+                    setDraft({ ...preview, text: input.value, cursor: cursor ?? undefined })
+                  }}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter') {
                       e.preventDefault()
-                      commitSplitting(word)
-                    } else if (e.key === 'Escape') {
-                      e.preventDefault()
-                      cancelSplitting()
+                      applyPreview()
                     }
                   }}
-                  style={{ width: `${Math.max(6, Math.min(22, splitDraft.length + 3))}ch` }}
-                  className="h-6 max-w-full rounded border border-[var(--accent)] bg-[var(--surface-raised)] px-1.5 text-[13px] text-[var(--text-primary)] outline-none"
+                  style={{ width: `${Math.max(6, (preview.text ?? word.text).length + 3)}ch` }}
+                  className="h-7 max-w-full rounded border border-[var(--accent)] bg-[var(--surface-raised)] px-1.5 text-[13px] text-[var(--text-primary)] caret-[var(--accent)] outline-none"
                 />
               )
             }
@@ -398,6 +459,7 @@ export const TranscriptEditor = memo(function TranscriptEditor({
               <TranscriptWordButton
                 key={word.id}
                 word={word}
+                picking={Boolean(preview)}
                 isActive={isActive}
                 isSelected={isSelected}
                 isOutOfTrim={isOutOfTrim}
@@ -411,107 +473,105 @@ export const TranscriptEditor = memo(function TranscriptEditor({
         </div>
       </div>
 
-      <div className="flex min-h-6 flex-wrap items-center justify-between gap-x-1.5 gap-y-1 text-[12px] text-[var(--text-muted)]">
-        {splittingWordId && selectedWord ? (
+      <div className="flex flex-wrap items-center justify-between gap-1 text-[12px] text-[var(--text-secondary)]">
+        {preview ? (
           <>
-            <span className="truncate text-[var(--text-secondary)]">
-              Add space or place cursor
-            </span>
-            <div className="flex shrink-0 items-center gap-1">
+            <div
+              role="status"
+              className="flex max-h-14 min-w-0 flex-1 flex-wrap items-center gap-1 overflow-y-auto [overflow-wrap:anywhere]"
+            >
+              {merged ? (
+                <strong className="font-semibold text-[var(--text-primary)]">{merged}</strong>
+              ) : parts.length ? (
+                <>
+                  <span className="font-medium text-[var(--text-primary)]">{parts[0]}</span>
+                  <span aria-hidden="true" className="h-4 w-px bg-[var(--text-muted)]" />
+                  <span className="font-medium text-[var(--text-primary)]">{parts[1]}</span>
+                </>
+              ) : (
+                (preview.warning ??
+                (preview.mode === 'merge'
+                  ? preview.first
+                    ? 'Select a neighboring word.'
+                    : 'Select two adjacent words.'
+                  : splitting
+                    ? 'Place the cursor inside the word.'
+                    : 'Select a word to split.'))
+              )}
+            </div>
+            <button
+              type="button"
+              disabled={!canApply}
+              onClick={applyPreview}
+              className="h-7 rounded bg-[var(--surface-raised)] px-2 font-medium text-[var(--text-primary)] enabled:hover:bg-[var(--surface-hover)] disabled:opacity-40"
+            >
+              OK
+            </button>
+            <button
+              type="button"
+              onClick={() => setDraft(null)}
+              className="h-7 rounded px-2 hover:bg-[var(--surface-raised)]"
+            >
+              Cancel
+            </button>
+          </>
+        ) : (
+          <>
+            {!selectedWord && <span>Double-click to edit</span>}
+            {selectedWord && (
+              <span className="tabular-nums text-[var(--text-muted)]">
+                {formatTimecode(selectedWord.startSec)}
+              </span>
+            )}
+            <div className="ml-auto flex flex-wrap items-center gap-0.5">
+              {selectedWord && (
+                <button
+                  type="button"
+                  onClick={() => startEditing(selectedWord)}
+                  className="h-7 rounded px-1.5 hover:bg-[var(--surface-raised)]"
+                >
+                  Edit
+                </button>
+              )}
               <button
                 type="button"
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => commitSplitting(selectedWord)}
-                className="rounded bg-[var(--surface-raised)] px-1.5 py-0.5 font-medium text-[var(--text-primary)] hover:bg-[var(--surface-hover)]"
+                onClick={() => beginPreview('split')}
+                disabled={!activeWordCount}
+                className="inline-flex h-7 items-center gap-1 rounded px-1.5 hover:bg-[var(--surface-raised)] disabled:opacity-40"
               >
+                <Scissors aria-hidden="true" className="size-3" strokeWidth={1.5} />
                 Split
               </button>
               <button
                 type="button"
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={cancelSplitting}
-                className="rounded px-1.5 py-0.5 text-[var(--text-muted)] hover:bg-[var(--surface-raised)] hover:text-[var(--text-primary)]"
+                onClick={() => beginPreview('merge')}
+                disabled={activeWordCount < 2}
+                className="inline-flex h-7 items-center gap-1 rounded px-1.5 hover:bg-[var(--surface-raised)] disabled:opacity-40"
               >
-                Esc
+                <Merge aria-hidden="true" className="size-3" strokeWidth={1.5} />
+                Merge
               </button>
-            </div>
-          </>
-        ) : selectedWord ? (
-          <>
-            <span className="shrink-0 tabular-nums">
-              {formatTimecode(selectedWord.startSec)}
-            </span>
-            <div className="flex min-w-0 items-center gap-0.5">
-              <button
-                type="button"
-                onClick={() => startEditing(selectedWord)}
-                className="rounded px-1.5 py-0.5 text-[12px] text-[var(--text-secondary)] hover:bg-[var(--surface-raised)] hover:text-[var(--text-primary)]"
-              >
-                Edit
-              </button>
-              {!selectedWord.deleted && (
-                <>
-                  <button
-                    type="button"
-                    disabled={!canSplitSelected}
-                    title={
-                      canSplitSelected
-                        ? 'Split word into two timed words'
-                        : 'Word is too short to split'
-                    }
-                    onClick={() => startSplitting(selectedWord)}
-                    className="inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[12px] text-[var(--text-secondary)] hover:bg-[var(--surface-raised)] hover:text-[var(--text-primary)] disabled:opacity-40"
-                  >
-                    <Scissors className="size-3 shrink-0" strokeWidth={1.5} />
-                    <span>Split</span>
-                  </button>
-                  <button
-                    type="button"
-                    disabled={!nextAdjacentWord}
-                    title={
-                      nextAdjacentWord
-                        ? `Merge into "${selectedWord.text}${nextAdjacentWord.text}"`
-                        : mergeCheck?.blockedByDeleted
-                          ? 'Cannot merge across a hidden word'
-                          : 'No next word to merge'
-                    }
-                    onClick={() => onMergeWordWithNext(selectedWord.id)}
-                    className="inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[12px] text-[var(--text-secondary)] hover:bg-[var(--surface-raised)] hover:text-[var(--text-primary)] disabled:opacity-40"
-                  >
-                    <Merge className="size-3 shrink-0" strokeWidth={1.5} />
-                    <span>Merge</span>
-                  </button>
-                </>
+              {selectedWord && (
+                <button
+                  type="button"
+                  title={
+                    selectedWord.deleted
+                      ? 'Show this word in captions again'
+                      : 'Hide from captions (the word still plays in the video)'
+                  }
+                  onClick={() => onToggleDeleteWord(selectedWord.id, !selectedWord.deleted)}
+                  className="inline-flex h-7 items-center gap-1 rounded px-1.5 hover:bg-[var(--surface-raised)]"
+                >
+                  {selectedWord.deleted ? (
+                    <Eye aria-hidden="true" className="size-3" />
+                  ) : (
+                    <EyeOff aria-hidden="true" className="size-3" />
+                  )}
+                  {selectedWord.deleted ? 'Show' : 'Hide'}
+                </button>
               )}
-              <button
-                type="button"
-                aria-label={
-                  selectedWord.deleted ? 'Show word in captions' : 'Hide word from captions'
-                }
-                title={
-                  selectedWord.deleted
-                    ? 'Show this word in captions again'
-                    : 'Hide from captions (the word still plays in the video)'
-                }
-                onClick={() => onToggleDeleteWord(selectedWord.id, !selectedWord.deleted)}
-                className="inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[12px] text-[var(--text-secondary)] hover:bg-[var(--surface-raised)] hover:text-[var(--text-primary)]"
-              >
-                {selectedWord.deleted ? (
-                  <>
-                    <Eye className="size-3 shrink-0" strokeWidth={1.5} />
-                    <span>Show</span>
-                  </>
-                ) : (
-                  <>
-                    <EyeOff className="size-3 shrink-0" strokeWidth={1.5} />
-                    <span>Hide</span>
-                  </>
-                )}
-              </button>
             </div>
           </>
-        ) : (
-          <span>Click a word to seek, double-click to edit</span>
         )}
       </div>
     </div>

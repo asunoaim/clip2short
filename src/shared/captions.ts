@@ -606,7 +606,26 @@ export function mergeCaptionWordWithNext(words: CaptionWord[], wordId: string): 
   return [...words.slice(0, check.index), mergedWord, ...words.slice(check.nextIndex + 1)]
 }
 
+const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' })
+
+export function defaultSplitCursor(text: string): number | null {
+  const space = text.search(/\s/)
+  if (space > 0) return space
+  const segments = Array.from(graphemes.segment(text))
+  return segments[Math.ceil(segments.length / 2)]?.index ?? null
+}
+
+export function previewCaptionSplit(raw: string, cursor: number): string[] {
+  if (cursor <= 0 || cursor >= raw.length || graphemes.segment(raw).containing(cursor)?.index !== cursor) {
+    return []
+  }
+  const left = sanitizeCaptionWordText(raw.slice(0, cursor))
+  const right = sanitizeCaptionWordText(raw.slice(cursor))
+  return left && right ? [left, right] : []
+}
+
 function splitSingleTokenText(raw: string, cursorIndex?: number): string[] {
+  if (cursorIndex !== undefined) return previewCaptionSplit(raw, cursorIndex)
   const trimmed = raw.trim()
   if (!trimmed) return []
 
@@ -619,16 +638,7 @@ function splitSingleTokenText(raw: string, cursorIndex?: number): string[] {
     return spaceParts
   }
 
-  // 2. Cursor-based split inside the token
-  if (typeof cursorIndex === 'number' && cursorIndex > 0 && cursorIndex < raw.length) {
-    const left = sanitizeCaptionWordText(raw.slice(0, cursorIndex))
-    const right = sanitizeCaptionWordText(raw.slice(cursorIndex))
-    if (left && right) {
-      return [left, right]
-    }
-  }
-
-  // 3. Natural punctuation separator (hyphen / slash)
+  // 2. Natural punctuation separator (hyphen / slash)
   const sepMatch = /^(.+?)[-–—/](.+)$/.exec(trimmed)
   if (sepMatch) {
     const left = sanitizeCaptionWordText(sepMatch[1])
@@ -636,13 +646,8 @@ function splitSingleTokenText(raw: string, cursorIndex?: number): string[] {
     if (left && right) return [left, right]
   }
 
-  // 4. Grapheme/code-point midpoint fallback
-  const chars = Array.from(trimmed)
-  if (chars.length < 2) return [trimmed]
-  const mid = Math.ceil(chars.length / 2)
-  const left = sanitizeCaptionWordText(chars.slice(0, mid).join(''))
-  const right = sanitizeCaptionWordText(chars.slice(mid).join(''))
-  return left && right ? [left, right] : [trimmed]
+  const cursor = defaultSplitCursor(trimmed)
+  return cursor === null ? [] : previewCaptionSplit(trimmed, cursor)
 }
 
 /**
@@ -675,7 +680,8 @@ export function splitCaptionWord(
   }
 
   const start = target.startSec
-  const end = Math.max(start + 0.02, target.endSec)
+  const end = target.endSec
+  if (end <= start) return null
   const span = end - start
   const weights = parts.map((p) => Math.max(1, Array.from(p).length))
   const totalWeight = weights.reduce((acc, w) => acc + w, 0)
@@ -689,7 +695,7 @@ export function splitCaptionWord(
       id: makeUniqueId(target.id, partIdx),
       text: part,
       startSec: segStart,
-      endSec: Math.max(segStart + 0.005, Math.min(end, segEnd)),
+      endSec: segEnd,
       confidence: 1
     }
   })
