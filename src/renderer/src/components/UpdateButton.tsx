@@ -4,7 +4,27 @@ import { useEffect, useRef, useState } from 'react'
 
 type Result = Awaited<ReturnType<typeof window.clip2short.checkForUpdates>>
 
-export function UpdateButton({ compact, blocked }: { compact: boolean; blocked: boolean }) {
+const laterKey = 'clip2short:update-later'
+const retryKey = 'clip2short:update-retry'
+
+function read(key: string) {
+  try { return localStorage.getItem(key) } catch { return null }
+}
+
+function remember(key: string, value: string) {
+  try { localStorage.setItem(key, value) } catch { /* The notice still works for this session. */ }
+}
+
+function limitMessage(retryAt: number | null) {
+  const wait = 'GitHub paused update checks because it received too many requests.'
+  if (!retryAt) return wait + ' Try again later or visit the download page.'
+  const date = new Date(Math.ceil(retryAt / 60000) * 60000)
+  const time = date.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }).replace(/\s/g, '\u00a0')
+  return wait + ' Try again after ' + time + (date.toDateString() === new Date().toDateString()
+    ? '.' : ' on ' + date.toLocaleDateString() + '.')
+}
+
+export function UpdateButton({ compact, blocked: blockReason }: { compact: boolean; blocked: string | null }) {
   const pending = useRef(false)
   const manual = useRef(false)
   const [open, setOpen] = useState(false)
@@ -12,15 +32,49 @@ export function UpdateButton({ compact, blocked }: { compact: boolean; blocked: 
   const [progress, setProgress] = useState<number | null>(null)
   const [error, setError] = useState('')
 
+  const [retryAt, setRetryAt] = useState<number | null>(null)
+  useEffect(() => {
+    if (!retryAt) return
+    const timer = window.setTimeout(() => {
+      setRetryAt(null)
+      setError('You can check for updates again now.')
+    }, retryAt - Date.now())
+    return () => window.clearTimeout(timer)
+  }, [retryAt])
+
+  function showLimit(retryAt: number | null) {
+    setRetryAt(retryAt)
+    if (retryAt) remember(retryKey, String(retryAt))
+    setError(limitMessage(retryAt))
+    setResult('failed')
+  }
+
+  async function openRelease(version: string | null) {
+    try {
+      await window.clip2short.openRelease(version)
+    } catch {
+      setError('Could not open the release page. Check your default browser and try again.')
+    }
+  }
+
   async function check() {
     if (pending.current) return
+    const retryAt = Number(read(retryKey))
+    if (retryAt > Date.now() && Number.isFinite(new Date(retryAt).getTime())) {
+      showLimit(retryAt)
+      return
+    }
     pending.current = true
     setResult('checking')
     setError('')
     try {
       const release = await window.clip2short.checkForUpdates()
+      if (release.retryAt !== undefined) {
+        showLimit(release.retryAt)
+        return
+      }
       setResult(release)
-      if (release.update && !manual.current) setOpen(true)
+      if (release.update && !manual.current && read(laterKey) !== release.update) setOpen(true)
     } catch {
       setResult('failed')
     } finally {
@@ -33,24 +87,26 @@ export function UpdateButton({ compact, blocked }: { compact: boolean; blocked: 
   }, [])
 
   async function install() {
-    if (pending.current || blocked || typeof result !== 'object' || !result.update) return
+    if (pending.current || blockReason || typeof result !== 'object' || !result.update) return
     pending.current = true
     setProgress(0)
     setError('')
     const unsubscribe = window.clip2short.onUpdateProgress(setProgress)
     try {
-      if (await window.clip2short.installUpdate(result.update) === 'restarting') return
-      setError('The restart stopped to protect your work. Try again when ready.')
+      const outcome = await window.clip2short.installUpdate(result.update)
+      if (outcome === 'restarting') return
+      if (typeof outcome === 'object') showLimit(outcome.retryAt)
+      else setError('The restart stopped to protect your work. Try again when ready.')
     } catch {
       setError('Could not download or verify the update. Check for updates again.')
     } finally {
       unsubscribe()
+      pending.current = false
+      setProgress(null)
     }
-    pending.current = false
-    setProgress(null)
   }
 
-  const available = typeof result === 'object' && result.update
+  const available = typeof result === 'object' ? result.update : null
   const label = progress !== null ? `Updating ${progress}%`
     : available ? 'Update available' : 'Check for updates'
   const action = 'h-7 rounded border border-[var(--border-strong)] px-2 hover:bg-[var(--surface-hover)]'
@@ -70,30 +126,38 @@ export function UpdateButton({ compact, blocked }: { compact: boolean; blocked: 
       </Popover.Trigger>
       <Popover.Portal>
         <Popover.Positioner align="end" sideOffset={8} className="z-50">
-          <Popover.Popup initialFocus={manual.current} className="flex w-64 flex-col items-start gap-2 rounded-md border border-[var(--border-strong)] bg-[var(--surface-base)] p-3 text-[12px] text-[var(--text-primary)] tabular-nums">
+          <Popover.Popup initialFocus={manual.current} className="flex w-72 flex-col items-start gap-2 rounded-md border border-[var(--border-strong)] bg-[var(--surface-base)] p-3 text-[12px] text-[var(--text-primary)] tabular-nums">
             <Popover.Title className="text-[13px] font-medium">Clip2Short updates</Popover.Title>
-            <Popover.Description role="status" className="text-[var(--text-secondary)]">
+            <Popover.Description role="status" className="text-pretty text-[var(--text-secondary)]">
               {progress === 100 ? 'Verifying the installer before restart…'
                 : progress !== null ? `Downloading update… ${progress}%`
                 : result === 'checking' ? 'Checking GitHub for updates…'
-                : result === 'failed' ? 'Could not check for updates. Check your connection and try again.'
+                : result === 'failed' ? error || 'Could not reach GitHub. Check your connection and try again.'
                 : result.update ? `Version ${result.update} is available. You have ${result.current}.`
                 : `Clip2Short ${result.current} is up to date.`}
             </Popover.Description>
-            {result === 'failed' && <button className={action} onClick={check}>Try again</button>}
             {progress !== null && <progress className="w-full" aria-label="Update download" max={100} value={progress} />}
-            {available && progress === null && (
+            {result === 'failed' && (
+              <div className="flex gap-2">
+                {!retryAt && <button className={action} onClick={check}>Try again</button>}
+                <button className={action} onClick={() => openRelease(null)}>Download page</button>
+              </div>
+            )}
+            {typeof result === 'object' && result.update && progress === null && (
               <>
-                {!result.canInstall ? <p>Updates require an installed copy of Clip2Short.</p>
-                  : blocked && <p>Finish active jobs and save or export your edits before updating.</p>}
+                {!result.canInstall ? <p>Download the Windows installer to update this copy.</p>
+                  : blockReason && <p role="status">{blockReason}</p>}
+                <button className="text-[var(--accent)] hover:underline" onClick={() => openRelease(result.update)}>
+                  {result.canInstall ? 'Read release notes' : 'Download and release notes'}
+                </button>
                 <div className="flex items-center gap-2">
                   {error ? <button className={action} onClick={check}>Check again</button>
-                    : result.canInstall && !blocked && <button className={action} onClick={install}>Update and restart</button>}
-                  <Popover.Close className="h-7 rounded px-2 hover:bg-[var(--surface-hover)]">Later</Popover.Close>
+                    : result.canInstall && !blockReason && <button className={action} onClick={install}>Update and restart</button>}
+                  <Popover.Close className={action} onClick={() => remember(laterKey, result.update!)}>Later</Popover.Close>
                 </div>
+                {error && <p role="alert">{error}</p>}
               </>
             )}
-            {error && <p role="alert">{error}</p>}
           </Popover.Popup>
         </Popover.Positioner>
       </Popover.Portal>

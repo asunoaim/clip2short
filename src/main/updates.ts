@@ -4,19 +4,14 @@ import { rm } from 'node:fs/promises'
 import { pipeline } from 'node:stream/promises'
 import { Readable } from 'node:stream'
 
-function parseVersion(value: unknown): number[] {
-  const match = typeof value === 'string' && /^v?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.exec(value)
-  if (!match) throw new Error('Invalid release version')
-  const parts = match.slice(1).map(Number)
-  if (!parts.every(Number.isSafeInteger)) throw new Error('Invalid release version')
-  return parts
-}
+import { checkLimit, parseVersion } from './release'
 
 async function latestRelease(current: string) {
   const response = await fetch('https://api.github.com/repos/asunoaim/clip2short/releases/latest', {
     headers: { 'User-Agent': 'Clip2Short' },
     signal: AbortSignal.timeout(10000)
   })
+  checkLimit(response)
   if (!response.ok) throw new Error('Could not check GitHub releases')
   const release = await response.json()
   if (release.draft || release.prerelease) throw new Error('Expected a stable release')
@@ -49,6 +44,7 @@ export async function downloadUpdate(
   }
   const url = `https://github.com/asunoaim/clip2short/releases/download/${release.tag_name}/${name}`
   const response = await fetch(url, { signal: AbortSignal.timeout(15 * 60 * 1000) })
+  checkLimit(response)
   if (!response.ok || !response.body) throw new Error('Installer download failed')
   const hash = createHash('sha256')
   let received = 0

@@ -1415,9 +1415,15 @@ export function App() {
 
   // Keep the main process informed so closing the window can warn before work is lost
   const isExportRunning = queueBusy || exportProgress !== null
-  const updateBlocked = Boolean(isExportRunning || importProgress || transcribeProgress ||
-    modelDownloadProgress || facecamStatus === 'searching' ||
-    (clip && (draftStatus === 'saving' || (hasEditsSinceExport && !sessionKey))))
+  const updateBlockReason = isExportRunning ? 'Wait for the export to finish.'
+    : importProgress ? 'Wait for the recording to open.'
+    : transcribeProgress ? 'Wait for captions to finish.'
+    : modelDownloadProgress ? 'Wait for the speech model to download.'
+    : facecamStatus === 'searching' ? 'Wait for the camera search to finish.'
+    : clip && draftStatus === 'saving' ? 'Wait for the draft to finish saving.'
+    : clip && hasEditsSinceExport && !sessionKey ? 'Your draft could not be saved. Export your edits before updating.'
+    : null
+  const updateBlocked = updateBlockReason !== null
   const closeGuardFileName = clip?.metadata.fileName ?? null
   useEffect(() => {
     window.clip2short.setCloseGuard({
@@ -2272,7 +2278,7 @@ export function App() {
           returnFocus={shortcutFocus}
         />
         <TitleBar
-          updateBlocked={updateBlocked}
+          updateBlocked={updateBlockReason}
           shortName={shorts.name}
           shortCount={1 + shorts.before.length + shorts.after.length}
           shortsDisabled={Boolean(importProgress || transcribeProgress || modelDownloadProgress ||

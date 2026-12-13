@@ -28,6 +28,7 @@ function invoke<T = unknown>(channel: string, ...args: unknown[]): Promise<T> {
 
 const api: Clip2ShortApi = {
   getPathForFile: (file: File) => webUtils.getPathForFile(file),
+  openRelease: (version) => invoke('app:open-release', version),
   checkForUpdates: () => invoke('app:check-updates'),
   installUpdate: (version) => invoke('app:install-update', version),
   onUpdateProgress: (cb) => {
