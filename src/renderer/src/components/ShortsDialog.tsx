@@ -2,8 +2,11 @@ import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 
 import { Copy, Plus, Trash2 } from 'lucide-react'
 import { captionExportIssue, type NamedShort, type ShortEdit } from '@shared/session'
 import type { ClipMetadata } from '@shared/types'
-import { formatTimecode } from '@shared/timecode'
-import { exportRequest, ShortQueue, type RowStatus } from '../short-queue'
+import { exportProblem } from '../lib/mediaErrors'
+import { outputDuration } from '@shared/pauses'
+import { useOutputPlan } from './ExportDetails'
+import { formatCompactDuration, formatTimecode } from '@shared/timecode'
+import { captionSummary, exportName, exportRequest, ShortQueue, type RowStatus } from '../short-queue'
 
 const button = 'inline-flex h-8 shrink-0 items-center justify-center gap-1 rounded px-2 hover:bg-[var(--surface-hover)] disabled:opacity-40'
 const modes = { full: 'Full', split: 'Split', pip: 'PiP', blur: 'Blur BG', 'wide-blur': 'Wide Blur' }
@@ -11,6 +14,7 @@ const modes = { full: 'Full', split: 'Split', pip: 'PiP', blur: 'Blur BG', 'wide
 interface Props {
   clip: ClipMetadata
   outputDir?: string
+  onPickFolder: () => void
   rows: NamedShort[]
   active: number
   canTranscribe: boolean
@@ -25,7 +29,7 @@ interface Props {
 }
 
 export function ShortsDialog({
-  clip, outputDir, rows, active, fresh, onChange, onClose, onBusy, onComplete,
+  clip, outputDir, onPickFolder, rows, active, fresh, onChange, onClose, onBusy, onComplete,
   canTranscribe, onReviewCaptions, unchecked, setUnchecked
 }: Props) {
   const dialog = useRef<HTMLDialogElement>(null)
@@ -47,6 +51,7 @@ export function ShortsDialog({
   }, [queue])
 
   const selected = rows.filter(row => !unchecked.has(row.id))
+  const plan = useOutputPlan(clip.filePath, outputDir, selected.map(row => exportName(row.name, rows.length > 1)))
   const needsReview = (row: NamedShort) => Boolean(captionExportIssue(row.edit, canTranscribe))
   const affected = pending.filter(needsReview)
   async function run(items: NamedShort[], accepted = false) {
@@ -59,7 +64,7 @@ export function ShortsDialog({
     setBusy(true)
     onBusy(true)
     try {
-      const requests = new Map(items.map(row => [row.id, exportRequest(clip, row, outputDir)]))
+      const requests = new Map(items.map(row => [row.id, exportRequest(clip, row, rows.length > 1, outputDir)]))
       const complete = await queue.run(requests)
       // A retry can finish the last outstanding Short in this dialog.
       if (complete && rows.every(({ id }) => requests.has(id) || status[id]?.state === 'Saved')) {
@@ -97,9 +102,8 @@ export function ShortsDialog({
           const { id, name, edit: snapshot } = row
           const { trim, layout } = snapshot
           const result = status[id]
-          const issue = captionExportIssue(snapshot, canTranscribe)
-          const warning = issue === 'missing' ? 'Captions not generated'
-            : issue === 'partial' ? 'Captions cover only part of this Short' : null
+          const warning = needsReview(row)
+          const filename = !busy ? plan?.files[selected.indexOf(row)] : undefined
           return (
             <li key={id} className="border-b border-[var(--border-hairline)] px-4 py-3 last:border-0">
               <div className="flex items-center gap-1">
@@ -138,8 +142,10 @@ export function ShortsDialog({
                     {i === active && <span className="text-[var(--accent)]">Active</span>}
                     {formatTimecode(trim.startSec)} to {formatTimecode(trim.endSec)}
                     <span>{modes[layout.mode]}</span>
-                    {warning && <span className="text-[var(--warning)]">{warning}</span>}
+                    <span>{formatCompactDuration(outputDuration(trim))} long</span>
+                    <span className={warning ? 'text-[var(--warning)]' : undefined}>{captionSummary(snapshot, canTranscribe)}</span>
                   </div>
+                  {filename && <div title={filename} className="truncate text-[12px] text-[var(--text-muted)]">{filename}</div>}
                 </div>
                 <button type="button" className={button + ' ml-2'} disabled={busy} aria-label={'Edit ' + name} onClick={() => edit(rows, i)}>Edit</button>
                 <button type="button" className={button} disabled={busy} onClick={() => add(row)} title="Duplicate" aria-label={'Duplicate ' + name}><Copy size={15} /></button>
@@ -154,7 +160,7 @@ export function ShortsDialog({
                 </> : result.state}
                 {result.state === 'Saved' && <button type="button" title={result.path} className="h-7 truncate text-[var(--accent)] hover:underline"
                   onClick={() => window.clip2short.showInFolder(result.path)}>Show in folder · {result.path.split(/[\\/]/).pop()}</button>}
-                {result.state === 'Failed' && <span className="min-w-0 [overflow-wrap:anywhere] text-[var(--warning)]">{result.message}</span>}
+                {result.state === 'Failed' && <span className="min-w-0 [overflow-wrap:anywhere] text-[var(--warning)]">{exportProblem(result.message)}</span>}
                 {(result.state === 'Waiting' || result.state === 'Encoding') &&
                   <button type="button" className={button} aria-label={'Cancel ' + name} onClick={() => queue.cancel(id)}>Cancel</button>}
                 {(result.state === 'Cancelled' || result.state === 'Failed') &&
@@ -165,9 +171,12 @@ export function ShortsDialog({
         })}
       </ul>
       <div className="flex items-center justify-end gap-3 px-5 py-3">
-        <span className="mr-auto text-[12px] text-[var(--text-secondary)]">Check the Shorts to export.</span>
+        <span title={plan?.dir} className="mr-auto min-w-0 truncate text-[12px] text-[var(--text-secondary)]">
+          {plan === null ? 'Export folder unavailable' : plan ? 'Save to ' + plan.dir : 'Checking folder…'}
+        </span>
+        <button type="button" className={button} disabled={busy} onClick={onPickFolder}>Change folder</button>
         <button type="button" className={button} disabled={busy} onClick={onClose}>Done</button>
-        <button type="button" className="h-8 rounded bg-[var(--accent)] px-3 font-medium text-[var(--accent-foreground)] disabled:opacity-50"
+        <button type="button" className="h-8 shrink-0 rounded bg-[var(--accent)] px-3 font-medium text-[var(--accent-foreground)] disabled:opacity-50"
           disabled={busy || !selected.length} onClick={() => run(selected)}>
           {busy ? 'Exporting…' : 'Export selected (' + selected.length + ')'}
         </button>

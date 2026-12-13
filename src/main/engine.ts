@@ -16,8 +16,8 @@ import {
   writeFileSync
 } from 'node:fs'
 import { constants as osConstants, setPriority, tmpdir } from 'node:os'
-import { publishShort, shortSuffix } from './short-output'
-import { basename, dirname, extname, join } from 'node:path'
+import { publishShort, outputCandidates } from './short-output'
+import { basename, dirname, join } from 'node:path'
 import { spawn, execFile, type ChildProcess } from 'node:child_process'
 import {
   isCaptionLanguage,
@@ -1114,7 +1114,7 @@ function runFfmpegWithProgress(params: {
               jobId,
               kind,
               stage,
-              percent: pct,
+              percent: kind === 'import' ? 8 + Math.round(0.88 * pct) : pct,
               etaSec: etaSec !== null ? Math.round(etaSec) : null
             })
           }
@@ -1152,7 +1152,7 @@ function runFfmpegWithProgress(params: {
         return
       }
       if (code === 0) {
-        sendProgress({ jobId, kind, stage, percent: 100, etaSec: 0 })
+        if (kind === 'export') sendProgress({ jobId, kind, stage, percent: 100, etaSec: 0 })
         resolve()
       } else {
         const tail = stderrBuf.trim().split(/\r?\n/).slice(-4).join(' | ')
@@ -1405,7 +1405,7 @@ async function handleImport(
       void extractPicture(jobId, caps.ffmpegPath, filePath, at, 960).then(({ jpeg }) => {
         if (!jpeg.length || built || activeImportJobId !== jobId || cancelledJobs.has(jobId)) return
         sendProgress({
-          jobId, kind: 'import', stage: 'Preparing smooth preview…', percent: 8, etaSec: null,
+          jobId, kind: 'import', stage: 'Getting ready to play…', percent: 8, etaSec: null,
           poster: { id: hash, metadata: posterMetadata, jpegBase64: jpeg.toString('base64') }
         })
       }).catch(() => {})
@@ -1419,7 +1419,7 @@ async function handleImport(
           )
           if (hasSeekableCadence(stdout, metadata.copyTiming)) {
             await runFfmpegWithProgress({
-              jobId, kind: 'import', stage: 'Preparing smooth preview…',
+              jobId, kind: 'import', stage: 'Getting ready to play…',
               ffmpegPath: caps.ffmpegPath,
               args: buildCopyProxyArgs(filePath, partPath, allTracks.length > 0),
               totalDurationSec: Math.max(1, metadata.durationSec)
@@ -1445,7 +1445,7 @@ async function handleImport(
         }
         const stage =
           idx === 0
-            ? 'Preparing smooth preview…'
+            ? 'Getting ready to play…'
             : `Retrying preview (${formatEncoderLabel(enc)})…`
         const proxyArgs = buildProxyArgs({
           inputPath: filePath,
@@ -1494,15 +1494,13 @@ async function handleImport(
       if (!built && lastErr) throw lastErr
     } else {
       touchFileMtime(proxyPath)
-      if (!cancelledJobs.has(jobId)) {
-        sendProgress({ jobId, kind: 'import', stage: 'Loaded cached preview', percent: 100, etaSec: 0 })
-      }
     }
 
     if (cancelledJobs.has(jobId)) {
       throw new Error('CANCELLED')
     }
 
+    sendProgress({ jobId, kind: 'import', stage: 'Finishing audio and waveform…', percent: 97, etaSec: null })
     const { waveformsByTrack, stemResult, analysis } = await audio
 
     if (cancelledJobs.has(jobId)) {
@@ -1533,6 +1531,7 @@ async function handleImport(
       waveformsByTrack[metadata.audioTracks[0]?.audioIndex ?? 0] ??
       Object.values(waveformsByTrack)[0] ??
       Array.from({ length: 240 }, () => 0.08)
+    sendProgress({ jobId, kind: 'import', stage: 'Ready to play', percent: 100, etaSec: 0 })
     const proxyUrl = `media://proxy/${encodeURIComponent(proxyPath)}`
 
     return {
@@ -1925,17 +1924,12 @@ function buildDefaultOutputPath(sourcePath: string, outputDir?: string, name?: s
       )
     }
   }
-  const ext = extname(sourcePath)
-  const stem = basename(sourcePath, ext) + shortSuffix(name)
-  let candidate = join(dir, `${stem}.mp4`)
-  let counter = 2
-  // Also skip names another running export is about to write
   const reserved = new Set(Array.from(activeExportParts.values(), (p) => p.toLowerCase()))
-  while (existsSync(candidate) || existsSync(`${candidate}.part.mp4`) || reserved.has(`${candidate}.part.mp4`.toLowerCase())) {
-    candidate = join(dir, `${stem}_${counter}.mp4`)
-    counter++
+  for (const candidate of outputCandidates(sourcePath, dir, name)) {
+    const part = candidate + '.part.mp4'
+    if (!existsSync(candidate) && !existsSync(part) && !reserved.has(part.toLowerCase())) return candidate
   }
-  return candidate
+  throw new Error('No available output name')
 }
 
 async function handleExport(

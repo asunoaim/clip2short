@@ -9,6 +9,7 @@ interface DropZoneProps {
   capabilities: EngineCapabilities | null
   importProgress: JobProgress | null
   errorMessage: string | null
+  onRetry: () => void
   onPickFile: () => void
   onDropFile: (filePath: string) => void
   onCancelImport: (jobId: string) => void
@@ -44,7 +45,7 @@ function LayoutPreviewThumb({ label, kind }: { label: string; kind: 'split' | 'b
 export function DropZone({
   capabilities,
   importProgress,
-  errorMessage,
+  errorMessage, onRetry,
   onPickFile,
   onDropFile,
   onCancelImport,
@@ -87,7 +88,7 @@ export function DropZone({
         onClick={() => onCancelImport(importProgress.jobId)}
         className="mt-3 text-[12px] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
       >
-        Cancel
+        Stop opening
       </button>
     </div>
   )
@@ -95,11 +96,17 @@ export function DropZone({
   const alerts = (
     <>
       {errorMessage && (
-        <div className="mt-6 flex w-full items-start gap-2 rounded-md border border-[var(--danger)]/40 bg-[var(--danger)]/10 px-3 py-2 text-left text-[12px] text-[var(--text-primary)]">
+        <div role="alert" className="mt-6 flex w-full items-start gap-2 rounded-md border border-[var(--danger)]/40 bg-[var(--danger)]/10 px-3 py-2 text-left text-[12px] text-[var(--text-primary)]">
           <AlertTriangle className="mt-0.5 size-4 shrink-0 text-[var(--danger)]" strokeWidth={1.5} />
-          <span className="max-h-28 min-w-0 overflow-y-auto text-pretty [overflow-wrap:anywhere]">
-            {errorMessage}
-          </span>
+          <div className="min-w-0">
+            <p className="font-medium">Could not open clip</p>
+            <p className="text-pretty">{errorMessage}</p>
+            <div className="mt-2 flex gap-3">
+              <button type="button" className="hover:underline" onClick={onRetry}>Try again</button>
+              <button type="button" className="hover:underline" onClick={onPickFile}>Choose another clip</button>
+              <button type="button" className="hover:underline" onClick={() => window.clip2short.openErrorLog()}>Open log</button>
+            </div>
+          </div>
         </div>
       )}
 
@@ -188,7 +195,7 @@ export function DropZone({
               >
                 <FolderOpen className="size-4" strokeWidth={1.5} />
                 <span>Choose Clip</span>
-                <kbd className="rounded bg-black/20 px-1.5 py-0.5 text-[12px] font-normal">Ctrl+O</kbd>
+                <kbd className="rounded bg-black/10 px-1.5 py-0.5 text-[12px] font-normal">Ctrl+O</kbd>
               </button>
             </>
           )}
@@ -235,7 +242,7 @@ export function DropZone({
           >
             <FolderOpen className="size-4" strokeWidth={1.5} />
             <span>Choose Clip</span>
-            <kbd className="ml-1 rounded bg-black/20 px-1.5 py-0.5 text-[12px] font-normal">Ctrl+O</kbd>
+            <kbd className="ml-1 rounded bg-black/10 px-1.5 py-0.5 text-[12px] font-normal">Ctrl+O</kbd>
           </button>
         )}
 

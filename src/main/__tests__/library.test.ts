@@ -16,7 +16,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { getDefaultCaptionStyle } from '@shared/captions'
-import { publishShort, shortSuffix } from '../short-output'
+import { planOutputs, publishShort, shortSuffix } from '../short-output'
 import { listShorts, selectShort, sanitizeSession } from '@shared/session'
 import { getDefaultLayout } from '@shared/layout'
 import { Library, clipKey } from '../library'
@@ -358,6 +358,18 @@ it('backs up a draft before skipping a damaged sibling', async () => {
   const reopened = (await make().openClip(clip, 5))!
   expect(sanitizeSession(reopened.session, clip)?.shorts?.after).toEqual([])
   expect(readdirSync(join(root, 'sessions')).some(name => name.endsWith('.bak'))).toBe(true)
+})
+
+it('previews custom names, collisions and duplicate rows without reserving any files', async () => {
+  writeFileSync(join(rec, 'Lap_short_Final turn.mp4'), 'saved')
+  writeFileSync(join(rec, 'Lap_short_Final turn_2.mp4.part.mp4'), 'working')
+  const planned = await planOutputs(join(rec, 'Lap.mkv'), undefined,
+    [undefined, 'Final turn', 'Final turn', 'Short 2'])
+  expect(planned.dir).toBe(rec)
+  expect(planned.files).toEqual([
+    'Lap_short.mp4', 'Lap_short_Final turn_3.mp4', 'Lap_short_Final turn_4.mp4', 'Lap_Short 2.mp4'
+  ])
+  expect(readdirSync(rec)).not.toContain('Lap_short_Final turn_3.mp4')
 })
 
 it('keeps an existing video even when its name collides during export', async () => {

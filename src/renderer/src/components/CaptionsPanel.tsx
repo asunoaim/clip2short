@@ -520,6 +520,9 @@ export const CaptionsPanel = memo(function CaptionsPanel({
 
             <button
               type="button"
+              aria-label="All caps"
+              aria-pressed={captionStyle.uppercase}
+              title="All caps"
               onClick={() => onStyleCommit({ ...captionStyle, uppercase: !captionStyle.uppercase })}
               className={cn(
                 'pressable h-6 rounded border px-2 text-[12px] font-medium',

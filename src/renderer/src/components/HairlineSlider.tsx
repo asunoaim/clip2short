@@ -43,7 +43,6 @@ export function HairlineSlider({
         <span className="shrink-0 font-mono tabular-nums text-[var(--text-primary)]">{display}</span>
       </div>
       <Slider.Root
-        aria-label={ariaLabel ?? label}
         value={value}
         min={min}
         max={max}
@@ -60,7 +59,7 @@ export function HairlineSlider({
         >
           <Slider.Track className="relative h-1 w-full rounded-full bg-[var(--surface-raised)]">
             <Slider.Indicator className="h-full rounded-full bg-[var(--accent)]" />
-            <Slider.Thumb className="size-3 rounded-full border border-[var(--border-strong)] bg-[var(--text-primary)]" />
+            <Slider.Thumb aria-label={ariaLabel ?? label} aria-valuetext={display} className="size-3 rounded-full border border-[var(--border-strong)] bg-[var(--text-primary)]" />
           </Slider.Track>
         </Slider.Control>
       </Slider.Root>

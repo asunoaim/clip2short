@@ -1,6 +1,7 @@
 import { memo, useState } from 'react'
 import { Bookmark, Plus, Trash2 } from 'lucide-react'
 import type { LayoutMode, SavedPreset } from '@shared/types'
+import { navigateOptions } from '../lib/editorKeys'
 import { cn } from '@renderer/lib/cn'
 
 interface LayoutRailProps {
@@ -80,6 +81,7 @@ export const LayoutRail = memo(function LayoutRail({
       <div
         role="tablist"
         aria-label="Left panel"
+        onKeyDown={navigateOptions}
         className="mb-1 grid h-8 shrink-0 grid-cols-2 rounded-md border border-[var(--border-hairline)] bg-[var(--surface-backdrop)] p-0.5"
       >
         {(['layout', 'library'] as const).map((id) => (
@@ -87,6 +89,7 @@ export const LayoutRail = memo(function LayoutRail({
             key={id}
             type="button"
             role="tab"
+            tabIndex={tab === id ? 0 : -1}
             aria-selected={tab === id}
             onClick={() => setTab(id)}
             className={cn(
@@ -104,7 +107,7 @@ export const LayoutRail = memo(function LayoutRail({
       {tab === 'library' && <div className="mt-2 flex min-h-0 flex-1 flex-col">{libraryPanel}</div>}
       {tab === 'layout' && (
         <>
-          <div className="mt-2 flex flex-col gap-1.5" role="radiogroup" aria-label="Vertical layout mode">
+          <div className="mt-2 flex flex-col gap-1.5" role="radiogroup" data-arrow-keys aria-label="Vertical layout mode" onKeyDown={navigateOptions}>
             {MODES.map((m) => {
               const active = activeMode === m.id
               return (
@@ -112,6 +115,7 @@ export const LayoutRail = memo(function LayoutRail({
                   key={m.id}
                   type="button"
                   role="radio"
+                  tabIndex={active ? 0 : -1}
                   aria-checked={active}
                   onClick={() => onSelectMode(m.id)}
                   className={cn(

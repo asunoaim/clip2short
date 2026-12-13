@@ -374,6 +374,8 @@ export interface Clip2ShortApi {
   onUpdateProgress: (cb: (percent: number) => void) => () => void
   getCapabilities: () => Promise<EngineCapabilities>
   openFileDialog: () => Promise<string | null>
+  planOutputs: (source: string, folder: string | undefined, names: (string | undefined)[]) =>
+    Promise<{ dir: string; files: string[] }>
   pickOutputFolder: (currentDir?: string) => Promise<string | null>
   importClip: (filePath: string, jobId: string) => Promise<ImportedClip>
   exportShort: (request: ExportRequest, jobId: string) => Promise<ExportResult>

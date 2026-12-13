@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { joinPreview, retrim, skipPause } from '@shared/pauses'
+import { importProblem, exportProblem } from './lib/mediaErrors'
+import { captionSummary, exportName } from './short-queue'
+import { joinPreview, outputDuration, retrim, skipPause } from '@shared/pauses'
 import { ShortsDialog } from './components/ShortsDialog'
 import {
   canReuseTranscript, captionExportIssue, coversTrim, listShorts, matchingTranscript,
@@ -366,7 +368,7 @@ export function App() {
   const mixEditedRef = useRef(false)
   const sourceEditedRef = useRef(false)
   const [importProgress, setImportProgress] = useState<JobProgress | null>(null)
-  const [importError, setImportError] = useState<string | null>(null)
+  const [importError, setImportError] = useState<{ path: string; message: string } | null>(null)
 
   const [inspectorTab, setInspectorTab] = useState<InspectorTab>('layout')
   const [replacement, setReplacement] = useState<SpeechChange | null>(null)
@@ -434,10 +436,12 @@ export function App() {
   const [selectedHudId, setSelectedHudId] = useState<string | null>(null)
   const lastSeenLayoutRef = useRef<LayoutConfig | null>(null)
   const [isPlaying, setIsPlaying] = useState(false)
+  const [playQueued, setPlayQueued] = useState(false)
   const playbackClock = useMemo(() => new PlaybackClock(), [])
   const [videoReloadNonce, setVideoReloadNonce] = useState(0)
 
   const [exportProgress, setExportProgress] = useState<JobProgress | null>(null)
+  const [exportSource, setExportSource] = useState<{ fileName: string; shortId: string; length: string; captions: string }>()
   const [exportResult, setExportResult] = useState<ExportResult | null>(null)
   const [exportError, setExportError] = useState<string | null>(null)
   const [pendingCaptionsChoice, setPendingCaptionsChoice] = useState<{ waiting: boolean } | null>(
@@ -774,6 +778,11 @@ export function App() {
       const jobId = crypto.randomUUID()
       activeExportJobIdRef.current = jobId
       const docForExport = liveSnapshot.captions
+      setExportSource({
+        fileName: clip.metadata.fileName, shortId: shorts.id,
+        length: formatCompactDuration(outputDuration(liveSnapshot.trim)),
+        captions: useCaptions ? captionSummary(liveSnapshot, false) : 'Captions off'
+      })
       setPendingCaptionsChoice(null)
       setPendingStaleCaptionsChoice(null)
       setExportError(null)
@@ -809,7 +818,7 @@ export function App() {
         if (activeExportJobIdRef.current !== jobId) return
         const res = await window.clip2short.exportShort(
           {
-            shortName: multiple ? shorts.name : undefined,
+            shortName: exportName(shorts.name, multiple),
             clip: clip.metadata,
             layout: liveSnapshot.layout,
             trim: liveSnapshot.trim,
@@ -824,24 +833,25 @@ export function App() {
         )
         setExportResult(res)
         // Changes made while this export ran are still unexported
-        if (!multiple && !skippedCaptions && JSON.stringify(sessionPartsRef.current) === JSON.stringify(exportedParts)) {
+        if (clipRef.current === clip && !multiple && !skippedCaptions &&
+            JSON.stringify(sessionPartsRef.current) === JSON.stringify(exportedParts)) {
           setHasEditsSinceExport(false)
         }
         if (!multiple && exportedKey && exportedRev !== undefined) {
-          await window.clip2short.markClipExported(exportedKey, exportedRev)
+          await window.clip2short.markClipExported(exportedKey, exportedRev).catch(() => {})
           libraryRefreshRef.current()
         }
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err)
         if (!msg.includes('CANCELLED')) {
-          setExportError(msg)
+          setExportError(exportProblem(msg))
         }
       } finally {
         activeExportJobIdRef.current = null
         setExportProgress(null)
       }
     },
-    [clip, exportProgress, liveSnapshot, audioMix, exportSettings, saveDraft, multiple, shorts.name]
+    [clip, exportProgress, liveSnapshot, audioMix, exportSettings, saveDraft, multiple, shorts.name, shorts.id]
   )
 
   const requestImportFileRef = useRef<((filePath: string) => void) | null>(null)
@@ -1041,6 +1051,7 @@ export function App() {
 
   const clearPreparingClip = useCallback(() => {
     preparingRef.current = null
+    setPlayQueued(false)
     activeClipIdRef.current = null
     setPoster(null)
     setClip(null)
@@ -1138,6 +1149,7 @@ export function App() {
           bitrateMbps: parts.bitrateMbps
         }))
         queuedFrameSteps.current = 0
+        setPlayQueued(false)
         pendingResumeRef.current = initialTrim.startSec > 0
           ? { timeSec: initialTrim.startSec, autoplay: false }
           : null
@@ -1242,7 +1254,8 @@ export function App() {
         const msg = err instanceof Error ? err.message : String(err)
         if (preparingRef.current === jobId) clearPreparingClip()
         if (!msg.includes('CANCELLED')) {
-          setImportError(msg)
+          void window.clip2short.logError('import', msg).catch(() => {})
+          setImportError({ path: filePath, message: importProblem(msg) })
         }
       } finally {
         finished = true
@@ -1473,13 +1486,12 @@ export function App() {
         facecamSearchRef.current = null
         setFacecamStatus('idle')
       }
-      handleDismissSuggestedCamera()
       if (!clip || mode === liveSnapshot.layout.mode) return
       const { width, height } = clip.metadata
       const normalized = normalizeLayoutForSource({ ...liveSnapshot.layout, mode }, width, height)
       commitSnapshot(withLayout(liveSnapshot, normalized))
     },
-    [clip, liveSnapshot, commitSnapshot, handleDismissSuggestedCamera]
+    [clip, liveSnapshot, commitSnapshot]
   )
 
   const handleLayoutLive = useCallback(
@@ -1691,7 +1703,7 @@ export function App() {
     if (vid.readyState === 0 && !vid.error && vid.networkState !== HTMLMediaElement.NETWORK_NO_SOURCE) {
       const autoplay = !pendingResumeRef.current?.autoplay
       pendingResumeRef.current = { timeSec: playbackClock.get(), autoplay }
-      setIsPlaying(autoplay)
+      setPlayQueued(autoplay)
       resumePreviewAudio()
       return
     }
@@ -1703,6 +1715,7 @@ export function App() {
 
     if (pendingResumeRef.current?.autoplay && vid.paused) {
       pendingResumeRef.current = null
+      setPlayQueued(false)
       setIsPlaying(false)
       return
     }
@@ -1727,6 +1740,7 @@ export function App() {
   const handlePauseForEdit = useCallback(() => {
     scrubResumeRef.current = false
     if (pendingResumeRef.current) pendingResumeRef.current.autoplay = false
+    setPlayQueued(false)
     setIsPlaying(false)
     videoRef.current?.pause()
   }, [])
@@ -1973,6 +1987,9 @@ export function App() {
       }
       if (!clip) return
 
+      if (e.code === 'Space' && target?.closest(
+        'button, a[href], input, [role="button"], [role="switch"], [role="checkbox"], [role="radio"], [role="tab"]'
+      )) return
       if (e.code === 'Space' && !isSelectOrComboboxTarget(target)) {
         e.preventDefault()
         e.stopPropagation()
@@ -2086,17 +2103,10 @@ export function App() {
   const handleClearSelectedHud = useCallback(() => setSelectedHudId(null), [])
   const handleCropLiveChange = useCallback(
     (next: LayoutConfig) => {
-      handleDismissSuggestedCamera()
+      if (next.facecamRect !== liveSnapshotRef.current.layout.facecamRect) handleDismissSuggestedCamera()
       handleLayoutLive(next)
     },
     [handleDismissSuggestedCamera, handleLayoutLive]
-  )
-  const handleCropCommitChange = useCallback(
-    (next: LayoutConfig) => {
-      handleDismissSuggestedCamera()
-      handleLayoutCommit(next)
-    },
-    [handleDismissSuggestedCamera, handleLayoutCommit]
   )
   const handleCaptionPosLive = useCallback(
     (positionY: number) => {
@@ -2212,6 +2222,7 @@ export function App() {
           <ShortsDialog
             clip={clip.metadata}
             outputDir={exportSettings.outputDir}
+            onPickFolder={handlePickOutputFolder}
             active={shorts.before.length}
             rows={listShorts(shorts, toEdit(sessionParts))}
             canTranscribe={canTranscribe}
@@ -2290,6 +2301,13 @@ export function App() {
           fileName={clip?.metadata.fileName ?? null}
           canUndo={history.past.length > 0}
           canRedo={history.future.length > 0}
+          details={clip ? {
+            source: clip.metadata.filePath, dir: exportSettings.outputDir, name: exportName(shorts.name, multiple),
+            length: formatCompactDuration(outputDuration(liveSnapshot.trim)),
+            captions: transcribeProgress && liveSnapshot.captionStyle.enabled
+              ? 'Generating captions…' : captionSummary(liveSnapshot, canTranscribe),
+            onPickFolder: handlePickOutputFolder
+          } : undefined}
           canExport={Boolean(clip?.proxyUrl)}
           isExporting={isExportRunning}
           onOpenClip={handleOpenDialog}
@@ -2322,6 +2340,7 @@ export function App() {
             }}
             onCanPlay={(e) => {
               setPoster(null)
+              setPlayQueued(false)
               const pending = pendingResumeRef.current
               if (!pending) return
               pendingResumeRef.current = null
@@ -2433,7 +2452,8 @@ export function App() {
           <DropZone
             capabilities={capabilities}
             importProgress={importProgress}
-            errorMessage={importError}
+            errorMessage={importError?.message ?? null}
+            onRetry={() => { if (importError) requestImportFile(importError.path) }}
             onPickFile={handleOpenDialog}
             onDropFile={handleImportFile}
             onCancelImport={handleCancelJob}
@@ -2478,7 +2498,7 @@ export function App() {
                       showHint={!hasDraggedCrop}
                       suggestedCamera={suggestedCamera?.rect ?? null}
                       onLiveChange={handleCropLiveChange}
-                      onCommitChange={handleCropCommitChange}
+                      onCommitChange={handleLayoutCommit}
                       selectedHudId={selectedHudId}
                       onSelectHud={setSelectedHudId}
                       onRemoveHud={handleRemoveHud}
@@ -2501,27 +2521,39 @@ export function App() {
                             style={{ width: `${Math.max(4, importProgress.percent)}%` }}
                           />
                         </div>
-                        <div className="mt-2 flex justify-end">
+                        {!clip.proxyUrl && (
+                          <p role="status" className="mt-2 text-[12px] text-[var(--text-secondary)]">
+                            {playQueued ? 'Playback will start when ready.' : 'Still preview. You can trim and frame your Short now.'}
+                          </p>
+                        )}
+                        <div className="mt-2 flex justify-end gap-3">
+                          {playQueued && <button type="button" className="text-[12px] text-[var(--text-primary)]"
+                            onClick={handlePauseForEdit}>Cancel playback</button>}
                           <button
                             type="button"
                             onClick={() => handleCancelJob(importProgress.jobId)}
                             className="text-[12px] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                           >
-                            Cancel
+                            Stop opening
                           </button>
                         </div>
                       </div>
                     )}
 
                     {importError && !importProgress && (
-                      <div className="pointer-events-auto flex w-full max-w-80 items-start justify-between gap-2 rounded-lg border border-[var(--border-strong)] bg-[var(--surface-raised)] p-3 shadow-lg">
+                      <div role="alert" className="pointer-events-auto flex w-full max-w-80 items-start justify-between gap-2 rounded-lg border border-[var(--border-strong)] bg-[var(--surface-raised)] p-3 shadow-lg">
                         <div className="min-w-0">
                           <div className="text-[13px] font-medium text-[var(--danger)]">
                             Could not open clip
                           </div>
                           <p className="mt-0.5 max-h-28 overflow-y-auto text-pretty text-[12px] text-[var(--text-secondary)] [overflow-wrap:anywhere]">
-                            {importError}
+                            {importError.message}
                           </p>
+                          <div className="mt-2 flex gap-3 text-[12px]">
+                            <button onClick={() => requestImportFile(importError.path)}>Try again</button>
+                            <button onClick={handleOpenDialog}>Choose another clip</button>
+                            <button onClick={() => window.clip2short.openErrorLog()}>Open log</button>
+                          </div>
                         </div>
                         <button
                           type="button"
@@ -2591,6 +2623,11 @@ export function App() {
                     )}
 
                     <ExportToast
+                      onRetry={exportSource?.shortId === shorts.id ? handleExport : undefined}
+                      onPickFolder={handlePickOutputFolder}
+                      sourceName={exportSource?.fileName}
+                      length={exportSource?.length}
+                      captions={exportSource?.captions}
                       progress={exportProgress}
                       result={exportResult}
                       error={exportError}
@@ -2661,10 +2698,7 @@ export function App() {
                         layout={liveSnapshot.layout}
                         sourceWidth={clip.metadata.width}
                         sourceHeight={clip.metadata.height}
-                        onLiveChange={(next) => {
-                          if (next.mode === 'split') handleDismissSuggestedCamera()
-                          handleLayoutLive(next)
-                        }}
+                        onLiveChange={handleLayoutLive}
                         onCommitChange={handleLayoutCommit}
                       />
                       <HudPreviewBoxes
@@ -2796,6 +2830,7 @@ export function App() {
               playbackClock={playbackClock}
               videoEl={videoEl}
               isPlaying={isPlaying}
+              playQueued={playQueued}
               trim={liveSnapshot.trim}
               waveform={displayedWaveform}
               onTogglePlay={handleTogglePlay}

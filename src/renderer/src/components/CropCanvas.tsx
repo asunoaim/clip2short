@@ -1,6 +1,7 @@
 import { memo, useEffect, useRef, useState } from 'react'
 import type { LayoutConfig, NormalizedRect } from '@shared/types'
 import { clamp, getTargetAspect, resizeCamRect, snapRectPosition, type BoxHandle } from '@shared/layout'
+import { boxStep } from '../lib/editorKeys'
 import { resizeFreeRect } from '@shared/hud'
 import { cn } from '@renderer/lib/cn'
 import { observePreviewWidth } from '@renderer/lib/previewSize'
@@ -187,8 +188,14 @@ export const CropCanvas = memo(function CropCanvas({
 
     const dx = dxPx / Math.max(1, drag.boxWidth)
     const dy = dyPx / Math.max(1, drag.boxHeight)
-    const cur = drag.startLayout
+    adjustBox(drag, dx, dy, true)
+  }
 
+  const adjustBox = (
+    drag: Pick<DragTarget, 'startLayout' | 'startRect' | 'kind' | 'region'>,
+    dx: number, dy: number, snap: boolean
+  ) => {
+    const cur = drag.startLayout
     let nextRect: NormalizedRect
     if (drag.kind === 'move') {
       const moved: NormalizedRect = {
@@ -196,7 +203,7 @@ export const CropCanvas = memo(function CropCanvas({
         x: clamp(drag.startRect.x + dx, 0, 1 - drag.startRect.w),
         y: clamp(drag.startRect.y + dy, 0, 1 - drag.startRect.h)
       }
-      const snapped = snapRectPosition(moved)
+      const snapped = snap ? snapRectPosition(moved) : { rect: moved, guides: {} }
       nextRect = snapped.rect
       setGuides(snapped.guides)
     } else if (drag.region === 'facecam') {
@@ -274,25 +281,23 @@ export const CropCanvas = memo(function CropCanvas({
     layout.mode === 'pip' ||
     (layout.mode === 'wide-blur' && layout.wideBlurShowCam !== false)
 
-  /** Arrow keys move the cam box, Shift + arrow keys resize it. */
-  const handleCamKey = (e: React.KeyboardEvent): void => {
-    const dir = ({ ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] } as const)[
-      e.key as 'ArrowLeft'
-    ]
-    if (!dir) return
-    e.preventDefault()
-    e.stopPropagation()
-    const [dx, dy] = [dir[0] * 0.005, dir[1] * 0.005]
-    const r = layout.facecamRect
-    const next = e.shiftKey
-      ? resizeCamRect(r, dx !== 0 ? 'e' : 's', dx, dy, srcAspect, layout.mode)
-      : { ...r, x: clamp(r.x + dx, 0, 1 - r.w), y: clamp(r.y + dy, 0, 1 - r.h) }
+  const handleBoxKey = (e: React.KeyboardEvent, region: Region, rect: NormalizedRect) => {
+    if (region.startsWith('hud:') && (e.key === 'Delete' || e.key === 'Backspace')) {
+      e.preventDefault()
+      e.stopPropagation()
+      onRemoveHud(region.slice(4))
+      return
+    }
+    const step = boxStep(e)
+    if (!step) return
+    const { dx, dy } = step
+    const kind = !e.shiftKey ? 'move' : region !== 'facecam' ? 'se' : dx ? 'e' : 's'
     keyEditRef.current = true
-    onLiveChange({ ...layout, facecamRect: next, camBox: next })
+    adjustBox({ region, startRect: rect, startLayout: layout, kind }, dx, dy, false)
   }
 
-  /** One undo step per key press, however long the key is held */
-  const commitCamKey = (): void => {
+  /** Commit once when a held arrow key is released. */
+  const commitBoxKey = (): void => {
     if (!keyEditRef.current) return
     keyEditRef.current = false
     onCommitChange(latestLayoutRef.current)
@@ -314,33 +319,17 @@ export const CropCanvas = memo(function CropCanvas({
       <div
         key={region}
         data-crop-box
-        data-arrow-keys={isCam ? '' : undefined}
-        tabIndex={hudId || isCam ? 0 : undefined}
-        role={hudId || isCam ? 'group' : undefined}
-        aria-label={
-          hudId
-            ? `${label} source area. Press Delete to remove it.`
-            : isCam
-              ? 'Cam area on the source. Arrow keys move it, Shift and arrow keys resize it.'
-              : undefined
-        }
+        data-arrow-keys
+        tabIndex={0}
+        role="group"
+        aria-label={label + ' source area. Arrows move it. Shift and arrows resize it.' +
+          (hudId ? ' Delete removes it.' : '')}
         onFocus={hudId ? () => onSelectHud(hudId) : undefined}
-        onKeyDown={
-          hudId
-            ? (e) => {
-                if (e.key !== 'Delete' && e.key !== 'Backspace') return
-                e.preventDefault()
-                e.stopPropagation()
-                onRemoveHud(hudId)
-              }
-            : isCam
-              ? handleCamKey
-              : undefined
-        }
-        onKeyUp={isCam ? commitCamKey : undefined}
-        onBlur={isCam ? commitCamKey : undefined}
+        onKeyDown={(e) => handleBoxKey(e, region, rect)}
+        onKeyUp={commitBoxKey}
+        onBlur={commitBoxKey}
         // The mouse must not leave focus here, or the arrow keys stop stepping frames
-        onMouseDown={isCam ? (e) => e.preventDefault() : undefined}
+        onMouseDown={!hudId ? (e) => e.preventDefault() : undefined}
         onPointerDown={(e) => startDrag(e, region, rect, 'move')}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}

@@ -1,6 +1,6 @@
 import { outputDuration } from '@shared/pauses'
 import { memo, useEffect, useRef, useState } from 'react'
-import { Pause, Play, SkipBack, SkipForward, ZoomIn, ZoomOut } from 'lucide-react'
+import { Pause, Play, Square, SkipBack, SkipForward, ZoomIn, ZoomOut } from 'lucide-react'
 import type { TrimRange } from '@shared/types'
 import {
   SHORT_MAX_DURATION_SEC,
@@ -21,6 +21,7 @@ interface TrimBarProps {
   playbackClock: PlaybackClock
   videoEl: HTMLVideoElement | null
   isPlaying: boolean
+  playQueued: boolean
   trim: TrimRange
   waveform: number[]
   onTogglePlay: () => void
@@ -38,7 +39,7 @@ export const TrimBar = memo(function TrimBar({
   durationSec,
   playbackClock,
   videoEl,
-  isPlaying,
+  isPlaying, playQueued,
   trim,
   waveform,
   onTogglePlay,
@@ -323,11 +324,14 @@ export const TrimBar = memo(function TrimBar({
 
           <button
             type="button"
-            aria-label={isPlaying ? 'Pause' : 'Play'}
+            aria-label={playQueued ? 'Cancel queued playback' : isPlaying ? 'Pause' : 'Play'}
+            title={playQueued ? 'Cancel queued playback' : isPlaying ? 'Pause' : 'Play'}
             onClick={onTogglePlay}
             className="pressable inline-flex size-7 items-center justify-center rounded bg-[var(--surface-raised)] text-[var(--text-primary)] hover:bg-[var(--surface-hover)]"
           >
-            {isPlaying ? (
+            {playQueued ? (
+              <Square className="size-3.5" strokeWidth={1.75} />
+            ) : isPlaying ? (
               <Pause className="size-3.5" strokeWidth={1.75} />
             ) : (
               <Play className="size-3.5" strokeWidth={1.75} />
@@ -378,18 +382,10 @@ export const TrimBar = memo(function TrimBar({
               )
             })}
           </div>
-          <span className="text-[var(--text-muted)]">
-            Press{' '}
-            <kbd className="rounded border border-[var(--border-strong)] px-1 py-0.5 text-[12px] text-[var(--text-secondary)]">
-              I
-            </kbd>{' '}
-            /{' '}
-            <kbd className="rounded border border-[var(--border-strong)] px-1 py-0.5 text-[12px] text-[var(--text-secondary)]">
-              O
-            </kbd>{' '}
-            to trim
-          </span>
-
+          {durationSec > SHORT_MAX_DURATION_SEC && trim.endSec === durationSec &&
+            Math.abs(trim.startSec - (durationSec - SHORT_MAX_DURATION_SEC)) < 0.001 && (
+            <span className="text-[var(--text-secondary)]">Last 3 minutes selected</span>
+          )}
           <div
             title={
               overShortLimit
@@ -403,7 +399,7 @@ export const TrimBar = memo(function TrimBar({
                 : 'border-[var(--border-hairline)] bg-[var(--surface-raised)] text-[var(--text-primary)]'
             )}
           >
-            {formatCompactDuration(clipLength)} / {formatCompactDuration(SHORT_MAX_DURATION_SEC)} Short
+            Export {formatCompactDuration(clipLength)}{overShortLimit && ' · over 3 min'}
           </div>
         </div>
       </div>
@@ -446,11 +442,11 @@ export const TrimBar = memo(function TrimBar({
           </button>
           <button type="button" className={tool}
             onClick={() => setView(timelineView(safeDur, trim.startSec, trim.endSec - trim.startSec))}>
-            Fit selection
+            Zoom to selection
           </button>
           <button type="button" className={tool} disabled={view.span >= safeDur}
             onClick={() => setView(timelineView(safeDur, 0, safeDur))}>
-            Whole clip
+            Zoom out to full clip
           </button>
         </div>
       </div>
@@ -511,6 +507,7 @@ export const TrimBar = memo(function TrimBar({
           aria-valuemin={0}
           aria-valuemax={Math.max(0, trim.endSec - 0.5)}
           aria-valuenow={trim.startSec}
+          aria-valuetext={trimTime(trim.startSec)}
           tabIndex={0}
           onKeyDown={(e) => handleTrimKeyDown(e, 'start')}
           onPointerDown={(e) => startDrag(e, 'start')}
@@ -535,6 +532,7 @@ export const TrimBar = memo(function TrimBar({
           aria-valuemin={Math.min(durationSec, trim.startSec + 0.5)}
           aria-valuemax={durationSec}
           aria-valuenow={trim.endSec}
+          aria-valuetext={trimTime(trim.endSec)}
           tabIndex={0}
           onKeyDown={(e) => handleTrimKeyDown(e, 'end')}
           onPointerDown={(e) => startDrag(e, 'end')}

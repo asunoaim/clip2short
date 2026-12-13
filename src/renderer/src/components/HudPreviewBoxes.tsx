@@ -2,6 +2,7 @@ import { useRef } from 'react'
 import type { HudCutout, LayoutConfig } from '@shared/types'
 import { OUTPUT_HEIGHT, OUTPUT_WIDTH, clamp } from '@shared/layout'
 import { HUD_MIN_WIDTH, clampHudPlacement, getHudDestRect } from '@shared/hud'
+import { boxStep } from '../lib/editorKeys'
 import { cn } from '@renderer/lib/cn'
 
 interface HudPreviewBoxesProps {
@@ -39,6 +40,12 @@ export function HudPreviewBoxes({
   onCommitChange,
   onRemove
 }: HudPreviewBoxesProps) {
+  const keyEdit = useRef(false)
+  const commitKey = () => {
+    if (!keyEdit.current) return
+    keyEdit.current = false
+    onCommitChange(latestRef.current)
+  }
   const rootRef = useRef<HTMLDivElement | null>(null)
   const dragRef = useRef<Drag | null>(null)
   const latestRef = useRef(layout)
@@ -133,15 +140,31 @@ export function HudPreviewBoxes({
           <div
             key={cutout.id}
             data-hud-box
+            data-arrow-keys
+            onKeyUp={commitKey}
+            onBlur={commitKey}
             role="group"
             tabIndex={0}
-            aria-label={`HUD cutout ${i + 1} on the Short. Press Delete to remove it.`}
+            aria-label={`HUD cutout ${i + 1} on the Short. Arrows move it. Shift and arrows resize it. Delete removes it.`}
             onFocus={() => onSelect(cutout.id)}
             onKeyDown={(e) => {
-              if (e.key !== 'Delete' && e.key !== 'Backspace') return
-              e.preventDefault()
-              e.stopPropagation()
-              onRemove(cutout.id)
+              if (e.key === 'Delete' || e.key === 'Backspace') {
+                e.preventDefault()
+                e.stopPropagation()
+                onRemove(cutout.id)
+                return
+              }
+              const step = boxStep(e)
+              if (!step) return
+              const { dx, dy } = step
+              const next = clampHudPlacement(e.shiftKey
+                ? { ...cutout, width: cutout.width + dx + dy }
+                : { ...cutout, cx: cutout.cx + dx, cy: cutout.cy + dy }, sourceWidth, sourceHeight)
+              keyEdit.current = true
+              onLiveChange({
+                ...layout,
+                hudCutouts: layout.hudCutouts?.map(c => c.id === cutout.id ? next : c)
+              })
             }}
             onPointerDown={(e) => startDrag(e, cutout, 'move')}
             onPointerMove={move}
