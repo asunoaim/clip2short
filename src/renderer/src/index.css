@@ -81,3 +81,30 @@
     transform: none;
   }
 }
+
+.timeline-pan {
+  appearance: none;
+  background: transparent;
+}
+
+.timeline-pan::-webkit-slider-runnable-track {
+  height: 8px;
+  border-radius: 4px;
+  background: var(--surface-hover);
+}
+
+.timeline-pan::-webkit-slider-thumb {
+  appearance: none;
+  width: max(24px, var(--pan-width));
+  height: 8px;
+  border-radius: 4px;
+  background: var(--text-muted);
+}
+
+.timeline-pan:enabled::-webkit-slider-thumb {
+  cursor: grab;
+}
+
+.timeline-pan:enabled:hover::-webkit-slider-thumb {
+  background: var(--text-secondary);
+}

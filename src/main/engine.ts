@@ -547,25 +547,26 @@ async function probeClip(
   }
 }
 
-async function readWaveform(path: string, buckets = 240): Promise<number[]> {
-  const samples = Math.floor(statSync(path).size / 2)
-  if (samples < buckets) return Array.from({ length: buckets }, () => 0.12)
-  const width = Math.floor(samples / buckets)
+async function readWaveform(path: string, durationSec: number): Promise<number[]> {
+  if (!statSync(path).size) return []
+  // Use the video clock even when an audio track ends early.
+  const samples = Math.max(1, Math.round(durationSec * 4000))
+  // Keep one peak per 60 fps frame for up to an hour, then cap memory per track.
+  const buckets = Math.min(samples, 216000, Math.max(240, Math.ceil(durationSec * 60)))
   const peaks = new Array<number>(buckets).fill(0)
   let offset = 0
   let max = 0.001
   // Each chunk starts on a 16-bit sample boundary.
   for await (const chunk of createReadStream(path, { highWaterMark: 65536 })) {
-    for (let i = 0; i + 1 < chunk.length; i += 2, offset++) {
-      const bucket = Math.floor(offset / width)
-      if (bucket >= buckets) break
-      if ((offset - bucket * width) % 2 !== 0) continue
+    if (offset >= samples) break
+    for (let i = 0; i + 1 < chunk.length && offset < samples; i += 2, offset++) {
+      const bucket = Math.floor(offset * buckets / samples)
       const value = Math.abs(chunk.readInt16LE(i)) / 32768
       if (value > peaks[bucket]) peaks[bucket] = value
       if (value > max) max = value
     }
   }
-  return peaks.map((value) => Math.max(0.06, value / max))
+  return peaks.map((value) => Math.max(0.06, Math.round(value / max * 1000) / 1000))
 }
 
 function runAudioPass(jobId: string, ffmpeg: string, input: string, outputs: string[]): Promise<void> {
@@ -610,7 +611,8 @@ async function prepareImportAudio(
     const map = ['-map', `0:a:${track.audioIndex}`]
     const args: string[] = []
     if (missing) args.push(...map, ...previewStemFlags(track, allowCopy), '-movflags', '+faststart', part)
-    if (wave) args.push(...map, '-ac', '1', '-ar', '4000', '-f', 's16le', wave)
+    if (wave) args.push(...map, '-af', 'aresample=async=1:first_pts=0',
+      '-ac', '1', '-ar', '4000', '-f', 's16le', wave)
     if (wav) {
       args.push(...map, '-t', duration.toFixed(3), '-af', 'aresample=async=1:first_pts=0',
         '-ac', '1', '-ar', '16000', '-c:a', 'pcm_s16le', wav)
@@ -647,7 +649,7 @@ async function prepareImportAudio(
       if (missing && existsSync(part) && statSync(part).size > 0) {
         await renameWithRetry(part, stem).catch(() => safeUnlink(part))
       }
-      if (wave) waveformsByTrack[track.audioIndex] = await readWaveform(wave).catch(() => [])
+      if (wave) waveformsByTrack[track.audioIndex] = await readWaveform(wave, metadata.durationSec).catch(() => [])
     }))
     const urls = multi && paths.every((path) => existsSync(path))
       ? Object.fromEntries(paths.map((path, i) => [i, `media://proxy/${encodeURIComponent(path)}`]))
@@ -1240,7 +1242,7 @@ interface CachedProbeMeta {
 }
 
 interface CachedAudioMeta {
-  version: 3
+  version: 4
   trackCount: number
   usedSileroVad: boolean
   waveformsByTrack: Record<number, number[]>
@@ -1299,7 +1301,7 @@ function readCachedAudioMeta(
   try {
     const parsed = JSON.parse(readFileSync(audioMetaPath, 'utf8')) as Partial<CachedAudioMeta>
     if (
-      parsed.version !== 3 ||
+      parsed.version !== 4 ||
       parsed.trackCount !== trackCount ||
       !parsed.waveformsByTrack ||
       typeof parsed.waveformsByTrack !== 'object'
@@ -1512,7 +1514,7 @@ async function handleImport(
         allTracks.every((t) => Array.isArray(waveformsByTrack[t.audioIndex]) && waveformsByTrack[t.audioIndex].length > 0)
       if (hasAllWaveforms) {
         writeJsonAtomicBestEffort(audioMetaPath, {
-          version: 3,
+          version: 4,
           trackCount: allTracks.length,
           usedSileroVad: analysis.usedSileroVad,
           waveformsByTrack,
