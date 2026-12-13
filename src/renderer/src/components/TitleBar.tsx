@@ -1,0 +1,125 @@
+import { memo } from 'react'
+import { Download, FolderOpen, Redo2, Undo2 } from 'lucide-react'
+import appIcon from '../../../../assets/icon.svg'
+import { Tooltip } from '@base-ui/react/tooltip'
+import { middleTruncateFilename } from '@shared/timecode'
+import { cn } from '@renderer/lib/cn'
+
+interface TitleBarProps {
+  fileName: string | null
+  canUndo: boolean
+  canRedo: boolean
+  canExport: boolean
+  isExporting: boolean
+  onOpenClip: () => void
+  onUndo: () => void
+  onRedo: () => void
+  onExport: () => void
+}
+
+function IconHintButton({
+  label,
+  shortcut,
+  disabled,
+  onClick,
+  children
+}: {
+  label: string
+  shortcut?: string
+  disabled?: boolean
+  onClick: () => void
+  children: React.ReactNode
+}) {
+  return (
+    <Tooltip.Root>
+      <Tooltip.Trigger
+        type="button"
+        aria-label={label}
+        disabled={disabled}
+        onClick={onClick}
+        className={cn(
+          'titlebar-no-drag pressable inline-flex size-6 items-center justify-center rounded text-[var(--text-secondary)]',
+          'hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)] disabled:pointer-events-none disabled:opacity-35'
+        )}
+      >
+        {children}
+      </Tooltip.Trigger>
+      <Tooltip.Portal>
+        <Tooltip.Positioner sideOffset={6} className="z-50">
+          <Tooltip.Popup className="flex items-center gap-2 rounded-md border border-[var(--border-strong)] bg-[var(--surface-raised)] px-2 py-1 text-[12px] text-[var(--text-primary)] shadow-md">
+            <span>{label}</span>
+            {shortcut && (
+              <kbd className="rounded border border-[var(--border-strong)] bg-[var(--surface-base)] px-1 py-0.5 text-[12px] tabular-nums text-[var(--text-secondary)]">
+                {shortcut}
+              </kbd>
+            )}
+          </Tooltip.Popup>
+        </Tooltip.Positioner>
+      </Tooltip.Portal>
+    </Tooltip.Root>
+  )
+}
+
+export const TitleBar = memo(function TitleBar({
+  fileName,
+  canUndo,
+  canRedo,
+  canExport,
+  isExporting,
+  onOpenClip,
+  onUndo,
+  onRedo,
+  onExport
+}: TitleBarProps) {
+  return (
+    <header className="titlebar-drag flex h-[40px] shrink-0 items-center justify-between border-b border-[var(--border-hairline)] bg-[var(--surface-base)] pl-3 pr-[148px]">
+      <div className="flex min-w-0 items-center gap-1.5">
+        <div className="flex items-center gap-1.5 pr-1">
+          <img src={appIcon} width={22} height={22} alt="" draggable={false} className="shrink-0" />
+          <span className="text-[13px] font-semibold text-[var(--text-primary)]">Clip2Short</span>
+        </div>
+
+        <div className="h-3.5 w-px bg-[var(--border-hairline)]" />
+
+        <IconHintButton label="Open clip" shortcut="Ctrl+O" onClick={onOpenClip}>
+          <FolderOpen className="size-4" strokeWidth={1.5} />
+        </IconHintButton>
+
+        <IconHintButton label="Undo" shortcut="Ctrl+Z" disabled={!canUndo} onClick={onUndo}>
+          <Undo2 className="size-4" strokeWidth={1.5} />
+        </IconHintButton>
+
+        <IconHintButton label="Redo" shortcut="Ctrl+Shift+Z" disabled={!canRedo} onClick={onRedo}>
+          <Redo2 className="size-4" strokeWidth={1.5} />
+        </IconHintButton>
+
+        {fileName && (
+          <span
+            title={fileName}
+            className="ml-1 min-w-0 max-w-[300px] truncate text-[12px] text-[var(--text-secondary)]"
+          >
+            {middleTruncateFilename(fileName, 40)}
+          </span>
+        )}
+      </div>
+
+      <div className="flex shrink-0 items-center">
+        {canExport && (
+          <button
+            type="button"
+            disabled={isExporting}
+            onClick={onExport}
+            className={cn(
+              'titlebar-no-drag pressable inline-flex h-6 items-center gap-1.5 rounded px-2.5 text-[12px] font-medium',
+              'bg-[var(--accent)] text-[var(--accent-foreground)] hover:bg-[var(--accent-hover)]',
+              'disabled:pointer-events-none disabled:opacity-50'
+            )}
+          >
+            <Download className="size-3.5" strokeWidth={1.5} />
+            <span>{isExporting ? 'Exporting…' : 'Export Short'}</span>
+          </button>
+        )}
+      </div>
+    </header>
+  )
+})

@@ -1,0 +1,52 @@
+{
+  "name": "clip2short",
+  "version": "0.1.0",
+  "private": true,
+  "license": "SEE LICENSE IN LICENSE",
+  "author": "Clip2Short Contributors",
+  "description": "Turn gameplay clips into vertical videos on Windows with local captions and facecam layouts.",
+  "main": "./out/main/index.js",
+  "scripts": {
+    "dev": "electron-vite dev",
+    "build": "electron-vite build",
+    "preview": "electron-vite preview",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "fetch:ffmpeg": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/fetch-ffmpeg.ps1",
+    "fetch:whisper": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/fetch-whisper.ps1",
+    "fetch:facecam": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/fetch-facecam.ps1",
+    "verify:package": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-package-inputs.ps1",
+    "pack:win": "npm run build && npm run verify:package && electron-builder --win --dir --config electron-builder.config.cjs",
+    "dist:win": "npm run build && npm run verify:package && electron-builder --win nsis --config electron-builder.config.cjs",
+    "detect:ui": "npx --yes impeccable detect src/renderer/src/",
+    "verify:ui": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-ui.ps1"
+  },
+  "dependencies": {
+    "@base-ui/react": "^1.0.0",
+    "@fontsource/bangers": "^5.3.0",
+    "@fontsource/montserrat": "^5.3.0",
+    "@fontsource/rubik": "^5.3.0",
+    "clsx": "^2.1.1",
+    "lucide-react": "^0.511.0",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0",
+    "tailwind-merge": "^3.3.0"
+  },
+  "devDependencies": {
+    "@electron/fuses": "^2.1.3",
+    "@tailwindcss/vite": "^4.1.11",
+    "@types/node": "^22.15.0",
+    "@types/react": "^19.1.4",
+    "@types/react-dom": "^19.1.4",
+    "@vitejs/plugin-react": "^4.5.2",
+    "electron": "45.5.0",
+    "electron-builder": "^26.18.0",
+    "electron-vite": "^3.1.0",
+    "onnxruntime-web": "1.23.0",
+    "tailwindcss": "^4.1.11",
+    "typescript": "^5.8.3",
+    "vite": "^6.3.5",
+    "vitest": "^3.2.2"
+  }
+}

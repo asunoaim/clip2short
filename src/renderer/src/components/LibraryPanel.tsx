@@ -1,0 +1,292 @@
+import { memo, useEffect, useRef } from 'react'
+import { ArrowLeft, Folder, FolderOpen, RotateCw } from 'lucide-react'
+import type { LibraryClip, LibraryThumb } from '@shared/library'
+import { formatCompactDuration, formatFileSize, middleTruncateFilename } from '@shared/timecode'
+import { cn } from '@renderer/lib/cn'
+import type { LibraryController } from '@renderer/lib/useLibrary'
+
+interface LibraryPanelProps {
+  library: LibraryController
+  /** Path of the clip open in the editor */
+  openPath: string | null
+  /** The rail is 160px wide; the start screen has the whole window */
+  variant: 'rail' | 'start'
+  disabled?: boolean
+}
+
+const textButton =
+  'pressable inline-flex h-7 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded border border-[var(--border-hairline)] px-2 text-[12px] text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]'
+
+const iconButton =
+  'pressable inline-flex size-6 shrink-0 items-center justify-center rounded text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]'
+
+const shortDate = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short' })
+const yearDate = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', year: 'numeric' })
+const fullDate = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
+
+function formatDate(ms: number): string {
+  const date = new Date(ms)
+  return (date.getFullYear() === new Date().getFullYear() ? shortDate : yearDate).format(date)
+}
+
+/** Memoized: the panel re-renders with every crop drag and time update of the editor */
+const ClipTile = memo(function ClipTile({
+  clip,
+  thumb,
+  open,
+  disabled,
+  nameLength,
+  onOpen,
+  onWantThumb
+}: {
+  clip: LibraryClip
+  thumb: LibraryThumb | null | undefined
+  open: boolean
+  disabled: boolean
+  nameLength: number
+  onOpen: (clip: LibraryClip) => void
+  onWantThumb: (key: string, wanted: boolean) => void
+}) {
+  const ref = useRef<HTMLLIElement | null>(null)
+  useEffect(() => {
+    const el = ref.current
+    if (!el) return
+    const observer = new IntersectionObserver((entries) => {
+      onWantThumb(clip.key, entries[entries.length - 1].isIntersecting)
+    })
+    observer.observe(el)
+    return () => {
+      observer.disconnect()
+      onWantThumb(clip.key, false)
+    }
+  }, [clip.key, onWantThumb])
+
+  return (
+    <li ref={ref} className="min-w-0">
+      <button
+        type="button"
+        disabled={disabled}
+        aria-current={open ? 'true' : undefined}
+        title={`${clip.name}\n${fullDate.format(clip.mtimeMs)}, ${formatFileSize(clip.sizeBytes)}`}
+        onClick={() => {
+          if (!open) onOpen(clip)
+        }}
+        className={cn(
+          'flex w-full min-w-0 flex-col rounded-md border p-1 text-left disabled:opacity-45',
+          open
+            ? 'border-[var(--accent)] bg-[var(--surface-raised)]'
+            : 'border-transparent hover:bg-[var(--surface-raised)]'
+        )}
+      >
+        <span className="relative block aspect-video w-full overflow-hidden rounded bg-[var(--surface-raised)]">
+          {thumb && <img src={thumb.image} alt="" draggable={false} className="size-full object-cover" />}
+          {thumb && (
+            <span className="absolute bottom-1 right-1 rounded bg-[var(--surface-base)] px-1 py-0.5 text-[12px] leading-none tabular-nums text-[var(--text-primary)]">
+              {formatCompactDuration(thumb.durationSec)}
+            </span>
+          )}
+        </span>
+        <span className="mt-1 block w-full truncate text-[12px] text-[var(--text-primary)]">
+          {middleTruncateFilename(clip.name, nameLength)}
+        </span>
+        <span className="flex w-full items-center justify-between gap-2 text-[12px] text-[var(--text-muted)]">
+          <span className="min-w-0 truncate tabular-nums">{formatDate(clip.mtimeMs)}</span>
+          {(open || clip.mark) && (
+            <span className="shrink-0 text-[var(--text-secondary)]">
+              {open ? 'Open' : clip.mark === 'exported' ? 'Exported' : 'Edited'}
+            </span>
+          )}
+        </span>
+      </button>
+    </li>
+  )
+})
+
+export function LibraryPanel({ library, openPath, variant, disabled = false }: LibraryPanelProps) {
+  const { listing, loading, notice, thumbs, setVisible } = library
+  const start = variant === 'start'
+
+  useEffect(() => {
+    setVisible(true)
+    return () => setVisible(false)
+  }, [setVisible])
+
+  if (!listing.folder) {
+    return (
+      <div className={cn('flex gap-2', start ? 'items-center justify-between' : 'flex-col')}>
+        <p className="text-pretty text-left text-[12px] text-[var(--text-secondary)]">
+          Choose the folder with your clips to see them here.
+        </p>
+        <button type="button" onClick={library.pickFolder} className={textButton}>
+          <FolderOpen className="size-3.5" strokeWidth={1.5} />
+          Choose folder
+        </button>
+      </div>
+    )
+  }
+
+  const { subpath, folders, clips, hiddenExports, moreClips, error } = listing
+  const rootName = listing.folder.split(/[\\/]/).filter(Boolean).pop() ?? listing.folder
+  const here = subpath[subpath.length - 1] ?? rootName
+  const message =
+    notice ??
+    (error === 'missing'
+      ? 'Folder not found'
+      : error === 'unreadable'
+        ? "This folder can't be read"
+        : null)
+  const exportsLine =
+    hiddenExports > 0
+      ? library.showExports
+        ? 'Hide exports'
+        : `${hiddenExports.toLocaleString()} ${hiddenExports === 1 ? 'export' : 'exports'} hidden`
+      : null
+
+  return (
+    <div className="flex min-h-0 w-full flex-1 flex-col">
+      <div className="flex shrink-0 items-center gap-1">
+        {subpath.length > 0 && (
+          <button
+            type="button"
+            aria-label="Back to the folder above"
+            title="Back to the folder above"
+            onClick={() => library.openFolder(subpath.slice(0, -1))}
+            className={cn(iconButton, '-ml-1')}
+          >
+            <ArrowLeft className="size-3.5" strokeWidth={1.5} />
+          </button>
+        )}
+        <span
+          title={[listing.folder, ...subpath].join('\\')}
+          className={cn(
+            'min-w-0 truncate font-medium text-[var(--text-primary)]',
+            start ? 'text-[13px]' : 'text-[12px]'
+          )}
+        >
+          {here}
+        </span>
+        {start && exportsLine && (
+          <button
+            type="button"
+            onClick={library.toggleExports}
+            className="pressable ml-2 h-6 rounded px-1.5 text-[12px] text-[var(--text-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]"
+          >
+            {exportsLine}
+          </button>
+        )}
+        <span className="ml-auto flex shrink-0 gap-1">
+          {start ? (
+            <>
+              <button type="button" onClick={library.refresh} className={textButton}>
+                Refresh
+              </button>
+              <button type="button" onClick={library.pickFolder} className={textButton}>
+                Change folder
+              </button>
+            </>
+          ) : (
+            <>
+              <button
+                type="button"
+                aria-label="Refresh"
+                title="Refresh"
+                onClick={library.refresh}
+                className={iconButton}
+              >
+                <RotateCw className="size-3.5" strokeWidth={1.5} />
+              </button>
+              <button
+                type="button"
+                aria-label="Change folder"
+                title="Change folder"
+                onClick={library.pickFolder}
+                className={cn(iconButton, '-mr-1')}
+              >
+                <FolderOpen className="size-3.5" strokeWidth={1.5} />
+              </button>
+            </>
+          )}
+        </span>
+      </div>
+
+      {message && (
+        <p
+          role="alert"
+          className="mt-1 shrink-0 text-pretty text-[12px] text-[var(--warning)] [overflow-wrap:anywhere]"
+        >
+          {message}
+        </p>
+      )}
+      {!start && exportsLine && (
+        <button
+          type="button"
+          onClick={library.toggleExports}
+          className="pressable -ml-1 mt-1 h-6 shrink-0 self-start rounded px-1 text-[12px] text-[var(--text-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]"
+        >
+          {exportsLine}
+        </button>
+      )}
+
+      {folders.length > 0 && (
+        <ul
+          className={cn(
+            'mt-2 flex shrink-0 overflow-y-auto',
+            start ? 'max-h-24 flex-wrap gap-1.5' : 'max-h-32 flex-col'
+          )}
+        >
+          {folders.map((name) => (
+            <li key={name} className="min-w-0 max-w-full">
+              <button
+                type="button"
+                title={name}
+                onClick={() => library.openFolder([...subpath, name])}
+                className={cn(
+                  'pressable flex w-full min-w-0 items-center gap-1.5 rounded text-[12px] text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]',
+                  start ? 'h-7 max-w-60 border border-[var(--border-hairline)] px-2' : 'h-8 px-1'
+                )}
+              >
+                <Folder className="size-3.5 shrink-0" strokeWidth={1.5} />
+                <span className="truncate">{name}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      <div className="-mx-1 mt-2 min-h-0 flex-1 overflow-y-auto overflow-x-hidden [scrollbar-width:thin]">
+        {clips.length === 0 ? (
+          !error && (
+            <p className="text-pretty px-1 text-[12px] text-[var(--text-muted)]">
+              {loading ? 'Reading folder…' : 'No clips in this folder'}
+            </p>
+          )
+        ) : (
+          <ul
+            className={cn(
+              'grid',
+              start ? 'grid-cols-[repeat(auto-fill,minmax(176px,1fr))] gap-2' : 'grid-cols-1 gap-1'
+            )}
+          >
+            {clips.map((clip) => (
+              <ClipTile
+                key={clip.key}
+                clip={clip}
+                thumb={thumbs.get(clip.key)}
+                open={openPath !== null && clip.path.toLowerCase() === openPath.toLowerCase()}
+                disabled={disabled}
+                nameLength={start ? 28 : 19}
+                onOpen={library.openClip}
+                onWantThumb={library.wantThumb}
+              />
+            ))}
+          </ul>
+        )}
+        {moreClips > 0 && (
+          <p className="px-1 py-2 text-[12px] text-[var(--text-muted)]">
+            {moreClips.toLocaleString()} older {moreClips === 1 ? 'clip is' : 'clips are'} not shown
+          </p>
+        )}
+      </div>
+    </div>
+  )
+}

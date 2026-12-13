@@ -1,0 +1,32 @@
+name: Report a problem
+description: Tell us what went wrong when you opened, edited or exported a clip.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This report will be public. Leave out personal details, file paths, clip names and raw logs. Check screenshots for private information before attaching them.
+  - type: input
+    id: version
+    attributes:
+      label: Clip2Short version
+      placeholder: "0.1.0"
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we reproduce the problem?
+      description: Include the file type, recording app and number of audio tracks if relevant.
+      placeholder: |
+        1. Open a two-track MKV recorded in OBS.
+        2. Choose Split.
+        3. Press Ctrl+E.
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: What happened, and what did you expect?
+      description: Include any error message after removing identifying details.
+    validations:
+      required: true

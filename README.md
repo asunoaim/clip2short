@@ -1,0 +1,39 @@
+# <img src="build/icon.png" width="36" height="36" align="absmiddle" alt=""> Clip2Short
+
+Turn a widescreen gameplay recording into a vertical video for Shorts, Reels or TikTok. Keep your facecam in frame, adjust your mic and add captions on your Windows PC. Your clips stay on your computer. Exports have no watermark.
+
+**[Download Clip2Short for Windows 11 x64](https://github.com/asunoaim/clip2short-windows/releases/download/v0.1.0/Clip2Short-Setup-0.1.0-x64.exe)** · [Release notes and checksum](https://github.com/asunoaim/clip2short-windows/releases/tag/v0.1.0) · [Report a problem](https://github.com/asunoaim/clip2short-windows/issues/new/choose)
+
+![Clip2Short shows a widescreen rally clip on the left. The blue crop keeps the car centered in the vertical preview on the right.](docs/editor.png)
+
+## Make your first Short
+
+1. **Open a recording.** Drop a clip onto the window or press `Ctrl+O`. Clip2Short accepts MP4, MKV, MOV, WebM, AVI and M4V files.
+2. **Pick the moment.** Press `I` and `O` to set the start and end. For a highlight near the end, pick the last 15, 30 or 60 seconds.
+3. **Frame the action.** Drag the blue box over the part you want to keep. Check the vertical preview as you move it. Use **Add cutout** to bring a score or minimap back into view.
+4. **Check the sound.** If OBS recorded your mic and game separately, adjust each track. Open **Captions** to transcribe the selection and correct individual words.
+5. **Export.** Press `Ctrl+E`. Clip2Short reads the original recording and saves a 1080 × 1920 MP4 beside it. To save elsewhere, open **Advanced Export**.
+
+## Choose a layout
+
+| What you want to keep | Layout |
+| --- | --- |
+| The action in the middle of the screen | **Full** crops the game to fill the vertical frame. |
+| Your reaction above the game | **Split** gives the camera its own space. |
+| A small camera over the game | **PiP** lets you move and resize the camera. |
+| A wide view with room for a camera | **Wide Blur** fills the space around the game with blur. |
+| The entire widescreen recording | **Blur BG** keeps all four edges visible. |
+
+Save a preset to reuse your framing, cutouts and caption style. Turn on the Shorts, Reels or TikTok guides to check where platform controls might cover the action. The guides stay out of the export.
+
+## Before you install
+
+The first Windows release is unsigned. Windows may show an unknown publisher warning. [Check the installer](docs/install.md) against the published checksum before you run it.
+
+Captions need a one-time download for the model you choose. Small uses about 190 MB and Turbo uses about 574 MB. After setup, transcription runs locally. [Read about local files and downloads](docs/install.md#what-stays-on-your-pc).
+
+## Source and license
+
+[Build on Windows](docs/build.md) · [License](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md) · [FFmpeg source and build files](https://github.com/asunoaim/clip2short-windows/releases/tag/ffmpeg-lgpl-n8.1.3-ga8029b6528)
+
+Clip2Short is proprietary. The source is public for inspection. You can use the installed app for personal and commercial videos. The [license](LICENSE) restricts copying and redistribution of the app and its source. Third-party components keep their own licenses.

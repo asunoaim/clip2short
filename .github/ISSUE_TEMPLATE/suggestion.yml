@@ -1,0 +1,18 @@
+name: Suggest a change
+description: Tell us what you want to do with a clip.
+body:
+  - type: markdown
+    attributes:
+      value: This suggestion will be public. Leave out personal details and private footage.
+  - type: textarea
+    id: goal
+    attributes:
+      label: What are you trying to do?
+      description: Describe the edit and where you get stuck today.
+    validations:
+      required: true
+  - type: textarea
+    id: change
+    attributes:
+      label: What would make that easier?
+      description: A short example helps.

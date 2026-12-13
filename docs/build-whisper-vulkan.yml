@@ -1,0 +1,177 @@
+name: Build whisper.cpp Windows Vulkan Bundle
+
+on:
+  workflow_dispatch:
+    inputs:
+      whisper_ref:
+        description: 'ggml-org/whisper.cpp tag or commit to build'
+        required: false
+        default: 'b5907'
+      publish_release:
+        description: 'Also attach zip to a GitHub Release tag (whisper-vulkan-<ref>)'
+        required: false
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+jobs:
+  build-win64-vulkan:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout whisper.cpp
+        uses: actions/checkout@v4
+        with:
+          repository: ggml-org/whisper.cpp
+          ref: ${{ inputs.whisper_ref || 'b5907' }}
+          path: whisper.cpp
+
+      - name: Install Vulkan SDK (LunarG official installer)
+        shell: pwsh
+        run: |
+          $ver = '1.4.357.0'
+          $installer = Join-Path $env:RUNNER_TEMP "vulkansdk-windows-X64-$ver.exe"
+          $url = "https://sdk.lunarg.com/sdk/download/$ver/windows/vulkansdk-windows-X64-$ver.exe"
+          Write-Host "Downloading Vulkan SDK $ver..."
+          curl.exe -fSL -o $installer $url
+          $proc = Start-Process -FilePath $installer -ArgumentList '--accept-licenses', '--default-answer', '--confirm-command', 'install' -Wait -PassThru
+          if ($proc.ExitCode -ne 0) {
+            throw "Vulkan SDK installer exited with code $($proc.ExitCode)"
+          }
+          $sdkRoot = "C:\VulkanSDK\$ver"
+          if (!(Test-Path "$sdkRoot\Bin\glslc.exe")) {
+            throw "Vulkan SDK not found at $sdkRoot after installation"
+          }
+          Add-Content -Path $env:GITHUB_ENV -Value "VULKAN_SDK=$sdkRoot"
+          Add-Content -Path $env:GITHUB_PATH -Value "$sdkRoot\Bin"
+
+      - name: Configure CMake (Vulkan + universal CPU fallback, ABI-matched DLLs)
+        shell: pwsh
+        run: |
+          cmake -S whisper.cpp -B build `
+            -A x64 `
+            -DCMAKE_BUILD_TYPE=Release `
+            -DGGML_VULKAN=ON `
+            -DGGML_NATIVE=OFF `
+            -DGGML_BACKEND_DL=ON `
+            -DGGML_CPU_ALL_VARIANTS=ON `
+            -DBUILD_SHARED_LIBS=ON `
+            -DWHISPER_BUILD_EXAMPLES=ON `
+            -DWHISPER_BUILD_TESTS=OFF
+
+      - name: Build whisper-cli, whisper-vad-speech-segments, and ggml backends
+        shell: pwsh
+        run: |
+          cmake --build build --config Release --target whisper-cli whisper-vad-speech-segments ggml-vulkan --parallel
+          # Build dynamically loaded x64 CPU fallback variants without compiling unrelated examples
+          $cpuTargets = @(
+            'ggml-cpu-x64',
+            'ggml-cpu-sse42',
+            'ggml-cpu-sandybridge',
+            'ggml-cpu-haswell',
+            'ggml-cpu-alderlake',
+            'ggml-cpu-skylakex',
+            'ggml-cpu-cascadelake',
+            'ggml-cpu-icelake'
+          )
+          cmake --build build --config Release --target @cpuTargets --parallel
+
+      - name: Package same-commit runtime bundle (with app-local VC++ CRT & OpenMP DLLs)
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path dist-whisper -Force | Out-Null
+          $binDir = "build/bin/Release"
+          if (!(Test-Path "$binDir/whisper-cli.exe")) {
+            throw "whisper-cli.exe not found in $binDir"
+          }
+          if (!(Test-Path "$binDir/ggml-vulkan.dll")) {
+            throw "ggml-vulkan.dll not found in $binDir — Vulkan backend did not build!"
+          }
+          Copy-Item "$binDir/whisper-cli.exe" dist-whisper/
+          if (Test-Path "$binDir/whisper-vad-speech-segments.exe") {
+            Copy-Item "$binDir/whisper-vad-speech-segments.exe" dist-whisper/
+          }
+          Copy-Item "$binDir/*.dll" dist-whisper/
+          Copy-Item "whisper.cpp/LICENSE" dist-whisper/LICENSE.whisper.txt
+
+          # Bundle app-local Microsoft VC++ CRT and OpenMP redistributable DLLs so clean Windows PCs
+          # never fail to start or hit MSVC runtime version mismatches.
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vsPath = (& $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath | Select-Object -First 1).Trim()
+          if (!$vsPath) {
+            throw "Could not locate Visual Studio installation via vswhere to bundle VC++ CRT DLLs."
+          }
+          $redistRoot = Join-Path $vsPath "VC\Redist\MSVC"
+          $crtDir = Get-ChildItem -Path $redistRoot -Recurse -Directory -Filter "Microsoft.VC*.CRT" |
+            Where-Object { $_.FullName -match '\\x64\\' -and $_.FullName -notmatch 'onecore|spectre' } |
+            Sort-Object FullName -Descending |
+            Select-Object -First 1
+          $ompDir = Get-ChildItem -Path $redistRoot -Recurse -Directory -Filter "Microsoft.VC*.OpenMP" |
+            Where-Object { $_.FullName -match '\\x64\\' -and $_.FullName -notmatch 'onecore|spectre' } |
+            Sort-Object FullName -Descending |
+            Select-Object -First 1
+
+          if (!$crtDir -or !$ompDir) {
+            throw "Could not locate x64 VC++ CRT ($crtDir) or OpenMP ($ompDir) redistributable folders under $redistRoot."
+          }
+          Write-Host "Bundling VC++ CRT from: $($crtDir.FullName)"
+          Write-Host "Bundling VC++ OpenMP from: $($ompDir.FullName)"
+          Copy-Item (Join-Path $crtDir.FullName "*.dll") dist-whisper/ -Force
+          Copy-Item (Join-Path $ompDir.FullName "*.dll") dist-whisper/ -Force
+
+          foreach ($reqDll in @(
+            'vcruntime140.dll',
+            'vcruntime140_1.dll',
+            'msvcp140.dll',
+            'msvcp140_1.dll',
+            'msvcp140_2.dll',
+            'concrt140.dll',
+            'vcomp140.dll'
+          )) {
+            if (!(Test-Path (Join-Path dist-whisper $reqDll))) {
+              throw "Required runtime DLL missing from bundle: $reqDll"
+            }
+          }
+
+          Get-ChildItem dist-whisper -File | Sort-Object Name | ForEach-Object {
+            $hash = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$hash  $($_.Name)"
+          } | Set-Content -Path dist-whisper/SHA256SUMS.txt -Encoding ASCII
+
+          Compress-Archive -Path dist-whisper/* -DestinationPath whisper-vulkan-win64.zip -Force
+          $zipHash = (Get-FileHash -LiteralPath whisper-vulkan-win64.zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$zipHash  whisper-vulkan-win64.zip" | Set-Content -Path whisper-vulkan-win64.zip.sha256 -Encoding ASCII
+          Get-ChildItem dist-whisper | Format-Table Name, Length -AutoSize
+
+      - name: Upload Windows Vulkan whisper.cpp bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: whisper-vulkan-win64-${{ inputs.whisper_ref || 'b5907' }}
+          path: |
+            whisper-vulkan-win64.zip
+            whisper-vulkan-win64.zip.sha256
+
+      - name: Publish GitHub Release asset
+        if: ${{ inputs.publish_release != false }}
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ref = "${{ inputs.whisper_ref || 'b5907' }}"
+          $tag = "whisper-vulkan-$ref"
+          $repo = "${{ github.repository }}"
+          $exists = $false
+          try {
+            gh release view $tag --repo $repo | Out-Null
+            if ($LASTEXITCODE -eq 0) { $exists = $true }
+          } catch {}
+          if ($exists) {
+            gh release upload $tag whisper-vulkan-win64.zip whisper-vulkan-win64.zip.sha256 --repo $repo --clobber
+          } else {
+            gh release create $tag whisper-vulkan-win64.zip whisper-vulkan-win64.zip.sha256 `
+              --repo $repo `
+              --title "whisper.cpp $ref Windows Vulkan Bundle" `
+              --notes "MIT-licensed whisper.cpp ($ref) built with GGML_VULKAN=ON + GGML_CPU_ALL_VARIANTS=ON for Clip2Short." `
+              --prerelease
+          }

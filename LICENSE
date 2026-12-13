@@ -1,0 +1,40 @@
+Clip2Short End-User License Agreement & Copyright Notice
+Copyright (c) 2026 Clip2Short Contributors. All rights reserved.
+
+1. Proprietary Software
+The Clip2Short application source code, user interface, artwork, and original
+assets ("Clip2Short") are proprietary software. Except as explicitly permitted
+in writing by the copyright holder or under applicable law, you may not
+redistribute, resell, sublicense, or publish copies of Clip2Short or its
+original source code.
+
+2. Permitted Personal & Commercial Use (Installed Application)
+You may install and use compiled releases of Clip2Short on your Windows PC to
+process, edit, caption, and export your own video clips for personal or
+commercial channels (including YouTube Shorts, TikTok, Instagram Reels, and
+other platforms), without watermarks or royalties on your exported videos.
+
+3. Open-Source & Third-Party Components
+Clip2Short bundles unmodified third-party open-source components that remain
+governed by their own licenses rather than this agreement, including:
+  - FFmpeg (shared libraries, licensed under GNU LGPL v3.0 — see
+    THIRD_PARTY_NOTICES.md, licenses/LGPL-3.0.txt, and licenses/GPL-3.0.txt)
+  - whisper.cpp & ggml (MIT License)
+  - Electron & Chromium (MIT / BSD / Chromium open-source licenses; see
+    LICENSE.electron.txt and LICENSES.chromium.html in the installation folder)
+  - Bundled caption fonts (Montserrat, Rubik, Bangers — SIL Open Font License 1.1)
+  - Additional JavaScript/UI libraries listed in THIRD_PARTY_NOTICES.md
+
+Nothing in this license restricts your rights under the GNU Lesser General
+Public License v3.0 (LGPL v3.0) with respect to the bundled FFmpeg shared
+libraries, including replacing the FFmpeg DLLs in `resources/ffmpeg/bin` with
+interface-compatible modified versions and reverse engineering solely for
+debugging modifications to those LGPL libraries.
+
+4. Disclaimer of Warranty
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE, AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES, OR OTHER
+LIABILITY ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
+OTHER DEALINGS IN THE SOFTWARE.

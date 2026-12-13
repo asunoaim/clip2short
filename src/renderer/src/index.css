@@ -1,0 +1,83 @@
+@import "tailwindcss";
+
+:root {
+  color-scheme: dark;
+  --surface-backdrop: oklch(0.145 0.005 260);
+  --surface-base: oklch(0.18 0.005 260);
+  --surface-raised: oklch(0.22 0.006 260);
+  --surface-hover: oklch(0.26 0.007 260);
+  --border-hairline: oklch(1 0 0 / 0.085);
+  --border-strong: oklch(1 0 0 / 0.15);
+
+  --text-primary: oklch(0.935 0.004 260);
+  --text-secondary: oklch(0.72 0.006 260);
+  --text-muted: oklch(0.56 0.006 260);
+
+  --accent: oklch(0.66 0.165 245);
+  --accent-hover: oklch(0.71 0.165 245);
+  --accent-foreground: oklch(0.98 0.004 245);
+
+  --facecam: oklch(0.77 0.145 78);
+  --hud: oklch(0.76 0.13 165);
+  --warning: oklch(0.78 0.15 72);
+  --danger: oklch(0.66 0.19 25);
+  --success: oklch(0.72 0.15 152);
+
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    margin: 0;
+    padding: 0;
+    height: 100%;
+    overflow: hidden;
+    background-color: var(--surface-base);
+    color: var(--text-primary);
+    font-family: 'Segoe UI Variable Text', 'Segoe UI Variable', 'Segoe UI', system-ui, -apple-system, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    user-select: none;
+  }
+
+  body {
+    font-size: 13px;
+    line-height: 1.4;
+  }
+
+  button,
+  input {
+    font-family: inherit;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+  }
+}
+
+.titlebar-drag {
+  -webkit-app-region: drag;
+}
+
+.titlebar-no-drag {
+  -webkit-app-region: no-drag;
+}
+
+.pressable {
+  transition: transform 140ms var(--ease-out);
+}
+
+.pressable:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pressable {
+    transition: none;
+  }
+  .pressable:active:not(:disabled) {
+    transform: none;
+  }
+}

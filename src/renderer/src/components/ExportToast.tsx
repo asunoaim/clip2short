@@ -1,0 +1,259 @@
+import { useState } from 'react'
+import { Check, Copy, FolderOpen, RotateCcw, X } from 'lucide-react'
+import type { ExportResult, JobProgress } from '@shared/types'
+import { formatEncoderLabel } from '@shared/ffmpeg-args'
+import { formatFileSize, middleTruncateFilename } from '@shared/timecode'
+
+interface ExportToastProps {
+  progress: JobProgress | null
+  result: ExportResult | null
+  error: string | null
+  pendingCaptionsChoice: { percent: number; waiting: boolean } | null
+  pendingStaleCaptionsChoice: { rangeLabel: string; hasManualEdits: boolean } | null
+  onWaitForCaptionsExport: () => void
+  onExportWithoutCaptions: () => void
+  onUpdateCaptionsAndExport: () => void
+  onExportAnyway: () => void
+  onCancelPendingChoice: () => void
+  onCancel: (jobId: string) => void
+  onDismiss: () => void
+  onMakeAnother: () => void
+}
+
+export function ExportToast({
+  progress,
+  result,
+  error,
+  pendingCaptionsChoice,
+  pendingStaleCaptionsChoice,
+  onWaitForCaptionsExport,
+  onExportWithoutCaptions,
+  onUpdateCaptionsAndExport,
+  onExportAnyway,
+  onCancelPendingChoice,
+  onCancel,
+  onDismiss,
+  onMakeAnother
+}: ExportToastProps) {
+  const [copied, setCopied] = useState(false)
+
+  if (!progress && !result && !error && !pendingCaptionsChoice && !pendingStaleCaptionsChoice) {
+    return null
+  }
+
+  const handleCopy = async () => {
+    if (!result) return
+    await window.clip2short.copyFileToClipboard(result.outputPath)
+    setCopied(true)
+    setTimeout(() => setCopied(false), 1800)
+  }
+
+  const exportedFileName = result
+    ? (result.outputPath.split(/[\\/]/).pop() ?? result.outputPath)
+    : null
+
+  return (
+    <div className="pointer-events-auto w-full max-w-80 rounded-lg border border-[var(--border-strong)] bg-[var(--surface-raised)] p-3 shadow-lg">
+      {pendingStaleCaptionsChoice && !progress && !pendingCaptionsChoice && (
+        <div>
+          <div className="flex items-start justify-between gap-2">
+            <div className="min-w-0">
+              <div className="text-[13px] font-medium text-[var(--text-primary)]">
+                Trim extends past captions
+              </div>
+              <p className="mt-0.5 text-pretty text-[12px] tabular-nums text-[var(--text-secondary)]">
+                Captions only cover {pendingStaleCaptionsChoice.rangeLabel}.{' '}
+                {pendingStaleCaptionsChoice.hasManualEdits
+                  ? 'Updating will replace your manual text edits.'
+                  : 'Update captions for this trim before exporting?'}
+              </p>
+            </div>
+            <button
+              type="button"
+              aria-label="Cancel export"
+              onClick={onCancelPendingChoice}
+              className="inline-flex size-6 shrink-0 items-center justify-center rounded text-[var(--text-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]"
+            >
+              <X className="size-3.5" strokeWidth={1.5} />
+            </button>
+          </div>
+
+          <div className="mt-3 flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={onUpdateCaptionsAndExport}
+              className="pressable inline-flex h-7 flex-1 items-center justify-center rounded border border-[var(--border-strong)] bg-[var(--surface-base)] px-2 text-[12px] font-medium text-[var(--text-primary)] hover:bg-[var(--surface-hover)]"
+            >
+              Update & Export
+            </button>
+            <button
+              type="button"
+              onClick={onExportAnyway}
+              className="pressable inline-flex h-7 flex-1 items-center justify-center rounded border border-[var(--border-hairline)] bg-transparent px-2 text-[12px] text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]"
+            >
+              Export anyway
+            </button>
+          </div>
+        </div>
+      )}
+      {pendingCaptionsChoice && !progress && (
+        <div>
+          <div className="flex items-start justify-between gap-2">
+            <div className="min-w-0">
+              <div className="text-[13px] font-medium text-[var(--text-primary)]">
+                {pendingCaptionsChoice.waiting
+                  ? 'Waiting for captions to finish…'
+                  : 'Captions are still transcribing'}
+              </div>
+              <p className="mt-0.5 text-pretty text-[12px] tabular-nums text-[var(--text-secondary)]">
+                {pendingCaptionsChoice.waiting
+                  ? `Export will start automatically (${pendingCaptionsChoice.percent}%).`
+                  : `Progress: ${pendingCaptionsChoice.percent}%. Wait to include them or export now without captions.`}
+              </p>
+            </div>
+            <button
+              type="button"
+              aria-label="Cancel export"
+              onClick={onCancelPendingChoice}
+              className="inline-flex size-6 shrink-0 items-center justify-center rounded text-[var(--text-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]"
+            >
+              <X className="size-3.5" strokeWidth={1.5} />
+            </button>
+          </div>
+
+          {!pendingCaptionsChoice.waiting && (
+            <div className="mt-3 flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={onWaitForCaptionsExport}
+                className="pressable inline-flex h-7 flex-1 items-center justify-center rounded border border-[var(--border-strong)] bg-[var(--surface-base)] px-2 text-[12px] font-medium text-[var(--text-primary)] hover:bg-[var(--surface-hover)]"
+              >
+                Wait & Export
+              </button>
+              <button
+                type="button"
+                onClick={onExportWithoutCaptions}
+                className="pressable inline-flex h-7 flex-1 items-center justify-center rounded border border-[var(--border-hairline)] bg-transparent px-2 text-[12px] text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]"
+              >
+                Skip Captions
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {progress && (() => {
+        const pct = Math.max(0, Math.min(100, Math.round(progress.percent)))
+        return (
+          <div>
+            <div className="flex min-w-0 items-center justify-between gap-2 text-[12px]">
+              <span className="min-w-0 truncate font-medium text-[var(--text-primary)]">
+                {progress.stage}
+              </span>
+              <span className="shrink-0 tabular-nums text-[var(--text-secondary)]">
+                {pct}%
+                {progress.etaSec !== null && progress.etaSec > 0 ? ` (${progress.etaSec}s left)` : ''}
+              </span>
+            </div>
+            <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-[var(--surface-base)]">
+              <div className="h-full bg-[var(--accent)]" style={{ width: `${Math.max(4, pct)}%` }} />
+            </div>
+            <div className="mt-2 flex justify-end">
+              <button
+                type="button"
+                onClick={() => onCancel(progress.jobId)}
+                className="text-[12px] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        )
+      })()}
+
+      {result && !progress && !pendingCaptionsChoice && !pendingStaleCaptionsChoice && (
+        <div>
+          <div className="flex items-start justify-between gap-2">
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5 text-[13px] font-medium text-[var(--text-primary)]">
+                <Check className="size-4 shrink-0 text-[var(--success)]" strokeWidth={1.75} />
+                <span>Short exported</span>
+              </div>
+              {exportedFileName && (
+                <div
+                  title={result.outputPath}
+                  className="mt-0.5 truncate text-[12px] text-[var(--text-secondary)]"
+                >
+                  {middleTruncateFilename(exportedFileName, 36)}
+                </div>
+              )}
+              <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[12px] tabular-nums text-[var(--text-muted)]">
+                <span>{formatFileSize(result.sizeBytes)}</span>
+                <span>{(result.durationMs / 1000).toFixed(1)}s</span>
+                <span>{formatEncoderLabel(result.encoderUsed)}</span>
+              </div>
+            </div>
+            <button
+              type="button"
+              aria-label="Dismiss notification"
+              onClick={onDismiss}
+              className="inline-flex size-6 shrink-0 items-center justify-center rounded text-[var(--text-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]"
+            >
+              <X className="size-3.5" strokeWidth={1.5} />
+            </button>
+          </div>
+
+          <div className="mt-3 flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => window.clip2short.showInFolder(result.outputPath)}
+              className="pressable inline-flex h-7 flex-1 items-center justify-center gap-1.5 rounded bg-[var(--surface-base)] px-2 text-[12px] font-medium text-[var(--text-primary)] hover:bg-[var(--surface-hover)]"
+            >
+              <FolderOpen className="size-3.5" strokeWidth={1.5} />
+              <span>Show</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleCopy}
+              className="pressable inline-flex h-7 flex-1 items-center justify-center gap-1.5 rounded bg-[var(--surface-base)] px-2 text-[12px] font-medium text-[var(--text-primary)] hover:bg-[var(--surface-hover)]"
+            >
+              {copied ? (
+                <Check className="size-3.5 text-[var(--success)]" strokeWidth={1.75} />
+              ) : (
+                <Copy className="size-3.5" strokeWidth={1.5} />
+              )}
+              <span>{copied ? 'Copied' : 'Copy file'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={onMakeAnother}
+              aria-label="Open another clip"
+              className="pressable inline-flex size-7 items-center justify-center rounded bg-[var(--surface-base)] text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]"
+            >
+              <RotateCcw className="size-3.5" strokeWidth={1.5} />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {error && !progress && !pendingCaptionsChoice && !pendingStaleCaptionsChoice && (
+        <div className="flex items-start justify-between gap-2">
+          <div className="min-w-0">
+            <div className="text-[13px] font-medium text-[var(--danger)]">Export failed</div>
+            <p className="mt-0.5 max-h-28 overflow-y-auto text-pretty text-[12px] text-[var(--text-secondary)] [overflow-wrap:anywhere]">
+              {error}
+            </p>
+          </div>
+          <button
+            type="button"
+            aria-label="Dismiss error"
+            onClick={onDismiss}
+            className="inline-flex size-6 shrink-0 items-center justify-center rounded text-[var(--text-muted)] hover:bg-[var(--surface-hover)]"
+          >
+            <X className="size-3.5" strokeWidth={1.5} />
+          </button>
+        </div>
+      )}
+    </div>
+  )
+}

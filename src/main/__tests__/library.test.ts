@@ -1,0 +1,275 @@
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  renameSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  utimesSync,
+  writeFileSync
+} from 'node:fs'
+import { open } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { getDefaultCaptionStyle } from '@shared/captions'
+import { getDefaultLayout } from '@shared/layout'
+import { Library, clipKey } from '../library'
+
+let root: string
+let rec: string
+let clip: string
+let library: Library
+const make = (): Library =>
+  new Library({
+    userDataPath: root,
+    onError: () => {},
+    makeThumb: async () => ({ durationSec: 5, jpeg: new Uint8Array([1]) })
+  })
+
+function session(words = 1): object {
+  return {
+    version: 1,
+    metadata: {
+      filePath: clip, fileName: 'clip.mkv', width: 1920, height: 1080, fps: 60, durationSec: 5, audioTracks: []
+    },
+    layout: getDefaultLayout('split', 1920, 1080),
+    trim: { startSec: 0, endSec: 5 },
+    captions: {
+      clipId: 'x', language: 'en', modelId: 'small-q5_1', audioIndex: 0,
+      transcribedRange: { startSec: 0, endSec: 5 },
+      words: Array.from({ length: words }, (_, i) => ({
+        id: `w${i}`, text: 'hi', startSec: 1, endSec: 2, confidence: 1
+      }))
+    },
+    captionStyle: getDefaultCaptionStyle('split'),
+    audioMix: [], captionSourceIndex: 0, captionLanguage: 'auto', fps: 60, bitrateMbps: 16
+  }
+}
+
+beforeEach(() => {
+  root = mkdtempSync(join(tmpdir(), 'c2s-library-test-'))
+  rec = join(root, 'rec')
+  mkdirSync(rec)
+  clip = join(rec, 'clip.mkv')
+  writeFileSync(clip, 'video')
+  library = make()
+  library.setFolder(rec)
+})
+
+afterEach(() => {
+  library.stopWatching()
+  rmSync(root, { recursive: true, force: true })
+})
+
+describe('library listing', () => {
+  it('lists clips and subfolders, and hides exports until asked', async () => {
+    mkdirSync(join(rec, 'Sample'))
+    writeFileSync(join(rec, 'Sample', 'b.mp4'), 'b')
+    writeFileSync(join(rec, 'clip_short.mp4'), 'x')
+    writeFileSync(join(rec, 'mine.mp4'), 'x')
+    library.recordOwnOutput(join(rec, 'mine.mp4'))
+    const top = await library.list([], false)
+    expect(top.folders).toEqual(['Sample'])
+    expect(top.clips.map((c) => c.name)).toEqual(['clip.mkv'])
+    expect(top.hiddenExports).toBe(2)
+    expect((await library.list([], true)).clips).toHaveLength(3)
+    expect((await library.list(['Sample'], false)).clips.map((c) => c.name)).toEqual(['b.mp4'])
+  })
+
+  it('refuses paths and links that leave the folder', async () => {
+    const outside = join(root, 'outside')
+    mkdirSync(outside)
+    writeFileSync(join(outside, 'secret.mp4'), 'x')
+    symlinkSync(outside, join(rec, 'link'), 'junction')
+    expect((await library.list(['..', 'outside'], false)).error).toBe('missing')
+    expect((await library.list(['link'], false)).error).toBe('missing')
+    expect((await library.list([], false)).folders).toEqual([])
+    expect((await library.list(['nope'], false)).error).toBe('missing')
+  })
+
+  it.runIf(process.platform === 'win32')('calls only a locked, just changed file a recording', async () => {
+    expect(await library.check(clip)).toBe('ok')
+    const handle = await open(clip, 'r+')
+    expect(await library.check(clip)).toBe('recording')
+    await handle.close()
+    expect(await library.check(join(rec, 'gone.mp4'))).toBe('missing')
+  })
+})
+
+describe('library edits', () => {
+  it('reopens edits after another folder was chosen, and keeps saving the open clip', async () => {
+    const opened = (await library.openClip(clip, 5))!
+    expect(opened.session).toBeNull()
+    expect(await library.saveSession(opened.key, session(), true)).toBe(1)
+    const other = join(root, 'other')
+    mkdirSync(other)
+    library.setFolder(other)
+    expect(await library.saveSession(opened.key, session(2), true)).toBe(2)
+    const again = (await make().openClip(clip, 5))!
+    expect(again.key).toBe(opened.key)
+    expect((again.session as { captions: { words: unknown[] } }).captions.words).toHaveLength(2)
+    const loose = join(root, 'loose.mp4')
+    writeFileSync(loose, 'x')
+    expect(await library.openClip(loose, 5)).toBeNull()
+  })
+
+  it('marks a clip edited only for real edits, and keeps the mark', async () => {
+    const { key } = (await library.openClip(clip, 5))!
+    await library.saveSession(key, session(), false)
+    expect((await library.list([], false)).clips[0].mark).toBeUndefined()
+    await library.saveSession(key, session(), true)
+    await library.saveSession(key, session(), false)
+    expect((await library.list([], false)).clips[0].mark).toBe('edited')
+    const rev = await library.saveSession(key, session(), false)
+    library.markExported(key, rev as number)
+    expect((await library.list([], false)).clips[0].mark).toBe('exported')
+  })
+
+  it('treats sessions saved by the inbox as edited', async () => {
+    const st = statSync(clip)
+    const key = clipKey(clip, st.size, st.mtimeMs)
+    mkdirSync(join(root, 'sessions'))
+    const file = join(root, 'sessions', `${key}.json`)
+    writeFileSync(file, JSON.stringify(session()))
+    expect((await library.openClip(clip, 5))!.session).not.toBeNull()
+    await library.saveSession(key, session(), false)
+    expect(JSON.parse(readFileSync(file, 'utf8')).edited).toBe(true)
+  })
+
+  it('uses the same key in the list and on opening through a junction root', async () => {
+    const link = join(root, 'linked')
+    symlinkSync(rec, link, 'junction')
+    library.setFolder(link)
+    const viaLink = join(link, 'clip.mkv')
+    const { key } = (await library.openClip(viaLink, 5))!
+    const st = statSync(viaLink)
+    expect(key).toBe(clipKey(viaLink, st.size, st.mtimeMs))
+    expect((await library.list([], false)).clips[0].key).toBe(key)
+  })
+
+  it('carries edits over to a renamed file, but not while the old folder is gone', async () => {
+    const { key } = (await library.openClip(clip, 5))!
+    await library.saveSession(key, session(), true)
+    const renamed = join(rec, 'renamed.mkv')
+    renameSync(clip, renamed)
+    const words = (s: unknown): number => (s as { captions: { words: unknown[] } }).captions.words.length
+    const first = (await library.openClip(renamed, 5))!
+    expect(words(first.session)).toBe(1)
+    expect(existsSync(join(root, 'sessions', `${key}.json`))).toBe(false)
+    await library.saveSession(first.key, session(2), true)
+    // Back to the old name, then to a third one: always the newest edits
+    renameSync(renamed, clip)
+    const back = (await library.openClip(clip, 5))!
+    expect(words(back.session)).toBe(2)
+    await library.saveSession(back.key, session(3), true)
+    const third = join(rec, 'third.mkv')
+    renameSync(clip, third)
+    expect(words((await library.openClip(third, 5))!.session)).toBe(3)
+  })
+
+  it('does not take edits away from a clip on an unplugged drive', async () => {
+    const { key } = (await library.openClip(clip, 5))!
+    await library.saveSession(key, session(), true)
+    const moved = join(root, 'copy.mkv')
+    renameSync(clip, moved)
+    renameSync(rec, join(root, 'unplugged'))
+    expect(await library.openClip(moved, 5)).toBeNull()
+  })
+
+  it('sets aside damaged sessions and library files instead of overwriting them', async () => {
+    const { key } = (await library.openClip(clip, 5))!
+    const file = join(root, 'sessions', `${key}.json`)
+    await library.saveSession(key, session(), true)
+    writeFileSync(file, '{broken')
+    expect((await library.openClip(clip, 5))!.session).toBeNull()
+    expect(readdirSync(join(root, 'sessions')).filter((n) => n.endsWith('.bak'))).toHaveLength(1)
+    writeFileSync(join(root, 'library.json'), '{broken')
+    expect(make().getFolder()).toBeNull()
+    expect(readdirSync(root).some((n) => /^library\.json\.\d+\.bak$/.test(n))).toBe(true)
+  })
+
+  it('waits for pending saves before reading a session', async () => {
+    const { key } = (await library.openClip(clip, 5))!
+    void library.saveSession(key, session(1), true)
+    void library.saveSession(key, session(4), true)
+    const again = (await library.openClip(clip, 5))!
+    expect((again.session as { captions: { words: unknown[] } }).captions.words).toHaveLength(4)
+  })
+
+  it.runIf(process.platform === 'win32')('never writes over a library file it could not read', async () => {
+    const before = readFileSync(join(root, 'library.json'), 'utf8')
+    const lock = await open(join(root, 'library.json'), 0x10000000)
+    const other = make()
+    await lock.close()
+    expect(other.getFolder()).toBe(rec)
+    expect(readFileSync(join(root, 'library.json'), 'utf8')).toBe(before)
+  })
+
+  it('keeps pictures working for the newest list when an older read ends late', async () => {
+    mkdirSync(join(rec, 'sub'))
+    const b = join(rec, 'sub', 'b.mp4')
+    // Big enough to take disk blocks (Windows stores tiny files without any)
+    writeFileSync(b, Buffer.alloc(65536, 1))
+    utimesSync(b, 1000, 1000)
+    for (let i = 0; i < 300; i++) writeFileSync(join(rec, `f${i}.mp4`), 'x')
+    const slow = library.list([], false)
+    const fast = await library.list(['sub'], false)
+    await slow
+    expect(await library.thumb(fast.clips[0].key, 'j')).toMatchObject({ durationSec: 5 })
+  })
+
+  it('refuses to save when the file changed, and never follows odd keys', async () => {
+    const { key } = (await library.openClip(clip, 5))!
+    writeFileSync(clip, 'a different recording')
+    expect(await library.saveSession(key, session(), true)).toBe(false)
+    expect(await library.saveSession('..\\presets', session(), true)).toBe(false)
+    expect(await library.thumb('..\\presets', 'job')).toBe('later')
+  })
+
+  it('persists rapid async library writes durably once flushed', async () => {
+    const { key } = (await library.openClip(clip, 5))!
+    void library.saveSession(key, session(1), true)
+    const finalRev = await library.saveSession(key, session(3), true)
+    void library.markExported(key, finalRev as number)
+    void library.recordOwnOutput(join(rec, 'clip_short.mp4'))
+    await library.flush()
+
+    const reloaded = make()
+    const listed = await reloaded.list([], false)
+    expect(listed.clips[0].mark).toBe('exported')
+    expect(listed.hiddenExports).toBe(0)
+    const reopened = (await reloaded.openClip(clip, 5))!
+    expect((reopened.session as { captions: { words: unknown[] } }).captions.words).toHaveLength(3)
+  })
+})
+
+describe('focus refresh', () => {
+  it('reuses unchanged listings only on focus and detects additions', async () => {
+    const first = await library.list([], false)
+    expect(await library.list([], false, true)).toBe(first)
+    expect(await library.list([], false)).not.toBe(first)
+    writeFileSync(join(rec, 'new.mp4'), 'new')
+    expect((await library.list([], false, true)).clips).toHaveLength(2)
+  })
+
+  it('invalidates the listing after overwriting an existing recording', async () => {
+    const first = await library.list([], false)
+    writeFileSync(clip, 'different video')
+    await expect.poll(async () => (await library.list([], false, true)).clips[0].key)
+      .not.toBe(first.clips[0].key)
+    expect(await library.thumb(first.clips[0].key, 'job')).toBe('later')
+  })
+
+  it('does not reuse stale export marks or another folder on focus', async () => {
+    mkdirSync(join(rec, 'sub'))
+    await library.list([], false)
+    await library.recordOwnOutput(clip)
+    expect((await library.list([], false, true)).hiddenExports).toBe(1)
+    expect((await library.list([], true, true)).clips).toHaveLength(1)
+    expect((await library.list(['sub'], true, true)).clips).toHaveLength(0)
+  })
+})
