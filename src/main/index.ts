@@ -768,7 +768,7 @@ function registerIpcHandlers(): void {
     const { response } = await dialog.showMessageBox(mainWindow, {
       type: 'warning',
       message: `Remove the draft for ${draft.name}?`,
-      detail: 'This deletes the saved edits. The recording and exported videos stay on disk.',
+      detail: 'This deletes the saved edits for every Short in this recording. The recording and exported videos stay on disk.',
       buttons: ['Cancel', 'Remove draft'],
       defaultId: 0,
       cancelId: 0
@@ -847,8 +847,6 @@ function registerIpcHandlers(): void {
       const hasActiveCaptions =
         Boolean(request.captions?.style.enabled) &&
         Boolean(request.captions?.doc.words.some((w) => !w.deleted && w.text.trim().length > 0))
-
-      cancelledExportJobs.delete(jobId)
 
       try {
         let lastErr: unknown = null

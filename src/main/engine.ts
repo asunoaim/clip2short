@@ -16,6 +16,7 @@ import {
   writeFileSync
 } from 'node:fs'
 import { constants as osConstants, setPriority, tmpdir } from 'node:os'
+import { publishShort, shortSuffix } from './short-output'
 import { basename, dirname, extname, join } from 'node:path'
 import { spawn, execFile, type ChildProcess } from 'node:child_process'
 import {
@@ -1908,7 +1909,7 @@ async function handleTranscribe(
   }
 }
 
-function buildDefaultOutputPath(sourcePath: string, outputDir?: string): string {
+function buildDefaultOutputPath(sourcePath: string, outputDir?: string, name?: string): string {
   const trimmedDir = outputDir?.trim()
   let dir = dirname(sourcePath)
   if (trimmedDir) {
@@ -1925,13 +1926,13 @@ function buildDefaultOutputPath(sourcePath: string, outputDir?: string): string 
     }
   }
   const ext = extname(sourcePath)
-  const stem = basename(sourcePath, ext)
-  let candidate = join(dir, `${stem}_short.mp4`)
+  const stem = basename(sourcePath, ext) + shortSuffix(name)
+  let candidate = join(dir, `${stem}.mp4`)
   let counter = 2
   // Also skip names another running export is about to write
   const reserved = new Set(Array.from(activeExportParts.values(), (p) => p.toLowerCase()))
-  while (existsSync(candidate) || reserved.has(`${candidate}.part.mp4`.toLowerCase())) {
-    candidate = join(dir, `${stem}_short_${counter}.mp4`)
+  while (existsSync(candidate) || existsSync(`${candidate}.part.mp4`) || reserved.has(`${candidate}.part.mp4`.toLowerCase())) {
+    candidate = join(dir, `${stem}_${counter}.mp4`)
     counter++
   }
   return candidate
@@ -1950,8 +1951,8 @@ async function handleExport(
   assertUsableFfmpeg(caps, 'export', resourcesPath)
   const encoder: VideoEncoderId = encoderOverride ?? caps.selectedEncoder ?? 'h264_mf'
   const outputPath =
-    request.settings.outputPath ||
-    buildDefaultOutputPath(request.clip.filePath, request.settings.outputDir)
+    (!request.shortName && request.settings.outputPath) ||
+    buildDefaultOutputPath(request.clip.filePath, request.settings.outputDir, request.shortName)
   const partOutput = `${outputPath}.part.mp4`
 
   const startedAt = Date.now()
@@ -1986,7 +1987,13 @@ async function handleExport(
       captionPort,
       captionOverlay
     })
-    await renameWithRetry(partOutput, outputPath)
+    if (cancelledJobs.has(jobId)) throw new Error('CANCELLED')
+    if (request.shortName) {
+      await publishShort(partOutput, outputPath)
+      await unlinkWithRetry(partOutput)
+    } else {
+      await renameWithRetry(partOutput, outputPath)
+    }
   } catch (err) {
     await unlinkWithRetry(partOutput)
     throw err

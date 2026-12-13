@@ -16,7 +16,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { getDefaultCaptionStyle } from '@shared/captions'
-import { sanitizeSession } from '@shared/session'
+import { publishShort, shortSuffix } from '../short-output'
+import { listShorts, selectShort, sanitizeSession } from '@shared/session'
 import { getDefaultLayout } from '@shared/layout'
 import { Library, clipKey } from '../library'
 
@@ -327,4 +328,46 @@ describe('focus refresh', () => {
     expect((await library.list([], true, true)).clips).toHaveLength(1)
     expect((await library.list(['sub'], true, true)).clips).toHaveLength(0)
   })
+})
+
+it('keeps overlapping Shorts through rapid saves and reopens the last active edit', async () => {
+  const { key } = (await library.openClip(clip, 5))!
+  const original = sanitizeSession(session(), clip)!
+  expect(original.shorts).toBeUndefined()
+  const { version, metadata, ...edit } = original
+  const replay = structuredClone(edit)
+  replay.layout = getDefaultLayout('full', 1920, 1080)
+  replay.trim.startSec = 1
+  replay.captions!.words[0].text = 'Replay'
+  replay.captions!.edited = true
+  replay.audioMix = [{ audioIndex: 0, enabled: true, gain: 0.7 }]
+  edit.trim.pauses = { audioIndex: 0, paddingSec: 0, cuts: [{ startSec: 3, endSec: 4 }] }
+  const rows = [{ id: 'a', name: 'Goal', edit }, { id: 'b', name: 'Replay', edit: replay }]
+  await Promise.all(rows.map(({ edit }, i) => library.saveSession(key, {
+    version, metadata, ...edit, shorts: selectShort(rows, i)
+  }, true)))
+  const reopened = sanitizeSession((await make().openClip(clip, 5))!.session, clip)!
+  expect(reopened.shorts?.id).toBe('b')
+  expect(listShorts(reopened.shorts!, reopened)).toMatchObject(rows)
+})
+
+it('backs up a draft before skipping a damaged sibling', async () => {
+  const { key } = (await library.openClip(clip, 5))!
+  const shorts = { id: 'a', name: 'Goal', before: [], after: [{ id: 'b', name: 'Replay', edit: {} }] }
+  await library.saveSession(key, { ...session(), shorts }, true)
+  const reopened = (await make().openClip(clip, 5))!
+  expect(sanitizeSession(reopened.session, clip)?.shorts?.after).toEqual([])
+  expect(readdirSync(join(root, 'sessions')).some(name => name.endsWith('.bak'))).toBe(true)
+})
+
+it('keeps an existing video even when its name collides during export', async () => {
+  expect(shortSuffix('Goal: 2/3?')).toBe('_short_Goal_ 2_3_')
+  const part = join(rec, 'new.part.mp4')
+  const output = join(rec, 'finished.mp4')
+  writeFileSync(part, 'first')
+  await publishShort(part, output)
+  const retry = join(rec, 'retry.part.mp4')
+  writeFileSync(retry, 'second')
+  await expect(publishShort(retry, output)).rejects.toMatchObject({ code: 'EEXIST' })
+  expect(readFileSync(output, 'utf8')).toBe('first')
 })

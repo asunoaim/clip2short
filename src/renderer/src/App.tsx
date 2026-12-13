@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { joinPreview, retrim, skipPause } from '@shared/pauses'
+import { ShortsDialog } from './components/ShortsDialog'
+import { listShorts, selectShort, type ShortList, type ShortEdit } from '@shared/session'
 import { PauseControls } from './components/PauseControls'
 import { Film, X } from 'lucide-react'
 import { Tooltip } from '@base-ui/react/tooltip'
@@ -197,6 +199,7 @@ function applyFacecam(
 }
 
 interface SessionParts {
+  shorts?: ShortList
   snapshot: EditorSnapshot
   captionSourceIndex: number
   captionLanguage: CaptionLanguage
@@ -204,18 +207,16 @@ interface SessionParts {
   bitrateMbps: number
 }
 
+function toEdit({ snapshot, captionSourceIndex, captionLanguage, fps, bitrateMbps }: SessionParts): ShortEdit {
+  return { ...snapshot, captionSourceIndex, captionLanguage, fps, bitrateMbps }
+}
+
 function toSession(clip: ImportedClip, parts: SessionParts): ClipSession {
-  const { snapshot, ...rest } = parts
-  return {
-    version: 1,
-    metadata: clip.metadata,
-    audioMix: snapshot.audioMix,
-    layout: snapshot.layout,
-    trim: snapshot.trim,
-    captions: snapshot.captions,
-    captionStyle: snapshot.captionStyle,
-    ...rest
-  }
+  return { version: 1, metadata: clip.metadata, ...toEdit(parts), shorts: parts.shorts }
+}
+
+function firstShort(): ShortList {
+  return { id: crypto.randomUUID(), name: 'Short 1', before: [], after: [] }
 }
 
 /** The state a clip opens with: its saved session, else remembered framing, preset, or defaults. */
@@ -378,6 +379,10 @@ export function App() {
   const [hasEditsSinceExport, setHasEditsSinceExport] = useState(false)
   const hasEditsRef = useRef(hasEditsSinceExport)
   hasEditsRef.current = hasEditsSinceExport
+  const [shorts, setShorts] = useState(firstShort)
+  const [shortsOpen, setShortsOpen] = useState(false)
+  const [queueBusy, setQueueBusy] = useState(false)
+  const multiple = shorts.before.length + shorts.after.length > 0
   const [draftStatus, setDraftStatus] = useState<'saving' | 'saved' | 'failed' | null>(null)
   const saveId = useRef(0)
   const hasDraft = useRef(false)
@@ -707,6 +712,7 @@ export function App() {
   }, [clip, committedLayout])
 
   const sessionParts: SessionParts = {
+    shorts,
     snapshot: history.present,
     captionSourceIndex,
     captionLanguage,
@@ -738,6 +744,7 @@ export function App() {
     if (
       saved &&
       saved.key === sessionKey &&
+      saved.parts.shorts === shorts &&
       saved.parts.snapshot === sessionParts.snapshot &&
       saved.parts.captionSourceIndex === sessionParts.captionSourceIndex &&
       saved.parts.captionLanguage === sessionParts.captionLanguage &&
@@ -763,6 +770,7 @@ export function App() {
     clip,
     sessionKey,
     saveDraft,
+    shorts,
     history.present,
     captionSourceIndex,
     captionLanguage,
@@ -817,6 +825,7 @@ export function App() {
         if (activeExportJobIdRef.current !== jobId) return
         const res = await window.clip2short.exportShort(
           {
+            shortName: multiple ? shorts.name : undefined,
             clip: clip.metadata,
             layout: liveSnapshot.layout,
             trim: liveSnapshot.trim,
@@ -831,10 +840,10 @@ export function App() {
         )
         setExportResult(res)
         // Changes made while this export ran are still unexported
-        if (JSON.stringify(sessionPartsRef.current) === JSON.stringify(exportedParts)) {
+        if (!multiple && JSON.stringify(sessionPartsRef.current) === JSON.stringify(exportedParts)) {
           setHasEditsSinceExport(false)
         }
-        if (exportedKey && exportedRev !== undefined) {
+        if (!multiple && exportedKey && exportedRev !== undefined) {
           await window.clip2short.markClipExported(exportedKey, exportedRev)
           libraryRefreshRef.current()
         }
@@ -848,7 +857,7 @@ export function App() {
         setExportProgress(null)
       }
     },
-    [clip, exportProgress, liveSnapshot, audioMix, exportSettings, saveDraft]
+    [clip, exportProgress, liveSnapshot, audioMix, exportSettings, saveDraft, multiple, shorts.name]
   )
 
   const runExportNowRef = useRef(runExportNow)
@@ -1129,6 +1138,7 @@ export function App() {
         activeClipIdRef.current = imported.id
         lastSeenLayoutRef.current = initialLayout
         setRestoredFramingLayout(framing === 'remembered' ? initialLayout : null)
+        setShorts(session?.shorts ?? firstShort())
         savedSessionRef.current = null
         saveId.current++
         hasDraft.current = libraryClip?.edited === true
@@ -1393,13 +1403,14 @@ export function App() {
 
   const requestImportFile = useCallback(
     (filePath: string) => {
+      if (shortsOpen) return
       if (clip && hasEditsSinceExport && sessionKeyRef.current === null) {
         setPendingOpenClipPath(filePath)
         return
       }
       void handleImportFile(filePath)
     },
-    [clip, hasEditsSinceExport, handleImportFile]
+    [clip, hasEditsSinceExport, handleImportFile, shortsOpen]
   )
   requestImportFileRef.current = requestImportFile
 
@@ -1410,7 +1421,7 @@ export function App() {
   }, [pendingOpenClipPath])
 
   const library = useLibrary({
-    busy: Boolean(importProgress || transcribeProgress || exportProgress || modelDownloadProgress),
+    busy: Boolean(shortsOpen || importProgress || transcribeProgress || exportProgress || modelDownloadProgress),
     engineReady: Boolean(capabilities?.ffmpegFound && capabilities.lgplVerified),
     onOpen: requestImportFile
   })
@@ -1422,7 +1433,7 @@ export function App() {
   }, [clip?.id, refreshLibraryMarks])
 
   // Keep the main process informed so closing the window can warn before work is lost
-  const isExportRunning = exportProgress !== null
+  const isExportRunning = queueBusy || exportProgress !== null
   const closeGuardFileName = clip?.metadata.fileName ?? null
   useEffect(() => {
     window.clip2short.setCloseGuard({
@@ -1896,6 +1907,7 @@ export function App() {
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (document.querySelector('dialog[open]')) return
       const target = e.target as HTMLElement | null
       const ctrl = e.ctrlKey || e.metaKey
       if (target?.closest?.('[data-pause-controls]') && !ctrl) return
@@ -2166,13 +2178,68 @@ export function App() {
         onDrop={handleGlobalDrop}
         className="relative flex h-dvh w-full flex-col overflow-hidden bg-[var(--surface-base)] text-[var(--text-primary)]"
       >
+        {shortsOpen && clip && (
+          <ShortsDialog
+            clip={clip.metadata}
+            outputDir={exportSettings.outputDir}
+            active={shorts.before.length}
+            rows={listShorts(shorts, toEdit(sessionParts))}
+            fresh={() => toEdit(buildInitialState(clip, presets, { session: null, captionLanguage }).parts)}
+            onClose={() => setShortsOpen(false)}
+            onBusy={setQueueBusy}
+            onComplete={async () => {
+              if (!sessionKey) return
+              const rev = await saveDraft(sessionKey, clip, sessionParts)
+              if (rev !== false) {
+                setHasEditsSinceExport(false)
+                await window.clip2short.markClipExported(sessionKey, rev).catch(() => {})
+                libraryRefreshRef.current()
+              }
+            }}
+            onChange={(rows, index, edited) => {
+              const next = selectShort(rows, index)
+              setShorts(next)
+              if (edited) setHasEditsSinceExport(true)
+              if (next.id === shorts.id) return
+              const { captionSourceIndex, captionLanguage, fps, bitrateMbps, ...snapshot } = rows[index].edit
+              setCaptionSourceIndex(captionSourceIndex)
+              setCaptionLanguage(captionLanguage)
+              setExportSettings(prev => ({ ...prev, fps, bitrateMbps }))
+              setHistory(createHistory(snapshot))
+              liveSnapshotRef.current = snapshot
+              setLiveSnapshot(snapshot)
+              setSoloTrack(null)
+              setSelectedHudId(null)
+              setRestoredFramingLayout(null)
+              setFacecamLayout(null)
+              setSuggestedCamera(null)
+              setFacecamStatus('idle')
+              setReplacedEditsNote(false)
+              setTranscribeError(null)
+              setPendingStaleCaptionsChoice(null)
+              setPendingCaptionsChoice(null)
+              setExportResult(null)
+              setExportError(null)
+              handleSeek(snapshot.trim.startSec)
+            }}
+          />
+        )}
         <TitleBar
+          shortName={shorts.name}
+          shortCount={1 + shorts.before.length + shorts.after.length}
+          shortsDisabled={Boolean(importProgress || transcribeProgress || modelDownloadProgress ||
+            facecamStatus === 'searching' || exportProgress)}
+          onShorts={() => {
+            handlePauseForEdit()
+            setPreviewCut(undefined)
+            setShortsOpen(true)
+          }}
           draftStatus={clip ? draftStatus : null}
           fileName={clip?.metadata.fileName ?? null}
           canUndo={history.past.length > 0}
           canRedo={history.future.length > 0}
           canExport={Boolean(clip?.proxyUrl)}
-          isExporting={exportProgress !== null}
+          isExporting={isExportRunning}
           onOpenClip={handleOpenDialog}
           onUndo={handleUndo}
           onRedo={handleRedo}
@@ -2575,6 +2642,7 @@ export function App() {
 
               <div className={expanded ? 'hidden' : 'contents'}>
                 <Inspector
+                  key={shorts.id}
                   preparing={!clip.proxyUrl}
                   activeTab={inspectorTab}
                   onSelectTab={(tab) => {
@@ -2650,11 +2718,11 @@ export function App() {
             </div>
 
             <TrimBar
-              key={clip.id}
+              key={shorts.id}
               fps={clip.metadata.fps}
               pauseControls={
                 <PauseControls
-                  key={clip.id}
+                  key={shorts.id}
                   previewCut={previewCut}
                   onPreview={previewJoin}
                   onStop={stopJoin}

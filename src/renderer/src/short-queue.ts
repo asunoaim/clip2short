@@ -1,0 +1,70 @@
+import type { NamedShort } from '@shared/session'
+import type { ClipMetadata, ExportRequest, ExportResult } from '@shared/types'
+
+export type RowStatus =
+  | { state: 'Waiting' | 'Cancelled' | 'Cancelling' }
+  | { state: 'Encoding'; percent: number }
+  | { state: 'Failed'; message: string }
+  | { state: 'Saved'; path: string }
+
+export function exportRequest(clip: ClipMetadata, row: NamedShort, outputDir?: string): ExportRequest {
+  const { layout, trim, audioMix, fps, bitrateMbps, captions, captionStyle } = row.edit
+  return {
+    clip, shortName: row.name, layout, trim, audioMix,
+    settings: { fps, bitrateMbps, outputDir },
+    captions: captions && captionStyle.enabled ? { doc: captions, style: captionStyle } : undefined
+  }
+}
+
+export class ShortQueue {
+  private waiting = new Map<string, ExportRequest>()
+  private current?: { id: string; job: string; cancelling: boolean }
+
+  constructor(
+    private api: {
+      exportShort(request: ExportRequest, job: string): Promise<ExportResult>
+      cancelJob(job: string): Promise<unknown>
+    },
+    private update: (id: string, status: RowStatus) => void
+  ) {}
+
+  progress(job: string, percent: number) {
+    if (this.current?.job === job && !this.current.cancelling) {
+      this.update(this.current.id, { state: 'Encoding', percent })
+    }
+  }
+
+  cancel(id: string) {
+    if (this.waiting.delete(id)) this.update(id, { state: 'Cancelled' })
+    if (this.current?.id === id && !this.current.cancelling) {
+      this.current.cancelling = true
+      this.update(id, { state: 'Cancelling' })
+      void this.api.cancelJob(this.current.job).catch(() => {})
+    }
+  }
+
+  async run(requests: Map<string, ExportRequest>) {
+    if (this.current || !requests.size) return false
+    this.waiting = structuredClone(requests)
+    for (const id of requests.keys()) this.update(id, { state: 'Waiting' })
+    let completed = 0
+    for (const [id, request] of this.waiting) {
+      this.waiting.delete(id)
+      const job = crypto.randomUUID()
+      this.current = { id, job, cancelling: false }
+      this.update(id, { state: 'Encoding', percent: 0 })
+      try {
+        const result = await this.api.exportShort(request, job)
+        this.update(id, { state: 'Saved', path: result.outputPath })
+        completed++
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error)
+        this.update(id, this.current.cancelling || message.includes('CANCELLED')
+          ? { state: 'Cancelled' } : { state: 'Failed', message })
+      } finally {
+        this.current = undefined
+      }
+    }
+    return completed === requests.size
+  }
+}

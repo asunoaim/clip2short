@@ -26,6 +26,12 @@ In a source build, Clip2Short saves edits on your PC even when you drop a record
 
 If you move a recording, open it in its new folder. Clip2Short checks the file size, modification time and duration to match the draft when the old folder is still available. To discard saved edits, use the trash button beside the draft. The recording and exported videos stay on disk.
 
+## Make several Shorts from one recording
+
+In a source build, choose **Shorts** beside **Export Short**. Type a name in the list. Choose **Add Short** to start a new selection or **Duplicate** to copy an existing edit. Choose **Edit** to switch. Each Short keeps its own trim, framing, sound, pause cuts and captions. Older drafts open as **Short 1**.
+
+Check the Shorts you want and choose **Export selected**. Keep the list open while the app saves each video. You can cancel a waiting or running item and retry it when the queue finishes. Choose **Show in folder** to find a finished video. If a name already exists, the app adds a number. **Export Short** and Ctrl+E still export only the active Short.
+
 ## Check the microphone
 
 In a source build, use the headphones beside a track to hear it alone during playback. Click again to hear the full mix. Solo only affects the preview. The microphone button selects the track for captions and new pause scans. The app remembers your choice for that recording.

@@ -6,6 +6,10 @@ import { middleTruncateFilename } from '@shared/timecode'
 import { cn } from '@renderer/lib/cn'
 
 interface TitleBarProps {
+  shortName: string
+  shortCount: number
+  shortsDisabled: boolean
+  onShorts: () => void
   fileName: string | null
   draftStatus: 'saving' | 'saved' | 'failed' | null
   canUndo: boolean
@@ -62,6 +66,7 @@ function IconHintButton({
 }
 
 export const TitleBar = memo(function TitleBar({
+  shortName, shortCount, shortsDisabled, onShorts,
   fileName,
   draftStatus,
   canUndo,
@@ -114,6 +119,14 @@ export const TitleBar = memo(function TitleBar({
       </div>
 
       <div className="flex shrink-0 items-center">
+        {canExport && (
+          <button type="button" onClick={onShorts} disabled={shortsDisabled}
+            title={shortsDisabled ? 'Wait for the current job to finish' : 'Manage and export Shorts'}
+            className="titlebar-no-drag mr-2 flex h-6 items-center gap-2 rounded border border-[var(--border-strong)] px-2 text-[12px] hover:bg-[var(--surface-hover)] disabled:opacity-50">
+            Shorts ({shortCount})
+            <span className="max-w-32 truncate text-[var(--text-secondary)]">{shortName}</span>
+          </button>
+        )}
         {canExport && (
           <button
             type="button"
