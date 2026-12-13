@@ -1,3 +1,4 @@
+import { checkForUpdates } from './updates'
 import { outputDuration } from '@shared/pauses'
 import { randomUUID } from 'node:crypto'
 import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs'
@@ -695,6 +696,10 @@ function createWindow(): void {
 }
 
 function registerIpcHandlers(): void {
+  ipcMain.handle('app:check-updates', () => checkForUpdates(app.getVersion()))
+  ipcMain.handle('app:open-release', () =>
+    shell.openExternal('https://github.com/asunoaim/clip2short/releases/latest')
+  )
   ipcMain.handle('engine:capabilities', () => callEngine({ type: 'capabilities' }))
 
   ipcMain.handle('dialog:open-clip', async () => {

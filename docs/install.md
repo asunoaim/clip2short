@@ -14,6 +14,10 @@ Compare the full hash with the one in `SHA256SUMS.txt`. Uppercase and lowercase 
 
 Run the installer and choose a destination. Open Clip2Short from the Start menu.
 
+## Check for updates
+
+In a source build, select **Check for updates** beside the keyboard shortcuts button. In a narrow editor window, look for the circular arrows. Clip2Short contacts GitHub only when you request an update check. If a newer version is available, select **View release on GitHub** to download the installer. Run it manually to update Clip2Short.
+
 ## What stays on your PC
 
 Clip2Short reads your recording and creates a local preview. It keeps recent previews, audio analysis and thumbnails so clips can reopen faster. The library stores file paths and saved edits locally. Local error logs can include file names and paths.

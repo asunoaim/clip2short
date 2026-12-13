@@ -28,6 +28,8 @@ function invoke<T = unknown>(channel: string, ...args: unknown[]): Promise<T> {
 
 const api: Clip2ShortApi = {
   getPathForFile: (file: File) => webUtils.getPathForFile(file),
+  checkForUpdates: () => invoke('app:check-updates'),
+  openRelease: () => invoke('app:open-release'),
   getCapabilities: () => invoke('engine:capabilities'),
   openFileDialog: () => invoke('dialog:open-clip'),
   pickOutputFolder: (currentDir?: string) => invoke('dialog:pick-output-folder', currentDir),
