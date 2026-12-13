@@ -66,11 +66,39 @@ const MIN_PREVIEW_H = 640
 
 /**
  * Draws the blurred full-bleed background exactly the way the export builds it:
- * FFmpeg scales the frame to cover 1080×1920, crops, then runs `gblur`, which repeats edge pixels
+ * For SDR, FFmpeg scales the frame to cover 540×960, crops, then runs `gblur`, which repeats edge pixels
  * past the border. A plain canvas blur would instead fade the edges into transparency (a dark
  * vignette the export doesn't have), so the cropped frame is first padded with its own edge pixels.
  */
 function drawBlurredCoverBackground(
+  ctx: CanvasRenderingContext2D,
+  scratch: HTMLCanvasElement,
+  working: HTMLCanvasElement,
+  videoEl: HTMLVideoElement | HTMLImageElement,
+  vidW: number,
+  vidH: number,
+  previewW: number,
+  previewH: number,
+  blurStrength: number
+): void {
+  const w = OUTPUT_WIDTH / 2
+  const h = OUTPUT_HEIGHT / 2
+  if (previewW <= w) {
+    drawPaddedBlur(ctx, scratch, videoEl, vidW, vidH, previewW, previewH, blurStrength)
+    return
+  }
+  if (working.width !== w || working.height !== h) {
+    working.width = w
+    working.height = h
+  }
+  const target = working.getContext('2d')
+  if (!target) return
+  target.clearRect(0, 0, w, h)
+  drawPaddedBlur(target, scratch, videoEl, vidW, vidH, w, h, blurStrength)
+  ctx.drawImage(working, 0, 0, previewW, previewH)
+}
+
+function drawPaddedBlur(
   ctx: CanvasRenderingContext2D,
   scratch: HTMLCanvasElement,
   videoEl: HTMLVideoElement | HTMLImageElement,
@@ -136,6 +164,7 @@ export const VerticalPreview = memo(function VerticalPreview({
 }: VerticalPreviewProps) {
   const [guide, setGuide] = useState<Guide>('Off')
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
+  const blurWorkingRef = useRef<HTMLCanvasElement | null>(null)
   const blurScratchRef = useRef<HTMLCanvasElement | null>(null)
   const captionCacheCanvasRef = useRef<HTMLCanvasElement | null>(null)
   const captionCacheKeyRef = useRef<string>('')
@@ -319,6 +348,7 @@ export const VerticalPreview = memo(function VerticalPreview({
       drawBlurredCoverBackground(
         ctx,
         getBlurScratch(),
+        (blurWorkingRef.current ??= document.createElement('canvas')),
         frame,
         vidW,
         vidH,
@@ -359,6 +389,7 @@ export const VerticalPreview = memo(function VerticalPreview({
       drawBlurredCoverBackground(
         ctx,
         getBlurScratch(),
+        (blurWorkingRef.current ??= document.createElement('canvas')),
         frame,
         vidW,
         vidH,

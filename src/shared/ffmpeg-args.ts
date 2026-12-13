@@ -134,7 +134,8 @@ export function getEncoderFlags(encoder: VideoEncoderId, bitrateMbps: number, pu
 
   switch (encoder) {
     case 'h264_nvenc':
-      return ['-c:v', 'h264_nvenc', '-preset', proxy ? 'p1' : 'p5', '-rc', 'vbr', '-b:v', br, '-maxrate', maxRate, '-bufsize', bufSize, '-pix_fmt', 'yuv420p']
+      // P4 keeps the configured bitrate and leaves more time for rendering at 60 fps.
+      return ['-c:v', 'h264_nvenc', '-preset', proxy ? 'p1' : 'p4', '-rc', 'vbr', '-b:v', br, '-maxrate', maxRate, '-bufsize', bufSize, '-pix_fmt', 'yuv420p']
     case 'h264_amf':
       return ['-c:v', 'h264_amf', '-quality', proxy ? 'speed' : 'balanced', '-rc', 'vbr_peak', '-b:v', br, '-maxrate', maxRate, '-pix_fmt', 'yuv420p']
     case 'h264_qsv':
@@ -230,6 +231,21 @@ export function buildVideoFilter(
   return parts.join(';')
 }
 
+function blurredBackground(strength: number, isHdr = false): string {
+  // Keep the original sampling after tone mapping to preserve HDR color at edges.
+  const divisor = isHdr ? 1 : 2
+  const width = OUTPUT_WIDTH / divisor
+  const height = OUTPUT_HEIGHT / divisor
+  const sigma = getBlurSigma(strength) / divisor
+  return [
+    `[vbg]scale=${width}:${height}:force_original_aspect_ratio=increase`,
+    `crop=${width}:${height}`,
+    `gblur=sigma=${sigma}:steps=${BLUR_GBLUR_STEPS}`,
+    ...(isHdr ? [] : [`scale=${OUTPUT_WIDTH}:${OUTPUT_HEIGHT}:flags=bicubic`]),
+    'setsar=1[bg]'
+  ].join(',')
+}
+
 /** The layout itself, reading from `input`: a filter prefix such as `[0:v]fps=60,` or `[vsrc]`. */
 function buildLayoutFilter(
   clip: ClipMetadata,
@@ -264,14 +280,13 @@ function buildLayoutFilter(
   }
 
   if (layout.mode === 'wide-blur') {
-    const sigma = getBlurSigma(layout.blurStrength)
     const game = rectToEvenPixels(layout.gameplayRect, clip.width, clip.height)
     const { gameplay: fgRect, cam: camDest } = getWideBlurLayoutRects(layout)
     if (camDest) {
       const cam = rectToEvenPixels(layout.facecamRect, clip.width, clip.height)
       return [
         `${input}split=3[vbg][vgame][vcam]`,
-        `[vbg]scale=${OUTPUT_WIDTH}:${OUTPUT_HEIGHT}:force_original_aspect_ratio=increase,crop=${OUTPUT_WIDTH}:${OUTPUT_HEIGHT},gblur=sigma=${sigma}:steps=${BLUR_GBLUR_STEPS},setsar=1[bg]`,
+        blurredBackground(layout.blurStrength, clip.isHdr),
         `[vgame]crop=${game.w}:${game.h}:${game.x}:${game.y},scale=${fgRect.w}:${fgRect.h}:${scaleFlags},setsar=1[fg]`,
         `[vcam]crop=${cam.w}:${cam.h}:${cam.x}:${cam.y},scale=${camDest.w}:${camDest.h}:${scaleFlags},setsar=1[cam]`,
         `[bg][fg]overlay=${fgRect.x}:${fgRect.y}:shortest=1[mid]`,
@@ -280,17 +295,16 @@ function buildLayoutFilter(
     }
     return [
       `${input}split=2[vbg][vgame]`,
-      `[vbg]scale=${OUTPUT_WIDTH}:${OUTPUT_HEIGHT}:force_original_aspect_ratio=increase,crop=${OUTPUT_WIDTH}:${OUTPUT_HEIGHT},gblur=sigma=${sigma}:steps=${BLUR_GBLUR_STEPS},setsar=1[bg]`,
+      blurredBackground(layout.blurStrength, clip.isHdr),
       `[vgame]crop=${game.w}:${game.h}:${game.x}:${game.y},scale=${fgRect.w}:${fgRect.h}:${scaleFlags},setsar=1[fg]`,
       `[bg][fg]overlay=${fgRect.x}:${fgRect.y}:shortest=1,format=yuv420p[${outputLabel}]`
     ].join(';')
   }
 
   if (layout.mode === 'blur') {
-    const sigma = getBlurSigma(layout.blurStrength)
     return [
       `${input}split=2[vbg][vfg]`,
-      `[vbg]scale=${OUTPUT_WIDTH}:${OUTPUT_HEIGHT}:force_original_aspect_ratio=increase,crop=${OUTPUT_WIDTH}:${OUTPUT_HEIGHT},gblur=sigma=${sigma}:steps=${BLUR_GBLUR_STEPS},setsar=1[bg]`,
+      blurredBackground(layout.blurStrength, clip.isHdr),
       `[vfg]scale=${OUTPUT_WIDTH}:-2:${scaleFlags},setsar=1[fg]`,
       `[bg][fg]overlay=(W-w)/2:(H-h)/2,format=yuv420p[${outputLabel}]`
     ].join(';')

@@ -126,6 +126,21 @@ export function getCaptionBandRect(style: CaptionStyleConfig): PixelRect {
 }
 
 /**
+ * Keep preview's exact anchor, but send fewer transparent rows to the encoder.
+ * Allow two lines at full pop size plus 72 px per side for ink, tilt and shadows.
+ * The layout shrinks longer cues to fit. Never extend beyond the preview band.
+ */
+export function getExportCaptionBand(style: CaptionStyleConfig): PixelRect {
+  const band = getCaptionBandRect(style)
+  const meta = CAPTION_STYLES[style.styleId] ?? CAPTION_STYLES.pop
+  const size = meta.baseFontSize * Math.max(0.75, Math.min(1.35, style.fontScale))
+  const line = size * 1.34 * meta.popScale
+  const half = Math.ceil(line / 2) * 2 + 72
+  const inset = Math.max(0, band.h / 2 - half)
+  return { ...band, y: band.y + inset, h: band.h - 2 * inset }
+}
+
+/**
  * Computes a deterministic render key for a given timestamp so the offscreen export
  * pipeline can send zero-byte `empty` and `repeat` frames during silence or settled text.
  */

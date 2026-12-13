@@ -31,7 +31,7 @@ import type {
   TranscribeRequest,
   WhisperModelId
 } from '@shared/types'
-import { getCaptionBandRect } from '@shared/caption-renderer'
+import { getExportCaptionBand } from '@shared/caption-renderer'
 import {
   IDLE_CLOSE_GUARD,
   getCloseConfirmationCopy,
@@ -283,7 +283,32 @@ async function detectFacecamInProcess(
   }
 }
 
+// Lease windows exclusively. Concurrent exports never share a canvas or message port.
+let idleCaptionWindow: BrowserWindow | null = null
+let idleCaptionTimer: NodeJS.Timeout | undefined
+
+function takeIdleCaptionWindow(): BrowserWindow | null {
+  clearTimeout(idleCaptionTimer)
+  const win = idleCaptionWindow
+  idleCaptionWindow = null
+  return win && !win.isDestroyed() ? win : null
+}
+
+function releaseCaptionWindow(jobId: string): void {
+  const win = activeCaptionWindows.get(jobId)
+  if (!win || win.isDestroyed() || win.webContents.isCrashed() || idleCaptionWindow || appQuitting) {
+    destroyCaptionWindow(jobId)
+    return
+  }
+  activeCaptionWindows.delete(jobId)
+  idleCaptionWindow = win
+  idleCaptionTimer = setTimeout(() => takeIdleCaptionWindow()?.destroy(), 60_000)
+}
+
 async function createHiddenCaptionWindow(): Promise<BrowserWindow> {
+  const idle = takeIdleCaptionWindow()
+  if (idle && !idle.webContents.isCrashed()) return idle
+  idle?.destroy()
   const win = new BrowserWindow({
     width: 1080,
     height: 640,
@@ -301,11 +326,16 @@ async function createHiddenCaptionWindow(): Promise<BrowserWindow> {
     }
   })
 
-  if (!app.isPackaged && process.env.ELECTRON_RENDERER_URL) {
-    const base = process.env.ELECTRON_RENDERER_URL.replace(/\/$/, '')
-    await win.loadURL(`${base}/caption-export.html`)
-  } else {
-    await win.loadFile(join(__dirname, '../renderer/caption-export.html'))
+  try {
+    if (!app.isPackaged && process.env.ELECTRON_RENDERER_URL) {
+      const base = process.env.ELECTRON_RENDERER_URL.replace(/\/$/, '')
+      await win.loadURL(`${base}/caption-export.html`)
+    } else {
+      await win.loadFile(join(__dirname, '../renderer/caption-export.html'))
+    }
+  } catch (error) {
+    win.destroy()
+    throw error
   }
   return win
 }
@@ -834,25 +864,26 @@ function registerIpcHandlers(): void {
 
             const duration = outputDuration(request.trim)
             const totalFrames = Math.max(1, Math.ceil(duration * request.settings.fps - 1e-8))
-            const bandRect = getCaptionBandRect(request.captions.style)
+            const bandRect = getExportCaptionBand(request.captions.style)
 
             const captionWin = await createHiddenCaptionWindow()
             activeCaptionWindows.set(jobId, captionWin)
             // If the caption renderer crashes (GPU reset, out of memory), fail the export with a clear
             // message instead of leaving FFmpeg waiting for caption frames forever.
-            captionWin.webContents.once('render-process-gone', (_event, details) => {
-              errorLog?.append(
-                'export',
-                `Caption renderer process gone (${details.reason}, exit code ${details.exitCode})`
-              )
+            const contents = captionWin.webContents
+            const failRenderer = () => {
               if (cancelledExportJobs.has(jobId)) return
+              errorLog?.append('export', CAPTION_RENDERER_CRASH_MESSAGE)
               callEngine({ type: 'fail-job', jobId, reason: CAPTION_RENDERER_CRASH_MESSAGE }).catch(
                 () => {}
               )
-            })
+            }
+            contents.once('render-process-gone', failRenderer)
+            let completed = false
             const { port1, port2 } = new MessageChannelMain()
 
             try {
+              if (cancelledExportJobs.has(jobId) || appQuitting) throw new Error('CANCELLED')
               const exportPromise = callEngine<ExportResult>(
                 {
                   type: 'export',
@@ -880,9 +911,12 @@ function registerIpcHandlers(): void {
 
               const captioned = await exportPromise
               await library?.recordOwnOutput(captioned.outputPath)
+              completed = true
               return captioned
             } finally {
-              destroyCaptionWindow(jobId)
+              contents.removeListener('render-process-gone', failRenderer)
+              if (completed) releaseCaptionWindow(jobId)
+              else destroyCaptionWindow(jobId)
             }
           } catch (err) {
             lastErr = err
@@ -963,6 +997,7 @@ function registerIpcHandlers(): void {
 
 /** Immediate engine stop for fatal errors (no cleanup wait). */
 function forceKillEngine(): void {
+  takeIdleCaptionWindow()?.destroy()
   for (const jobId of Array.from(activeCaptionWindows.keys())) {
     destroyCaptionWindow(jobId)
   }
@@ -981,6 +1016,7 @@ function forceKillEngine(): void {
  * export, then waits (up to a few seconds) for the engine to exit before the app quits.
  */
 function shutdownEngineGracefully(): Promise<void> {
+  takeIdleCaptionWindow()?.destroy()
   for (const jobId of Array.from(activeCaptionWindows.keys())) {
     destroyCaptionWindow(jobId)
   }

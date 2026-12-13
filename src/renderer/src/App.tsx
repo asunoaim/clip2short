@@ -845,6 +845,7 @@ export function App() {
         etaSec: null
       })
 
+      const originalCaptions = liveSnapshotRef.current.captions
       const audioTrack = targetClip.metadata.audioTracks.find((t) => t.audioIndex === audioIndex)
 
       try {
@@ -868,6 +869,14 @@ export function App() {
           activeClipIdRef.current !== targetClip.id ||
           activeTranscribeJobIdRef.current !== jobId
         ) {
+          return
+        }
+
+        // A result started before the latest edit must not replace the user's new text.
+        const current = liveSnapshotRef.current.captions
+        if (current?.edited && (!isManualRerun || current !== originalCaptions)) {
+          waitingExportRef.current = false
+          setPendingCaptionsChoice(null)
           return
         }
 
