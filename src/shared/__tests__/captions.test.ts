@@ -26,6 +26,7 @@ import {
   CAPTION_STYLES,
   getActiveWordOverhang,
   getCaptionBandRect,
+  getExportCaptionBand,
   getCaptionFrameKey,
   getWordSpaceWidth,
   segmentTextRuns
@@ -291,6 +292,22 @@ describe('audio-analysis (peak-SNR cross-correlation & OBS classification)', () 
 })
 
 describe('caption-renderer helpers & BT.709 FFmpeg overlay args', () => {
+  it('keeps the original caption center and even pixel rows for every export size', () => {
+    for (const styleId of ['pop', 'pill', 'bold', 'comic'] as const) {
+      for (const positionY of [0.18, 0.62, 0.72, 0.84]) {
+        for (const fontScale of [0.75, 1, 1.35]) {
+          const style = { ...getDefaultCaptionStyle('split'), styleId, fontScale, positionY }
+          const full = getCaptionBandRect(style)
+          const band = getExportCaptionBand(style)
+          expect(band.h).toBeLessThan(full.h)
+          expect(band.y % 2).toBe(0)
+          expect(band.h % 2).toBe(0)
+          expect(band.y + band.h / 2).toBe(full.y + full.h / 2)
+        }
+      }
+    }
+  })
+
   it('computes even-aligned caption band rect and stable caching frame keys', () => {
     const style = getDefaultCaptionStyle('split')
     const band = getCaptionBandRect(style)

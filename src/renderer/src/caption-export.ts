@@ -8,7 +8,6 @@ import type { CaptionDocument, CaptionStyleConfig, PixelRect, TrimRange } from '
 import { OUTPUT_WIDTH } from '@shared/layout'
 import { collectTranscriptText, groupWordsIntoCues } from '@shared/captions'
 import {
-  CAPTION_BAND_HEIGHT,
   CAPTION_STYLES,
   getCaptionFrameKey,
   renderCaptions
@@ -48,7 +47,7 @@ async function runExportLoop(port: MessagePort, init: CaptionExportInit): Promis
   }
 
   canvas.width = OUTPUT_WIDTH
-  canvas.height = CAPTION_BAND_HEIGHT
+  canvas.height = init.bandRect.h
   const ctx = canvas.getContext('2d', { willReadFrequently: true })
   if (!ctx) {
     port.postMessage({ type: 'error', message: '2D context unavailable for caption export' })
@@ -64,6 +63,16 @@ async function runExportLoop(port: MessagePort, init: CaptionExportInit): Promis
   let scheduled = false
   let lastNonEmptyKey = ''
   let lastWasNonEmpty = false
+
+  const yieldChannel = new MessageChannel()
+  const finish = () => {
+    aborted = true
+    port.onmessage = null
+    yieldChannel.port1.close()
+    yieldChannel.port2.close()
+    port.close()
+    canvas.width = 0
+  }
 
   const pump = () => {
     scheduled = false
@@ -88,7 +97,7 @@ async function runExportLoop(port: MessagePort, init: CaptionExportInit): Promis
           continue
         }
 
-        ctx.clearRect(0, 0, OUTPUT_WIDTH, CAPTION_BAND_HEIGHT)
+        ctx.clearRect(0, 0, OUTPUT_WIDTH, init.bandRect.h)
         ctx.save()
         ctx.translate(0, -init.bandRect.y)
         const drew = renderCaptions(ctx, timeSec, init.doc, init.style, init.trim, cues)
@@ -100,7 +109,7 @@ async function runExportLoop(port: MessagePort, init: CaptionExportInit): Promis
           continue
         }
 
-        const imageData = ctx.getImageData(0, 0, OUTPUT_WIDTH, CAPTION_BAND_HEIGHT)
+        const imageData = ctx.getImageData(0, 0, OUTPUT_WIDTH, init.bandRect.h)
         const rgbaBytes = new Uint8Array(
           imageData.data.buffer,
           imageData.data.byteOffset,
@@ -118,6 +127,7 @@ async function runExportLoop(port: MessagePort, init: CaptionExportInit): Promis
 
       if (!aborted && nextFrame >= init.totalFrames) {
         port.postMessage({ type: 'done' })
+        finish()
       }
     } catch (err) {
       aborted = true
@@ -128,7 +138,6 @@ async function runExportLoop(port: MessagePort, init: CaptionExportInit): Promis
     }
   }
 
-  const yieldChannel = new MessageChannel()
   yieldChannel.port1.onmessage = () => pump()
 
   const schedulePump = () => {
@@ -141,14 +150,7 @@ async function runExportLoop(port: MessagePort, init: CaptionExportInit): Promis
     const msg = ev.data as { type?: string; count?: number }
     if (!msg) return
     if (msg.type === 'abort') {
-      aborted = true
-      try {
-        yieldChannel.port1.close()
-        yieldChannel.port2.close()
-        port.close()
-      } catch {
-        // Ignore
-      }
+      finish()
       return
     }
     if (msg.type === 'credit') {

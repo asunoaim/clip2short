@@ -1,3 +1,4 @@
+import { SpeechCache, audioKey, transcriptKey } from './speech-cache'
 import { outputDuration, parseSpeechSegments } from '@shared/pauses'
 import { createHash, randomUUID } from 'node:crypto'
 import {
@@ -665,6 +666,8 @@ async function prepareImportAudio(
   }
 }
 
+const speechCache = new SpeechCache()
+
 async function extractTrackMonoWav(params: {
   jobKey: string
   ffmpegPath: string
@@ -757,10 +760,14 @@ async function handleDetectSpeech(
   const wavPath = join(tmpdir(), 'clip2short-speech-' + randomUUID() + '.wav')
   try {
     // Audio extraction already pads delayed tracks to the start of the selection.
-    await extractTrackMonoWav({
-      jobKey: jobId + ':wav', ffmpegPath: caps.ffmpegPath, filePath, audioIndex,
-      outWavPath: wavPath, startSec, durationSec
-    })
+    const key = audioKey(filePath, audioIndex, startSec, durationSec)
+    const ffmpegPath = caps.ffmpegPath
+    await speechCache.prepareAudio(key, wavPath, () =>
+      extractTrackMonoWav({
+        jobKey: jobId + ':wav', ffmpegPath, filePath, audioIndex,
+        outWavPath: wavPath, startSec, durationSec
+      })
+    )
     if (cancelledJobs.has(jobId)) throw new Error('CANCELLED')
     sendProgress({ jobId, kind: 'speech', stage: 'Finding speech…', percent: 50, etaSec: null })
     return await detectSpeechSegments({
@@ -906,7 +913,9 @@ function runFfmpegWithProgress(params: {
     let stdoutRemainder = ''
     let settled = false
 
+    let captionWatchdog: NodeJS.Timeout | undefined
     const abortCaptionPort = () => {
+      clearInterval(captionWatchdog)
       if (!captionPort) return
       activeCaptionPorts.delete(jobId)
       try {
@@ -930,6 +939,17 @@ function runFfmpegWithProgress(params: {
         message?: string
       }> = []
       let pumpingQueue = false
+      let lastResponse = Date.now()
+      // Only time out a missing renderer response. Slow encoders can block stdin legitimately.
+      captionWatchdog = setInterval(() => {
+        if (settled || stdinClosed || cancelledJobs.has(jobId)) {
+          clearInterval(captionWatchdog)
+        } else if (pumpingQueue || writeQueue.length) {
+          lastResponse = Date.now()
+        } else if (Date.now() - lastResponse > 30_000) {
+          failJob(jobId, CAPTION_RENDERER_CRASH_MESSAGE)
+        }
+      }, 5000)
 
       proc.stdin.on('error', () => {
         // EPIPE when FFmpeg finishes or cancels early is expected; never crash utilityProcess
@@ -1007,12 +1027,11 @@ function runFfmpegWithProgress(params: {
               const buf = msg.bytes
                 ? Buffer.from(msg.bytes.buffer, msg.bytes.byteOffset, msg.bytes.byteLength)
                 : Buffer.from(msg.buffer!)
-              if (buf.byteLength === frameByteLength) {
-                lastFrameBuf = buf
-                await writeChunkAndReturnCredit(buf)
-              } else {
-                await writeChunkAndReturnCredit(emptyFrame)
+              if (buf.byteLength !== frameByteLength) {
+                throw new Error('Caption frame dimensions do not match the export band.')
               }
+              lastFrameBuf = buf
+              await writeChunkAndReturnCredit(buf)
               if (!stdinClosed) captionPort.postMessage({ type: 'credit', count: 1 })
             }
           }
@@ -1043,6 +1062,7 @@ function runFfmpegWithProgress(params: {
           message?: string
         }
         if (!data?.type) return
+        lastResponse = Date.now()
         if (data.type === 'done') rendererSentDone = true
         writeQueue.push(
           data as { type: string; bytes?: Uint8Array; buffer?: ArrayBuffer; message?: string }
@@ -1737,6 +1757,16 @@ async function handleTranscribe(
     Number.isFinite(streamStartDiff) && Math.abs(streamStartDiff) < 5 ? streamStartDiff : 0
 
   try {
+    if (cancelledJobs.has(jobId)) throw new Error('CANCELLED')
+    const durationSec = startSec > 0 || request.durationSec > 90 ? extractDur : undefined
+    const audio = audioKey(request.filePath, request.audioIndex, startSec, durationSec)
+    const key = transcriptKey(
+      audio, request, safeStreamShift, modelPath, caps.whisperPath,
+      caps.whisperBackend, caps.whisperDeviceIndex
+    )
+    const cached = speechCache.get(key)
+    if (cached) return cached
+    let usedFallback = false
     sendProgress({
       jobId,
       kind: 'transcribe',
@@ -1745,15 +1775,18 @@ async function handleTranscribe(
       etaSec: null
     })
 
-    await extractTrackMonoWav({
-      jobKey: `${jobId}:wav`,
-      ffmpegPath: caps.ffmpegPath,
-      filePath: request.filePath,
-      audioIndex: request.audioIndex,
-      outWavPath: wavPath,
-      startSec: startSec > 0 ? startSec : undefined,
-      durationSec: startSec > 0 || request.durationSec > 90 ? extractDur : undefined
-    })
+    const ffmpegPath = caps.ffmpegPath
+    await speechCache.prepareAudio(audio, wavPath, () =>
+      extractTrackMonoWav({
+        jobKey: jobId + ':wav',
+        ffmpegPath,
+        filePath: request.filePath,
+        audioIndex: request.audioIndex,
+        outWavPath: wavPath,
+        startSec,
+        durationSec
+      })
+    )
 
     if (cancelledJobs.has(jobId)) {
       throw new Error('CANCELLED')
@@ -1810,7 +1843,8 @@ async function handleTranscribe(
           cachedCaps = null
           invalidateCapabilitiesCache(userDataPath)
         }
-        // Automatic CPU fallback for GPU/driver/VRAM/watchdog failures
+        // A CPU result must never populate the GPU cache.
+        usedFallback = true
         safeUnlink(outJsonPath)
         sendProgress({
           jobId,
@@ -1859,7 +1893,7 @@ async function handleTranscribe(
       etaSec: 0
     })
 
-    return {
+    const doc: CaptionDocument = {
       clipId: request.clipId,
       language: language === 'auto' ? detectedLanguage : language,
       modelId: request.modelId,
@@ -1870,6 +1904,8 @@ async function handleTranscribe(
       },
       words
     }
+    if (!usedFallback && !cancelledJobs.has(jobId)) speechCache.remember(key, doc)
+    return doc
   } finally {
     cancelledJobs.delete(jobId)
     safeUnlink(wavPath)

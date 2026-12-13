@@ -66,6 +66,23 @@ export function getScanRegions(): NormalizedRect[] {
   ]
 }
 
+/**
+ * Once fewer than 30% of frames remain, a new face cannot qualify by itself.
+ * Revisit every corner near a previous hit, including overlapping scan regions.
+ */
+export function remainingScanRegions(hits: FaceHit[][], total: number): NormalizedRect[] {
+  const regions = getScanRegions()
+  if (total - hits.length >= total * GROUP_MIN_FRAME_SHARE) return regions
+  const candidates = hits.flat()
+  if (!candidates.length) return []
+  return regions.filter((region) =>
+    candidates.some(({ rect }) =>
+      rect.x - rect.w < region.x + region.w && rect.x + 2 * rect.w > region.x &&
+      rect.y - rect.h < region.y + region.h && rect.y + 2 * rect.h > region.y
+    )
+  )
+}
+
 export function rectIou(a: NormalizedRect, b: NormalizedRect): number {
   const w = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)
   const h = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y)

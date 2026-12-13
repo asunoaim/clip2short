@@ -12,7 +12,7 @@ import {
   detectFacecam,
   fillModelInput,
   getSampleTimes,
-  getScanRegions,
+  remainingScanRegions,
   type FaceHit,
   type FacecamResult,
   type GrayFrame,
@@ -31,7 +31,6 @@ export interface FacecamRequest {
 
 const FRAME_HEIGHT = 720
 const DETECT_BUDGET_MS = 6000
-const FRAME_TIMEOUT_MS = 3000
 const children = new Set<ChildProcess>()
 
 function killChildren(): void {
@@ -45,24 +44,40 @@ function findResource(dirs: string[], name: string): string {
   return found
 }
 
-function extractFrame(req: FacecamRequest, timeSec: number, width: number): Promise<Uint8Array> {
+function extractFrames(req: FacecamRequest, width: number): Promise<Uint8Array[]> {
+  const times = getSampleTimes(req.durationSec)
+  const frameBytes = width * FRAME_HEIGHT * 3
+  const scale = `scale=${width}:${FRAME_HEIGHT}`
+  const args = ['-v', 'error', '-nostdin']
+  if (req.durationSec <= 20) {
+    // Decode dense samples sequentially. Use the same millisecond targets as indexed seeks.
+    const select = times.map((t, i) => `eq(selected_n,${i})*gte(t,${t.toFixed(3)})`).join('+')
+    args.push('-i', req.proxyPath, '-vf', `select='${select}',${scale}`)
+  } else {
+    // One batch of indexed reads avoids decoding minutes of intervening frames.
+    const filters = times.map((t, i) => {
+      args.push('-threads', '1', '-ss', t.toFixed(3), '-i', req.proxyPath)
+      return `[${i}:v]trim=end_frame=1,setpts=PTS-STARTPTS[v${i}]`
+    })
+    const inputs = times.map((_, i) => `[v${i}]`).join('')
+    filters.push(`${inputs}concat=n=${times.length}:v=1:a=0,${scale}`)
+    args.push('-filter_complex', filters.join(';'))
+  }
+  args.push('-frames:v', String(times.length), '-fps_mode', 'passthrough',
+    '-f', 'rawvideo', '-pix_fmt', 'bgr24', 'pipe:1')
   return new Promise((resolve) => {
     const child = execFile(
-      req.ffmpegPath,
-      [
-        '-v', 'error', '-nostdin', '-ss', timeSec.toFixed(3), '-i', req.proxyPath,
-        '-frames:v', '1', '-vf', `scale=${width}:${FRAME_HEIGHT}`,
-        '-f', 'rawvideo', '-pix_fmt', 'bgr24', 'pipe:1'
-      ],
+      req.ffmpegPath, args,
       {
         encoding: 'buffer',
-        maxBuffer: width * FRAME_HEIGHT * 3 + 1024,
-        timeout: FRAME_TIMEOUT_MS,
+        maxBuffer: frameBytes * times.length + 1024,
+        timeout: DETECT_BUDGET_MS,
         windowsHide: true
       },
       (err, stdout) => {
         children.delete(child)
-        resolve(err ? new Uint8Array(0) : new Uint8Array(stdout))
+        if (err || stdout.length !== frameBytes * times.length) return resolve([])
+        resolve(times.map((_, i) => stdout.subarray(i * frameBytes, (i + 1) * frameBytes)))
       }
     )
     children.add(child)
@@ -87,9 +102,7 @@ function toHalfGray(bgr: Uint8Array, width: number, height: number): GrayFrame {
 async function detect(req: FacecamRequest): Promise<FacecamResult | null> {
   const startedAt = Date.now()
   const width = Math.round((FRAME_HEIGHT * req.sourceWidth) / Math.max(1, req.sourceHeight) / 2) * 2
-  const framesPromise = Promise.all(
-    getSampleTimes(req.durationSec).map((t) => extractFrame(req, t, width))
-  )
+  const framesPromise = extractFrames(req, width)
 
   ort.env.wasm.numThreads = 1
   ort.env.wasm.wasmBinary = new Uint8Array(
@@ -100,7 +113,8 @@ async function detect(req: FacecamRequest): Promise<FacecamResult | null> {
     { executionProviders: ['wasm'] }
   )
 
-  const frames = (await framesPromise).filter((f) => f.length === width * FRAME_HEIGHT * 3)
+  const frames = await framesPromise
+  if (!frames.length) return null
   const input = new Float32Array(3 * FACE_INPUT_SIZE * FACE_INPUT_SIZE)
   const hitsByFrame: FaceHit[][] = []
   const grays: GrayFrame[] = []
@@ -108,7 +122,7 @@ async function detect(req: FacecamRequest): Promise<FacecamResult | null> {
     // Samples run in clip order, so a partial set would only cover the start: give up instead
     if (Date.now() - startedAt > DETECT_BUDGET_MS) return null
     const hits: FaceHit[] = []
-    for (const region of getScanRegions()) {
+    for (const region of remainingScanRegions(hitsByFrame, frames.length)) {
       const scale = fillModelInput(input, bgr, width, FRAME_HEIGHT, region)
       const out = await session.run({
         input: new ort.Tensor('float32', input, [1, 3, FACE_INPUT_SIZE, FACE_INPUT_SIZE])

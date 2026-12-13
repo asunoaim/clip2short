@@ -84,7 +84,9 @@ describe('background blur parity (preview canvas vs FFmpeg gblur)', () => {
   it('runs gblur with enough passes to match a true Gaussian in both blur layouts', () => {
     for (const mode of ['blur', 'wide-blur'] as const) {
       const filter = buildVideoFilter(clip, { ...getDefaultLayout(mode), blurStrength: 24 }, 60)
-      expect(filter).toContain(`gblur=sigma=24:steps=${BLUR_GBLUR_STEPS}`)
+      expect(filter).toContain('crop=540:960')
+      expect(filter).toContain('scale=1080:1920:flags=bicubic')
+      expect(filter).toContain(`gblur=sigma=12:steps=${BLUR_GBLUR_STEPS}`)
     }
     expect(BLUR_GBLUR_STEPS).toBeGreaterThanOrEqual(3)
   })

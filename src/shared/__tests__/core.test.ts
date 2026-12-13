@@ -143,7 +143,10 @@ describe('ffmpeg filter and argument generation', () => {
     const withCamLayout = getDefaultLayout('wide-blur', 1920, 1080)
     const vfCam = buildVideoFilter(sampleClip, withCamLayout, 60)
     expect(vfCam).toContain('split=3[vbg][vgame][vcam]')
-    expect(vfCam).toContain('gblur=sigma=24')
+    expect(vfCam).toContain('gblur=sigma=12')
+    const hdr = buildVideoFilter({ ...sampleClip, isHdr: true }, withCamLayout, 60)
+    expect(hdr).toContain('crop=1080:1920,gblur=sigma=24')
+    expect(hdr.indexOf('tonemap=')).toBeLessThan(hdr.indexOf('gblur='))
     expect(vfCam).toContain('scale=1080:1536')
     expect(vfCam).toContain('[bg][fg]overlay=0:')
     expect(vfCam).toContain('[mid][cam]overlay=')
@@ -152,7 +155,7 @@ describe('ffmpeg filter and argument generation', () => {
     const noCamLayout = { ...withCamLayout, wideBlurShowCam: false }
     const vfNoCam = buildVideoFilter(sampleClip, noCamLayout, 60)
     expect(vfNoCam).toContain('split=2[vbg][vgame]')
-    expect(vfNoCam).toContain('gblur=sigma=24')
+    expect(vfNoCam).toContain('gblur=sigma=12')
     expect(vfNoCam).not.toContain('[vcam]')
   })
 
@@ -365,7 +368,7 @@ describe('wave 2 reliability helpers', () => {
 
 describe('preview encoding', () => {
   it.each([
-    ['h264_nvenc', 'p1', 'p5'],
+    ['h264_nvenc', 'p1', 'p4'],
     ['h264_amf', 'speed', 'balanced'],
     ['h264_qsv', 'veryfast', 'medium']
   ] as const)('uses the fast %s preset only for proxies', (encoder, fast, normal) => {

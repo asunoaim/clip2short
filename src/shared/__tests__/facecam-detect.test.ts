@@ -7,6 +7,7 @@ import {
   findCameraBox,
   groupFaces,
   getSampleTimes,
+  remainingScanRegions,
   suppressOverlaps,
   FACE_INPUT_SIZE,
   FACE_STRIDES,
@@ -217,6 +218,20 @@ describe('facecam geometry', () => {
     const [hit] = decodeFaces(outputs, 1280, 720, region, scale)
     expect(hit.rect.x + hit.rect.w / 2).toBeCloseTo(0.4 + 160 / scale / 1280, 5)
     expect(hit.rect.y + hit.rect.h / 2).toBeCloseTo(0.4 + 80 / scale / 720, 5)
+  })
+
+  it('keeps all corners until a new face cannot reach the minimum frame count', () => {
+    const empty = everyFrame(() => [])
+    expect(remainingScanRegions(empty.slice(0, 8), FRAMES)).toHaveLength(5)
+    expect(remainingScanRegions(empty.slice(0, 9), FRAMES)).toHaveLength(0)
+    const sparse = empty.slice(0, 9)
+    sparse[7] = [camFace()]
+    expect(remainingScanRegions(sparse, FRAMES)).toEqual([
+      { x: 0, y: 0, w: 1, h: 1 },
+      { x: 0, y: 0.4, w: 0.6, h: 0.6 }
+    ])
+    sparse[8] = [px(530, 20, 32, 36)]
+    expect(remainingScanRegions(sparse, FRAMES)).toHaveLength(3)
   })
 
   it('samples away from the first and last moments', () => {
