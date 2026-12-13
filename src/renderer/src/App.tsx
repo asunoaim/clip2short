@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { retrim, skipPause } from '@shared/pauses'
+import { joinPreview, retrim, skipPause } from '@shared/pauses'
 import { PauseControls } from './components/PauseControls'
 import { Film, X } from 'lucide-react'
 import { Tooltip } from '@base-ui/react/tooltip'
@@ -18,6 +18,7 @@ import type {
   LayoutConfig,
   LayoutMode,
   SavedPreset,
+  SpeechRange,
   TrimRange,
   WhisperModelId
 } from '@shared/types'
@@ -1760,14 +1761,42 @@ export function App() {
     safePlay(vid)
   }, [safePlay, syncMultiTrackAudio])
 
+  const [previewCut, setPreviewCut] = useState<SpeechRange>()
+  const stopJoin = useCallback(() => {
+    handlePauseForEdit()
+    setPreviewCut(undefined)
+  }, [handlePauseForEdit])
+
+  const previewJoin = useCallback((cut: SpeechRange) => {
+    const vid = videoRef.current
+    if (!vid) return
+    const { startSec } = joinPreview(liveSnapshotRef.current.trim, cut)
+    handlePauseForEdit()
+    pendingSeekSecRef.current = null
+    setPreviewCut(cut)
+    vid.currentTime = startSec
+    playbackClock.set(startSec)
+    syncMultiTrackAudio('seek', startSec)
+    safePlay(vid, startSec)
+  }, [handlePauseForEdit, playbackClock, safePlay, syncMultiTrackAudio])
+
+  const previewTrim = useMemo(
+    () => previewCut ? joinPreview(liveSnapshot.trim, previewCut) : liveSnapshot.trim,
+    [liveSnapshot.trim, previewCut]
+  )
+
   // Media timeupdate events can be several frames apart. Check for cuts on each display refresh.
   useEffect(() => {
-    const trim = liveSnapshot.trim
+    const trim = previewTrim
     if (!videoEl || !trim.pauses) return
     let frame = 0
     const check = () => {
       if (!videoEl.seeking && videoEl.readyState >= 1) {
         const time = videoEl.currentTime
+        if (previewCut && time >= trim.endSec) {
+          stopJoin()
+          return
+        }
         const target = skipPause(trim, time)
         if (target !== time) {
           syncMultiTrackAudio('pause')
@@ -1780,7 +1809,7 @@ export function App() {
     }
     check()
     return () => cancelAnimationFrame(frame)
-  }, [liveSnapshot.trim, videoEl, isPlaying, playbackClock, syncMultiTrackAudio])
+  }, [previewTrim, videoEl, isPlaying, playbackClock, syncMultiTrackAudio, previewCut, stopJoin])
 
   const handleSeek = useCallback(
     (sec: number) => {
@@ -2218,11 +2247,12 @@ export function App() {
                 }
               }
               syncMultiTrackAudio('seek', vid.currentTime)
-              if (!vid.paused && liveSnapshotRef.current.trim.pauses) {
+              if (!vid.paused && (previewCut || liveSnapshotRef.current.trim.pauses)) {
                 syncMultiTrackAudio('play', vid.currentTime)
               }
             }}
             onEnded={(e) => {
+              if (previewCut) return stopJoin()
               const vid = e.currentTarget
               if (scrubResumeRef.current) {
                 setIsPlaying(false)
@@ -2249,6 +2279,7 @@ export function App() {
               const t = vid.currentTime
               playbackClock.set(t)
               const trim = liveSnapshotRef.current.trim
+              if (previewCut && t >= previewTrim.endSec) return stopJoin()
               if (!vid.paused && t >= trim.endSec) {
                 pendingSeekSecRef.current = null
                 vid.currentTime = trim.startSec
@@ -2533,7 +2564,7 @@ export function App() {
                   sourceWidth={clip.metadata.width}
                   sourceHeight={clip.metadata.height}
                   layout={liveSnapshot.layout}
-                  trim={liveSnapshot.trim}
+                  trim={previewTrim}
                   playbackClock={playbackClock}
                   captionDoc={liveSnapshot.captions}
                   captionStyle={liveSnapshot.captionStyle}
@@ -2623,7 +2654,10 @@ export function App() {
               fps={clip.metadata.fps}
               pauseControls={
                 <PauseControls
-                  key={`${clip.id}:${captionSourceIndex}:${liveSnapshot.trim.startSec}:${liveSnapshot.trim.endSec}`}
+                  key={clip.id}
+                  previewCut={previewCut}
+                  onPreview={previewJoin}
+                  onStop={stopJoin}
                   clip={clip.metadata}
                   trim={liveSnapshot.trim}
                   words={liveSnapshot.captions?.words}

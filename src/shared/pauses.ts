@@ -1,4 +1,4 @@
-import type { PauseEdit, SpeechRange, TrimRange } from './types'
+import type { PauseEdit, PauseScan, SpeechRange, TrimRange } from './types'
 
 // Both output rates (30 and 60 fps) and 48 kHz audio share these boundaries.
 export const CUT_RATE = 30
@@ -35,6 +35,36 @@ export function pauseCuts(
     previousEnd = Math.max(previousEnd, range.endSec)
   }
   return cuts
+}
+
+/** Return undefined when the selection includes audio outside this scan. */
+export function speechInSelection(scan: PauseScan, trim: SpeechRange): SpeechRange[] | undefined {
+  if (trim.startSec < scan.startSec || trim.endSec > scan.endSec) return undefined
+  const offset = trim.startSec - scan.startSec
+  const duration = trim.endSec - trim.startSec
+  return scan.speech.flatMap((range) => {
+    const startSec = Math.max(0, range.startSec - offset)
+    const endSec = Math.min(duration, range.endSec - offset)
+    return endSec > startSec ? [{ startSec, endSec }] : []
+  })
+}
+
+export function overlapsPause(a: SpeechRange, b: SpeechRange): boolean {
+  return a.startSec < b.endSec && b.startSec < a.endSec
+}
+
+export function restorePause(edit: PauseEdit, cut: SpeechRange): PauseEdit | undefined {
+  const cuts = edit.cuts.filter((item) => item !== cut)
+  if (!cuts.length) return undefined
+  return { ...edit, cuts, restored: [...(edit.restored ?? []), cut] }
+}
+
+export function joinPreview(trim: TrimRange, cut: SpeechRange): TrimRange {
+  return {
+    startSec: Math.max(trim.startSec, cut.startSec - 1.5),
+    endSec: Math.min(trim.endSec, cut.endSec + 1.5),
+    pauses: { audioIndex: 0, paddingSec: 0, cuts: [cut] }
+  }
 }
 
 export function validPauseEdit(edit: PauseEdit, trim: SpeechRange): boolean {
