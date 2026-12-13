@@ -9,7 +9,7 @@ interface ExportToastProps {
   result: ExportResult | null
   error: string | null
   pendingCaptionsChoice: { percent: number; waiting: boolean } | null
-  pendingStaleCaptionsChoice: { rangeLabel: string; hasManualEdits: boolean } | null
+  pendingStaleCaptionsChoice: { rangeLabel: string | null; hasManualEdits: boolean } | null
   onWaitForCaptionsExport: () => void
   onExportWithoutCaptions: () => void
   onUpdateCaptionsAndExport: () => void
@@ -55,17 +55,19 @@ export function ExportToast({
   return (
     <div className="pointer-events-auto w-full max-w-80 rounded-lg border border-[var(--border-strong)] bg-[var(--surface-raised)] p-3 shadow-lg">
       {pendingStaleCaptionsChoice && !progress && !pendingCaptionsChoice && (
-        <div>
+        <div role="group" aria-label="Caption options for export">
           <div className="flex items-start justify-between gap-2">
             <div className="min-w-0">
               <div className="text-[13px] font-medium text-[var(--text-primary)]">
-                Trim extends past captions
+                {pendingStaleCaptionsChoice.rangeLabel ? 'Trim extends past captions' : 'Captions are on but not ready'}
               </div>
               <p className="mt-0.5 text-pretty text-[12px] tabular-nums text-[var(--text-secondary)]">
-                Captions only cover {pendingStaleCaptionsChoice.rangeLabel}.{' '}
-                {pendingStaleCaptionsChoice.hasManualEdits
-                  ? 'Updating will replace your manual text edits.'
-                  : 'Update captions for this trim before exporting?'}
+                {pendingStaleCaptionsChoice.rangeLabel
+                  ? <>Captions only cover {pendingStaleCaptionsChoice.rangeLabel}.{' '}
+                    {pendingStaleCaptionsChoice.hasManualEdits
+                      ? 'Updating will replace your manual text edits.'
+                      : 'Update captions for this trim before exporting?'}</>
+                  : 'Generate captions for this Short or skip them for this export.'}
               </p>
             </div>
             <button
@@ -84,14 +86,14 @@ export function ExportToast({
               onClick={onUpdateCaptionsAndExport}
               className="pressable inline-flex h-7 flex-1 items-center justify-center rounded border border-[var(--border-strong)] bg-[var(--surface-base)] px-2 text-[12px] font-medium text-[var(--text-primary)] hover:bg-[var(--surface-hover)]"
             >
-              Update & Export
+              {pendingStaleCaptionsChoice.rangeLabel ? 'Update & Export' : 'Generate & Export'}
             </button>
             <button
               type="button"
-              onClick={onExportAnyway}
+              onClick={pendingStaleCaptionsChoice.rangeLabel ? onExportAnyway : onExportWithoutCaptions}
               className="pressable inline-flex h-7 flex-1 items-center justify-center rounded border border-[var(--border-hairline)] bg-transparent px-2 text-[12px] text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]"
             >
-              Export anyway
+              {pendingStaleCaptionsChoice.rangeLabel ? 'Export anyway' : 'Skip Captions'}
             </button>
           </div>
         </div>

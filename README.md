@@ -32,7 +32,13 @@ If you move a recording, open it in its new folder. Clip2Short checks the file s
 
 Choose **Shorts** beside **Export Short**. Type a name in the list. Choose **Add Short** to start a new selection or **Duplicate** to copy an existing edit. Choose **Edit** to switch. Each Short keeps its own trim, framing, sound, pause cuts and captions. Older drafts open as **Short 1**.
 
-Check the Shorts you want and choose **Export selected**. Keep the list open while the app saves each video. You can cancel a waiting or running item and retry it when the queue finishes. Choose **Show in folder** to find a finished video. If a name already exists, the app adds a number. **Export Short** and Ctrl+E still export only the active Short.
+While the recording stays open, each Short keeps its own undo history. If a new transcript would replace words you edited, choose **Keep edits** or **Replace captions**. Press Ctrl+Z to restore the previous words and speech settings together.
+
+Check the Shorts you want and choose **Export selected**. If captions are missing or cover only part of a Short, choose **Review captions** to open that Short or **Export anyway** to use the available text. For a single Short with missing captions, **Generate & Export** creates them before saving.
+
+Keep the list open while the app saves each video. You can cancel a waiting or running item and retry it when the queue finishes. Saved Shorts automatically uncheck. Check them again to make another copy. The list remembers your selection while the recording stays open.
+
+Choose **Show in folder** to find a finished video. If a name already exists, the app adds a number. **Export Short** and Ctrl+E still export only the active Short.
 
 ## Check the microphone
 

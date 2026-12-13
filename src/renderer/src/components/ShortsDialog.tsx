@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react'
 import { Copy, Plus, Trash2 } from 'lucide-react'
-import type { NamedShort, ShortEdit } from '@shared/session'
+import { captionExportIssue, type NamedShort, type ShortEdit } from '@shared/session'
 import type { ClipMetadata } from '@shared/types'
 import { formatTimecode } from '@shared/timecode'
 import { exportRequest, ShortQueue, type RowStatus } from '../short-queue'
@@ -8,20 +8,15 @@ import { exportRequest, ShortQueue, type RowStatus } from '../short-queue'
 const button = 'inline-flex h-8 shrink-0 items-center justify-center gap-1 rounded px-2 hover:bg-[var(--surface-hover)] disabled:opacity-40'
 const modes = { full: 'Full', split: 'Split', pip: 'PiP', blur: 'Blur BG', 'wide-blur': 'Wide Blur' }
 
-function captionWarning({ captions, captionStyle, trim }: ShortEdit) {
-  if (!captionStyle.enabled) return null
-  if (!captions?.words.some(w => !w.deleted && w.text.trim())) return 'No captions to export'
-  const range = captions.transcribedRange
-  if (trim.startSec < range.startSec - 0.5 || trim.endSec > range.endSec + 0.5) {
-    return 'Captions cover only part of this Short'
-  }
-}
-
 interface Props {
   clip: ClipMetadata
   outputDir?: string
   rows: NamedShort[]
   active: number
+  canTranscribe: boolean
+  unchecked: Set<string>
+  setUnchecked: Dispatch<SetStateAction<Set<string>>>
+  onReviewCaptions: () => void
   fresh: () => ShortEdit
   onChange: (rows: NamedShort[], index: number, edited: boolean) => void
   onClose: () => void
@@ -29,15 +24,21 @@ interface Props {
   onComplete: () => Promise<void>
 }
 
-export function ShortsDialog({ clip, outputDir, rows, active, fresh, onChange, onClose, onBusy, onComplete }: Props) {
+export function ShortsDialog({
+  clip, outputDir, rows, active, fresh, onChange, onClose, onBusy, onComplete,
+  canTranscribe, onReviewCaptions, unchecked, setUnchecked
+}: Props) {
   const dialog = useRef<HTMLDialogElement>(null)
   const confirm = useRef<HTMLDialogElement>(null)
+  const review = useRef<HTMLDialogElement>(null)
+  const [pending, setPending] = useState<NamedShort[]>([])
   const [removing, setRemoving] = useState<number>()
-  const [unchecked, setUnchecked] = useState(new Set<string>())
   const [status, setStatus] = useState<Record<string, RowStatus>>({})
   const [busy, setBusy] = useState(false)
-  const [queue] = useState(() => new ShortQueue(window.clip2short, (id, value) =>
-    setStatus(prev => ({ ...prev, [id]: value }))))
+  const [queue] = useState(() => new ShortQueue(window.clip2short, (id, value) => {
+    setStatus(prev => ({ ...prev, [id]: value }))
+    if (value.state === 'Saved') setUnchecked(prev => new Set(prev).add(id))
+  }))
   useEffect(() => {
     const node = dialog.current!
     node.showModal()
@@ -46,8 +47,15 @@ export function ShortsDialog({ clip, outputDir, rows, active, fresh, onChange, o
   }, [queue])
 
   const selected = rows.filter(row => !unchecked.has(row.id))
-  async function run(items: NamedShort[]) {
+  const needsReview = (row: NamedShort) => Boolean(captionExportIssue(row.edit, canTranscribe))
+  const affected = pending.filter(needsReview)
+  async function run(items: NamedShort[], accepted = false) {
     if (busy || !items.length) return
+    if (!accepted && items.some(needsReview)) {
+      setPending(items)
+      review.current?.showModal()
+      return
+    }
     setBusy(true)
     onBusy(true)
     try {
@@ -89,7 +97,9 @@ export function ShortsDialog({ clip, outputDir, rows, active, fresh, onChange, o
           const { id, name, edit: snapshot } = row
           const { trim, layout } = snapshot
           const result = status[id]
-          const warning = captionWarning(snapshot)
+          const issue = captionExportIssue(snapshot, canTranscribe)
+          const warning = issue === 'missing' ? 'Captions not generated'
+            : issue === 'partial' ? 'Captions cover only part of this Short' : null
           return (
             <li key={id} className="border-b border-[var(--border-hairline)] px-4 py-3 last:border-0">
               <div className="flex items-center gap-1">
@@ -162,6 +172,38 @@ export function ShortsDialog({ clip, outputDir, rows, active, fresh, onChange, o
           {busy ? 'Exporting…' : 'Export selected (' + selected.length + ')'}
         </button>
       </div>
+      <dialog ref={review} role="alertdialog" aria-labelledby="review-title" aria-describedby="review-detail"
+        onClose={() => setPending([])}
+        className="m-auto w-96 rounded-lg border border-[var(--border-strong)] bg-[var(--surface-raised)] p-4 text-[var(--text-primary)] backdrop:bg-black/50">
+        <h3 id="review-title" className="text-[15px] font-semibold">Check captions before exporting</h3>
+        <p id="review-detail" className="mt-2 text-pretty leading-5 text-[var(--text-secondary)]">
+          Review each Short to generate captions, or export with only the captions already available.
+        </p>
+        <ul className="my-3 max-h-40 overflow-auto">
+          {affected.map(row => (
+            <li key={row.id} className="flex items-center justify-between gap-3 py-1">
+              <span className="truncate" title={row.name}>{row.name}</span>
+              <span className="shrink-0 text-[var(--warning)]">
+                {captionExportIssue(row.edit, canTranscribe) === 'missing' ? 'No captions' : 'Partial captions'}
+              </span>
+            </li>
+          ))}
+        </ul>
+        <div className="flex justify-end gap-1">
+          <button type="button" className={button} onClick={() => review.current?.close()}>Cancel</button>
+          <button type="button" className={button} onClick={() => {
+            review.current?.close()
+            void run(pending, true)
+          }}>Export anyway</button>
+          <button type="button" className={button + ' border border-[var(--border-strong)]'}
+            onClick={() => {
+              const index = rows.findIndex(row => row.id === affected[0]?.id)
+              if (index < 0) return
+              onReviewCaptions()
+              edit(rows, index)
+            }}>Review captions</button>
+        </div>
+      </dialog>
       <dialog ref={confirm} role="alertdialog" aria-labelledby="remove-title" aria-describedby="remove-detail"
         className="m-auto w-80 rounded-lg border border-[var(--border-strong)] bg-[var(--surface-raised)] p-5 text-[var(--text-primary)] backdrop:bg-black/50">
         <h3 id="remove-title" className="break-words font-semibold">Remove "{rows[removing ?? 0]?.name}"?</h3>
