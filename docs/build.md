@@ -31,7 +31,9 @@ If Windows PowerShell cannot find `Get-FileHash` when npm launches a script, ope
 npm run dist:win
 ```
 
-This runs the build and package checks again. It writes the unsigned installer to `release/`. The checks verify the FFmpeg version and build options, the speech engine files, the camera model and runtime, and the bundled license files.
+This first runs `npm run verify:release` to compare the package and lockfile versions with the Windows installer name, download links, release notes links and checksum example. It then runs the build and package checks again. It writes the unsigned installer to `release/`. The checks verify the FFmpeg version and build options, the speech engine files, the camera model and runtime, and the bundled license files.
+
+After publishing a stable release, run `npm run verify:release -- --published`. This checks the latest release notes and downloads the installer without running it. It compares the size and SHA-256 checksum with GitHub and `SHA256SUMS.txt`.
 
 ## Find the code
 

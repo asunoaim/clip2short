@@ -16,9 +16,10 @@
     "fetch:ffmpeg": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/fetch-ffmpeg.ps1",
     "fetch:whisper": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/fetch-whisper.ps1",
     "fetch:facecam": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/fetch-facecam.ps1",
+    "verify:release": "node scripts/verify-release.cjs",
     "verify:package": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-package-inputs.ps1",
     "pack:win": "npm run build && npm run verify:package && electron-builder --win --dir --config electron-builder.config.cjs",
-    "dist:win": "npm run build && npm run verify:package && electron-builder --win nsis --config electron-builder.config.cjs",
+    "dist:win": "npm run verify:release && npm run build && npm run verify:package && electron-builder --win nsis --config electron-builder.config.cjs",
     "detect:ui": "npx --yes impeccable detect src/renderer/src/",
     "verify:ui": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-ui.ps1"
   },
