@@ -1137,7 +1137,7 @@ app.whenReady().then(() => {
     errorLog?.append('main:unhandledRejection', err.message, err.stack)
   })
   presetsStore = new PresetsStore(userDataPath)
-  modelManager = new ModelManager(userDataPath)
+  modelManager = new ModelManager(userDataPath, app.isPackaged ? process.resourcesPath : undefined)
   // Electron's built-in default menu is invisible here (custom title bar) but still binds
   // Ctrl+R / Ctrl+Shift+R (reload, which silently wipes the open clip and edits), DevTools and
   // zoom shortcuts. The installed app needs none of them; dev builds keep them for debugging.

@@ -1,4 +1,5 @@
-import { mkdirSync, mkdtempSync, rmSync, existsSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, existsSync, writeFileSync } from 'node:fs'
+import { getVadModelFilePath, listInstalledModels, SILERO_VAD_MODEL } from '../whisper-locator'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -43,6 +44,26 @@ function downloadVia(manager: InstanceType<typeof ModelManager>, params: Downloa
 let workDir = ''
 afterEach(() => {
   if (workDir) rmSync(workDir, { recursive: true, force: true })
+})
+
+describe('offline speech detection', () => {
+  it('uses the bundled detector with an empty profile and falls back to a local download', async () => {
+    workDir = mkdtempSync(join(tmpdir(), 'c2s-detector-'))
+    const manager = new ModelManager(workDir, workDir)
+    const models = manager.getModelsDir()
+    const bundled = join(workDir, 'speech', SILERO_VAD_MODEL.fileName)
+    expect(listInstalledModels(models, workDir).vadModelInstalled).toBe(false)
+    mkdirSync(join(workDir, 'speech'))
+    writeFileSync(bundled, 'fixture')
+    expect(getVadModelFilePath(models, workDir)).toBe(bundled)
+    expect(listInstalledModels(models, workDir)).toEqual({ installedModels: [], vadModelInstalled: true })
+    await manager.ensureDetector('offline', () => {})
+    expect(existsSync(models)).toBe(false)
+    rmSync(bundled)
+    mkdirSync(models)
+    writeFileSync(join(models, SILERO_VAD_MODEL.fileName), 'local')
+    expect(listInstalledModels(models, workDir).vadModelInstalled).toBe(true)
+  })
 })
 
 describe('ModelManager download error handling', () => {

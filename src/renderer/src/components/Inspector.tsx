@@ -1,5 +1,5 @@
 import { memo, useState } from 'react'
-import { ChevronDown, FileText, FolderOpen, Mic, Volume2, VolumeX, X } from 'lucide-react'
+import { ChevronDown, FileText, FolderOpen, Headphones, Mic, Volume2, VolumeX, X } from 'lucide-react'
 import { Collapsible } from '@base-ui/react/collapsible'
 import type {
   AudioMixEntry,
@@ -33,6 +33,8 @@ interface InspectorProps {
   audioTracks: AudioTrackInfo[]
   audioAnalysis?: AudioTrackAnalysis[]
   audioMix: AudioMixEntry[]
+  soloTrack: number | null
+  onSoloTrack?: (index: number | null) => void
   captionSourceIndex: number
   captionLanguage: CaptionLanguage
   activeModelId: WhisperModelId
@@ -101,6 +103,8 @@ export const Inspector = memo(function Inspector({
   audioTracks,
   audioAnalysis,
   audioMix,
+  soloTrack,
+  onSoloTrack,
   captionSourceIndex,
   captionLanguage,
   activeModelId,
@@ -494,7 +498,7 @@ export const Inspector = memo(function Inspector({
             <div className="flex items-center justify-between">
               <h2 className="text-[12px] font-medium text-[var(--text-secondary)]">Audio Tracks</h2>
               <span className="text-[12px] tabular-nums text-[var(--text-muted)]">
-                {audioTracks.length} {audioTracks.length === 1 ? 'track' : 'tracks'}
+                {soloTrack !== null ? 'Solo in preview' : audioTracks.length + (audioTracks.length === 1 ? ' track' : ' tracks')}
               </span>
             </div>
 
@@ -509,6 +513,7 @@ export const Inspector = memo(function Inspector({
                     gain: 1
                   }
                   const analysis = audioAnalysis?.find((a) => a.audioIndex === track.audioIndex)
+                  const solo = soloTrack === track.audioIndex
                   const badge = roleBadgeLabel(analysis?.role)
                   const isCaptionSource = captionSourceIndex === track.audioIndex
 
@@ -532,14 +537,32 @@ export const Inspector = memo(function Inspector({
                           )}
                         </div>
                         <div className="flex shrink-0 items-center gap-0.5">
+                          {onSoloTrack && (
+                            <button
+                              type="button"
+                              aria-label={'Solo ' + track.title + ' in preview'}
+                              aria-pressed={solo}
+                              title={solo ? 'Hear the full mix' : 'Hear only this track in preview. Export stays unchanged.'}
+                              onClick={() => onSoloTrack(solo ? null : track.audioIndex)}
+                              className={cn(
+                                'pressable inline-flex size-6 items-center justify-center rounded',
+                                solo
+                                  ? 'bg-[var(--surface-raised)] text-[var(--accent)]'
+                                  : 'text-[var(--text-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]'
+                              )}
+                            >
+                              <Headphones className="size-3.5" strokeWidth={1.5} />
+                            </button>
+                          )}
                           {audioTracks.length >= 2 && (
                             <button
                               type="button"
-                              aria-label={`Use ${track.title} as caption source`}
+                              aria-label={'Use ' + track.title + ' for captions and pause detection'}
+                              aria-pressed={isCaptionSource}
                               title={
                                 isCaptionSource
-                                  ? 'Active caption source'
-                                  : 'Use as caption source'
+                                  ? 'Selected for captions and pause detection'
+                                  : 'Use for captions and pause detection'
                               }
                               onClick={() => onSelectCaptionSource(track.audioIndex)}
                               className={cn(

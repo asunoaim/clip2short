@@ -207,56 +207,10 @@ export function computeCrossCorrelationSnr(
   }
 }
 
-/**
- * Lightweight fallback speech-activity ratio [0..1] when Silero VAD isn't downloaded yet.
- * Evaluates 20 ms frames for RMS above noise floor combined with human-voice zero-crossing rates.
- */
-export function estimateSpeechActivityHeuristic(pcm: Float32Array, sampleRate: number): number {
-  if (pcm.length === 0 || sampleRate <= 0) return 0
-  const frameLen = Math.max(64, Math.round(sampleRate * 0.02))
-  const frameCount = Math.floor(pcm.length / frameLen)
-  if (frameCount === 0) return 0
-
-  const rmsList = new Float32Array(frameCount)
-  const zcrList = new Float32Array(frameCount)
-  let maxRms = 0
-
-  for (let f = 0; f < frameCount; f++) {
-    const base = f * frameLen
-    let sumSq = 0
-    let crossings = 0
-    let prev = pcm[base]
-    for (let i = 0; i < frameLen; i++) {
-      const v = pcm[base + i]
-      sumSq += v * v
-      if ((v >= 0 && prev < 0) || (v < 0 && prev >= 0)) crossings++
-      prev = v
-    }
-    const rms = Math.sqrt(sumSq / frameLen)
-    rmsList[f] = rms
-    zcrList[f] = crossings / frameLen
-    if (rms > maxRms) maxRms = rms
-  }
-
-  if (maxRms < 0.005) return 0
-
-  // Dynamic energy threshold based on active level
-  const threshold = Math.max(0.01, maxRms * 0.12)
-  let speechFrames = 0
-  for (let f = 0; f < frameCount; f++) {
-    const rms = rmsList[f]
-    const zcr = zcrList[f]
-    if (rms >= threshold && zcr >= 0.01 && zcr <= 0.35) {
-      speechFrames++
-    }
-  }
-  return speechFrames / frameCount
-}
-
 function titleHint(title: string): 'master' | 'mic' | 'game' | null {
   const t = title.toLowerCase()
   if (/\b(master|mix|stream|all|combined)\b/.test(t)) return 'master'
-  if (/\b(mic|microphone|voice|commentary|vocal|shure|blue yeti|goxlr|discord)\b/.test(t)) return 'mic'
+  if (/\b(mic|microphone|voice|commentary|vocal|shure|blue yeti|goxlr)\b/.test(t)) return 'mic'
   if (/\b(game|desktop|system|sfx|gameplay|music)\b/.test(t)) return 'game'
   return null
 }
@@ -334,22 +288,15 @@ export function classifyObsAudioTracks(
     }
   }
 
-  // Determine the best mic stem (isolated stem preferred over master mix)
-  const candidateMicTracks = tracks.filter((t) => t.audioIndex !== primaryMasterIndex)
-  let bestMicIndex = tracks[0].audioIndex
-  let bestMicScore = -1
-
-  for (const t of candidateMicTracks.length > 0 ? candidateMicTracks : tracks) {
-    const ratio = vadSpeechRatios[t.audioIndex] ?? 0
-    const hint = titleHint(t.title)
-    const hintBonus = hint === 'mic' ? 0.45 : hint === 'game' ? -0.35 : 0
-    const monoBonus = t.channels === 1 ? 0.08 : 0
-    const score = ratio + hintBonus + monoBonus
-    if (score > bestMicScore) {
-      bestMicScore = score
-      bestMicIndex = t.audioIndex
-    }
-  }
+  // Trust an explicit track name first. Without one, require speech on a single
+  // candidate. Two voices could be commentary, teammates or dialogue in the game.
+  const candidates = tracks.filter((t) => t.audioIndex !== primaryMasterIndex)
+  const named = candidates.filter((t) => titleHint(t.title) === 'mic')
+  const speaking = candidates.filter(
+    (t) => !titleHint(t.title) && (vadSpeechRatios[t.audioIndex] ?? 0) >= 0.03
+  )
+  const mic = named.length ? named : speaking
+  const bestMicIndex = mic.length === 1 ? mic[0].audioIndex : undefined
 
   const analysis: AudioTrackAnalysis[] = tracks.map((t) => {
     const ratio = vadSpeechRatios[t.audioIndex] ?? 0
@@ -360,11 +307,12 @@ export function classifyObsAudioTracks(
     let role: AudioTrackAnalysis['role'] = 'unknown'
     if (isMasterMix) {
       role = 'master'
-    } else if (t.audioIndex === bestMicIndex && (ratio >= 0.03 || hint === 'mic')) {
+    } else if (t.audioIndex === bestMicIndex) {
       role = 'mic'
     } else if (hint === 'game') {
       role = 'game'
-    } else if (primaryMasterIndex === null && t.audioIndex !== bestMicIndex) {
+    } else if (primaryMasterIndex === null && bestMicIndex !== undefined && ratio === 0 &&
+      vadSpeechRatios[t.audioIndex] !== undefined && hint === null) {
       role = 'game'
     }
 
@@ -377,9 +325,7 @@ export function classifyObsAudioTracks(
     }
   })
 
-  // Safe default export mix:
-  // - If Master Mix is present -> enable ONLY Master Mix at 100% (zero double-mix echo!)
-  // - If separate stems -> enable Mic at 100% (0 dB) and Game/other stems at 63% (-4 dB)
+  // Play a combined mix alone to avoid echo. Keep uncertain tracks at their original level.
   const recommendedAudioMix: AudioMixEntry[] = analysis.map((item) => {
     if (primaryMasterIndex !== null) {
       return {
@@ -391,24 +337,28 @@ export function classifyObsAudioTracks(
     return {
       audioIndex: item.audioIndex,
       enabled: true,
-      gain: item.audioIndex === bestMicIndex ? 1 : 0.63
+      gain: bestMicIndex !== undefined && item.role === 'game' ? 0.63 : 1
     }
   })
 
-  // Best caption source: isolated mic track if it has real speech or mic title; else master/best track
-  const micEntry = analysis.find((a) => a.audioIndex === bestMicIndex)
-  const masterEntry =
-    primaryMasterIndex !== null ? analysis.find((a) => a.audioIndex === primaryMasterIndex) : undefined
   const recommendedCaptionAudioIndex =
-    micEntry && (micEntry.speechRatio >= 0.02 || micEntry.role === 'mic')
-      ? micEntry.audioIndex
-      : (masterEntry?.audioIndex ?? tracks[0].audioIndex)
+    bestMicIndex ?? primaryMasterIndex ?? tracks[0].audioIndex
 
   return {
     analysis,
     recommendedCaptionAudioIndex,
     recommendedAudioMix
   }
+}
+
+// Audition a muted track too. The saved mix remains the only input to export.
+export function previewAudioMix(mix: AudioMixEntry[], solo: number | null): AudioMixEntry[] {
+  if (solo === null) return mix
+  return mix.map((entry) => ({
+    ...entry,
+    enabled: entry.audioIndex === solo,
+    gain: entry.gain || 1
+  }))
 }
 
 /** Timeline waveform peaks: a live gain-weighted blend of all enabled tracks. */

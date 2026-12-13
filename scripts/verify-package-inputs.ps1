@@ -135,6 +135,14 @@ foreach ($f in $actualFiles) {
 $hasVk = Test-Path -LiteralPath (Join-Path $whisperDir 'ggml-vulkan.dll')
 Write-Host "  [OK] whisper.cpp strictly verified ($checked files SHA-256 matched, zero unlisted files, Vulkan GPU: $hasVk)" -ForegroundColor Green
 
+Assert-Path 'vendor\whisper\whisper-vad-speech-segments.exe' | Out-Null
+$detector = Get-Content -LiteralPath (Join-Path $RepoRoot 'src\main\silero.json') -Raw | ConvertFrom-Json
+$model = Assert-Path "vendor\speech\$($detector.fileName)"
+if ((Get-FileHash -LiteralPath $model -Algorithm SHA256).Hash -ne $detector.sha256) {
+  throw 'PACKAGE GATE FAILED: Speech detector checksum mismatch.'
+}
+Write-Host '  [OK] Bundled speech detector verified' -ForegroundColor Green
+
 # 5. Verify the facecam bundle the same way: every file listed, hashed, and nothing extra
 $facecamDir = Join-Path $RepoRoot 'vendor\facecam'
 $facecamSums = Assert-Path 'vendor\facecam\SHA256SUMS.txt'

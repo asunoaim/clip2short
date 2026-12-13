@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   classifyObsAudioTracks,
   computeCrossCorrelationSnr,
-  estimateSpeechActivityHeuristic
+  previewAudioMix
 } from '@shared/audio-analysis'
 import {
   defaultSplitCursor,
@@ -285,9 +285,39 @@ describe('audio-analysis (peak-SNR cross-correlation & OBS classification)', () 
       { audioIndex: 0, enabled: true, gain: 0.63 },
       { audioIndex: 1, enabled: true, gain: 1 }
     ])
+  })
 
-    const silence = new Float32Array(16000)
-    expect(estimateSpeechActivityHeuristic(silence, 16000)).toBe(0)
+  it('can solo a muted track without changing the saved or exported mix', () => {
+    const mix = [
+      { audioIndex: 0, enabled: true, gain: 0.63 },
+      { audioIndex: 1, enabled: false, gain: 0 }
+    ]
+    expect(previewAudioMix(mix, 1)).toEqual([
+      { audioIndex: 0, enabled: false, gain: 0.63 },
+      { audioIndex: 1, enabled: true, gain: 1 }
+    ])
+    expect(previewAudioMix(mix, null)).toBe(mix)
+    expect(mix[0].enabled).toBe(true)
+    expect(mix[1].gain).toBe(0)
+  })
+
+  it('requires clear evidence before lowering a track or labeling it as a mic', () => {
+    const tracks = [0, 1].map((audioIndex) => ({
+      streamIndex: audioIndex + 1, audioIndex, codec: 'aac', channels: 1, sampleRate: 48000,
+      title: 'Audio Track ' + (audioIndex + 1)
+    }))
+    for (const ratios of [{} as Record<number, number>, { 0: 0, 1: 0 }, { 0: 0.01, 1: 0 }, { 0: 0.4, 1: 0.42 }]) {
+      const result = classifyObsAudioTracks(tracks, ratios, [])
+      expect(result.analysis.map(t => t.role)).toEqual(['unknown', 'unknown'])
+      expect(result.recommendedAudioMix.map(t => t.gain)).toEqual([1, 1])
+    }
+    for (const voice of [0, 1]) {
+      const result = classifyObsAudioTracks(tracks, { 0: 0, 1: 0, [voice]: 0.25 }, [])
+      expect(result.recommendedCaptionAudioIndex).toBe(voice)
+      expect(result.analysis[voice].role).toBe('mic')
+      expect(result.recommendedAudioMix[voice].gain).toBe(1)
+      expect(result.recommendedAudioMix[1 - voice].gain).toBe(0.63)
+    }
   })
 })
 

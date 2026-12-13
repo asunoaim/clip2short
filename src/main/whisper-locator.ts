@@ -1,9 +1,12 @@
+import SILERO_VAD_MODEL from './silero.json'
 import { existsSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import type { WhisperBackend, WhisperModelId } from '@shared/types'
 import { parseVulkanDevices, selectBestVulkanDevice } from '@shared/whisper-devices'
+
+export { SILERO_VAD_MODEL }
 
 const execFileAsync = promisify(execFile)
 
@@ -39,13 +42,6 @@ export const WHISPER_MODELS: Record<
   }
 }
 
-export const SILERO_VAD_MODEL = {
-  fileName: 'ggml-silero-v6.2.0.bin',
-  sizeBytes: 885_099,
-  sha256: '2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987',
-  url: 'https://huggingface.co/ggml-org/whisper-vad/resolve/9ffd54a1e1ee413ddf265af9913beaf518d1639b/ggml-silero-v6.2.0.bin'
-} as const
-
 export function getWhisperModelsDir(userDataPath?: string): string {
   if (userDataPath) {
     return join(userDataPath, 'whisper-models')
@@ -57,11 +53,12 @@ export function getModelFilePath(modelsDir: string, modelId: WhisperModelId): st
   return join(modelsDir, WHISPER_MODELS[modelId].fileName)
 }
 
-export function getVadModelFilePath(modelsDir: string): string {
-  return join(modelsDir, SILERO_VAD_MODEL.fileName)
+export function getVadModelFilePath(modelsDir: string, resourcesPath?: string): string {
+  const bundled = join(resourcesPath ?? resolve('vendor'), 'speech', SILERO_VAD_MODEL.fileName)
+  return existsSync(bundled) ? bundled : join(modelsDir, SILERO_VAD_MODEL.fileName)
 }
 
-export function listInstalledModels(modelsDir?: string): {
+export function listInstalledModels(modelsDir?: string, resourcesPath?: string): {
   installedModels: WhisperModelId[]
   vadModelInstalled: boolean
 } {
@@ -74,7 +71,7 @@ export function listInstalledModels(modelsDir?: string): {
       installedModels.push(id)
     }
   }
-  const vadModelInstalled = existsSync(getVadModelFilePath(modelsDir))
+  const vadModelInstalled = existsSync(getVadModelFilePath(modelsDir, resourcesPath))
   return { installedModels, vadModelInstalled }
 }
 
@@ -189,7 +186,7 @@ export async function detectWhisperCapabilities(
   userDataPath?: string
 ): Promise<WhisperCapabilities> {
   const modelsDir = userDataPath ? getWhisperModelsDir(userDataPath) : undefined
-  const { installedModels, vadModelInstalled } = listInstalledModels(modelsDir)
+  const { installedModels, vadModelInstalled } = listInstalledModels(modelsDir, resourcesPath)
   const { whisperDir, whisperPath, vadCliPath } = resolveBundledWhisperPaths(resourcesPath)
 
   if (!whisperPath || !whisperDir) {

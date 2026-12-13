@@ -64,7 +64,6 @@ import {
   classifyObsAudioTracks,
   computeCrossCorrelationSnr,
   decodePcm16Wav,
-  estimateSpeechActivityHeuristic,
   type PairwiseCorrelation
 } from '@shared/audio-analysis'
 import { parseWhisperJsonBytes } from '@shared/captions'
@@ -410,9 +409,9 @@ function capsNeedRedetect(caps: EngineCapabilities | null): boolean {
   return !caps || !caps.ffmpegFound || caps.lgplStatus === 'unknown' || Boolean(caps.encoderProbeIncomplete)
 }
 
-function withFreshModelList(caps: EngineCapabilities, userDataPath?: string): EngineCapabilities {
+function withFreshModelList(caps: EngineCapabilities, userDataPath?: string, resourcesPath?: string): EngineCapabilities {
   const modelsDir = userDataPath ? getWhisperModelsDir(userDataPath) : undefined
-  const { installedModels, vadModelInstalled } = listInstalledModels(modelsDir)
+  const { installedModels, vadModelInstalled } = listInstalledModels(modelsDir, resourcesPath)
   return {
     ...caps,
     installedModels,
@@ -439,7 +438,7 @@ async function ensureCapabilities(
       vadCliPath: whisperPaths.vadCliPath
     })
     if (diskCached) {
-      cachedCaps = withFreshModelList(diskCached, userDataPath)
+      cachedCaps = withFreshModelList(diskCached, userDataPath, resourcesPath)
       return cachedCaps
     }
   }
@@ -450,7 +449,7 @@ async function ensureCapabilities(
     if (!cachedCaps!.whisperFound) {
       return detectCapabilitiesOnce(resourcesPath, userDataPath)
     }
-    cachedCaps = withFreshModelList(cachedCaps!, userDataPath)
+    cachedCaps = withFreshModelList(cachedCaps!, userDataPath, resourcesPath)
   }
   return cachedCaps!
 }
@@ -586,7 +585,7 @@ function runAudioPass(jobId: string, ffmpeg: string, input: string, outputs: str
 
 async function prepareImportAudio(
   jobId: string, caps: EngineCapabilities, metadata: ClipMetadata, proxyDir: string,
-  hash: string, cached: CachedAudioMeta | null, userDataPath?: string
+  hash: string, cached: CachedAudioMeta | null, vadModelPath: string | null
 ) {
   const tracks = metadata.audioTracks
   const multi = tracks.length > 1
@@ -655,11 +654,12 @@ async function prepareImportAudio(
       : undefined
     const analysis = cached
       ? {
+          usedSileroVad: cached.usedSileroVad,
           audioAnalysis: cached.audioAnalysis,
           recommendedCaptionAudioIndex: cached.recommendedCaptionAudioIndex,
           recommendedAudioMix: cached.recommendedAudioMix
         }
-      : await analyzeMultiTrackAudio({ jobId, caps, metadata, userDataPath, wavs, duration })
+      : await analyzeMultiTrackAudio({ jobId, caps, metadata, vadModelPath, wavs, duration })
     return { waveformsByTrack, stemResult: { paths, urls }, analysis }
   } finally {
     plan.forEach(cleanup)
@@ -754,7 +754,7 @@ async function handleDetectSpeech(
   const durationSec = endSec - startSec
   if (!Number.isFinite(durationSec) || startSec < 0 || durationSec <= 0 ||
       !Number.isInteger(audioIndex) || audioIndex < 0) throw new Error('Invalid speech selection.')
-  const vadModelPath = getVadModelFilePath(getWhisperModelsDir(userDataPath))
+  const vadModelPath = getVadModelFilePath(getWhisperModelsDir(userDataPath), resourcesPath)
   if (!caps.vadCliPath || !existsSync(vadModelPath)) throw new Error('Speech detector unavailable.')
   sendProgress({ jobId, kind: 'speech', stage: 'Reading audio…', percent: 5, etaSec: null })
   const wavPath = join(tmpdir(), 'clip2short-speech-' + randomUUID() + '.wav')
@@ -786,15 +786,16 @@ async function analyzeMultiTrackAudio(params: {
   metadata: ClipMetadata
   wavs: Map<number, string>
   duration: number
-  userDataPath?: string
+  vadModelPath: string | null
 }): Promise<Pick<
   ImportedClip,
   'audioAnalysis' | 'recommendedCaptionAudioIndex' | 'recommendedAudioMix'
->> {
-  const { jobId, caps, metadata, userDataPath } = params
+> & { usedSileroVad: boolean }> {
+  const { jobId, caps, metadata, vadModelPath } = params
   if (metadata.audioTracks.length <= 1 || !caps.ffmpegPath) {
     const single = classifyObsAudioTracks(metadata.audioTracks, {}, [])
     return {
+      usedSileroVad: false,
       audioAnalysis: single.analysis,
       recommendedCaptionAudioIndex: single.recommendedCaptionAudioIndex,
       recommendedAudioMix: single.recommendedAudioMix
@@ -805,7 +806,6 @@ async function analyzeMultiTrackAudio(params: {
   const analyzeDurationSec = params.duration
   const pcmByIndex = new Map<number, { samples: Float32Array; sampleRate: number }>()
   const speechRatios: Record<number, number> = {}
-  const vadModelPath = userDataPath ? getVadModelFilePath(getWhisperModelsDir(userDataPath)) : null
   const canUseSilero = Boolean(caps.vadCliPath && vadModelPath && existsSync(vadModelPath))
 
   await Promise.all(
@@ -817,26 +817,19 @@ async function analyzeMultiTrackAudio(params: {
         const decoded = decodePcm16Wav(wavBytes)
         pcmByIndex.set(track.audioIndex, decoded)
 
-        let ratio: number | null = null
         if (canUseSilero && caps.vadCliPath && vadModelPath) {
           const ranges = await detectSpeechSegments({
-            jobKey: `${jobId}:vad${track.audioIndex}`,
+            jobKey: jobId + ':vad' + track.audioIndex,
             vadCliPath: caps.vadCliPath,
             vadModelPath,
             wavPath,
             analyzedDurationSec: analyzeDurationSec
-          }).catch(() => null)
-          if (ranges) {
-            const seconds = ranges.reduce((sum, r) => sum + (r.endSec - r.startSec), 0)
-            ratio = Math.min(1, seconds / Math.max(0.5, analyzeDurationSec))
-          }
+          })
+          const seconds = ranges.reduce((sum, r) => sum + (r.endSec - r.startSec), 0)
+          speechRatios[track.audioIndex] = Math.min(1, seconds / Math.max(0.5, analyzeDurationSec))
         }
-        if (ratio === null) {
-          ratio = estimateSpeechActivityHeuristic(decoded.samples, decoded.sampleRate)
-        }
-        speechRatios[track.audioIndex] = ratio
       } catch {
-        speechRatios[track.audioIndex] = 0
+        // A failed scan is unknown. A steady tone can pass simple volume and frequency checks.
       }
     })
   )
@@ -863,8 +856,10 @@ async function analyzeMultiTrackAudio(params: {
     }
   }
 
-  const classified = classifyObsAudioTracks(metadata.audioTracks, speechRatios, pairwise)
+  const complete = analyzeTracks.every((track) => speechRatios[track.audioIndex] !== undefined)
+  const classified = classifyObsAudioTracks(metadata.audioTracks, complete ? speechRatios : {}, pairwise)
   return {
+    usedSileroVad: complete,
     audioAnalysis: classified.analysis,
     recommendedCaptionAudioIndex: classified.recommendedCaptionAudioIndex,
     recommendedAudioMix: classified.recommendedAudioMix
@@ -1245,7 +1240,7 @@ interface CachedProbeMeta {
 }
 
 interface CachedAudioMeta {
-  version: 2
+  version: 3
   trackCount: number
   usedSileroVad: boolean
   waveformsByTrack: Record<number, number[]>
@@ -1304,16 +1299,14 @@ function readCachedAudioMeta(
   try {
     const parsed = JSON.parse(readFileSync(audioMetaPath, 'utf8')) as Partial<CachedAudioMeta>
     if (
-      parsed.version !== 2 ||
+      parsed.version !== 3 ||
       parsed.trackCount !== trackCount ||
       !parsed.waveformsByTrack ||
       typeof parsed.waveformsByTrack !== 'object'
     ) {
       return null
     }
-    // If Silero VAD is now installed and a multi-track clip was previously classified heuristically,
-    // recompute once so the user gets Silero accuracy.
-    if (trackCount > 1 && canUseSilero && !parsed.usedSileroVad) {
+    if (trackCount > 1 && canUseSilero !== parsed.usedSileroVad) {
       return null
     }
     if (trackCount > 0) {
@@ -1392,12 +1385,12 @@ async function handleImport(
     const audioMetaPath = join(proxyDir, `${hash}.audio.json`)
 
     const allTracks = metadata.audioTracks
-    const vadModelPath = userDataPath ? getVadModelFilePath(getWhisperModelsDir(userDataPath)) : null
+    const vadModelPath = userDataPath ? getVadModelFilePath(getWhisperModelsDir(userDataPath), resourcesPath) : null
     const canUseSilero = Boolean(caps.vadCliPath && vadModelPath && existsSync(vadModelPath))
     const cachedAudio = readCachedAudioMeta(audioMetaPath, allTracks.length, canUseSilero)
 
     const protectPaths = new Set<string>([proxyPath, probeMetaPath, audioMetaPath])
-    audio = prepareImportAudio(jobId, caps, metadata, proxyDir, hash, cachedAudio, userDataPath)
+    audio = prepareImportAudio(jobId, caps, metadata, proxyDir, hash, cachedAudio, vadModelPath)
     // The video pass can fail before it reaches the audio handoff.
     void audio.catch(() => {})
 
@@ -1519,9 +1512,9 @@ async function handleImport(
         allTracks.every((t) => Array.isArray(waveformsByTrack[t.audioIndex]) && waveformsByTrack[t.audioIndex].length > 0)
       if (hasAllWaveforms) {
         writeJsonAtomicBestEffort(audioMetaPath, {
-          version: 2,
+          version: 3,
           trackCount: allTracks.length,
-          usedSileroVad: canUseSilero,
+          usedSileroVad: analysis.usedSileroVad,
           waveformsByTrack,
           audioAnalysis: analysis.audioAnalysis,
           recommendedCaptionAudioIndex: analysis.recommendedCaptionAudioIndex,

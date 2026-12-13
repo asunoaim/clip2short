@@ -100,7 +100,7 @@ export class ModelManager {
   private readonly modelsDir: string
   private readonly activeDownloads = new Map<string, ActiveDownload>()
 
-  constructor(userDataPath: string) {
+  constructor(userDataPath: string, private readonly resourcesPath?: string) {
     this.modelsDir = getWhisperModelsDir(userDataPath)
   }
 
@@ -311,7 +311,7 @@ export class ModelManager {
   }
 
   async ensureDetector(jobId: string, onProgress: (progress: JobProgress) => void): Promise<void> {
-    const vadPath = getVadModelFilePath(this.modelsDir)
+    const vadPath = getVadModelFilePath(this.modelsDir, this.resourcesPath)
     if (!existsSync(vadPath)) {
       await this.downloadVerifiedFile({
         key: 'silero-vad',

@@ -32,6 +32,24 @@ $VendorDir  = Join-Path $RepoRoot 'vendor\whisper'
 $WhisperExe = Join-Path $VendorDir 'whisper-cli.exe'
 $VulkanDll  = Join-Path $VendorDir 'ggml-vulkan.dll'
 
+# Keep the detector separate from the signed-off whisper.cpp runtime manifest.
+$detector = Get-Content -LiteralPath (Join-Path $RepoRoot 'src\main\silero.json') -Raw | ConvertFrom-Json
+$speechDir = Join-Path $RepoRoot 'vendor\speech'
+New-Item -ItemType Directory -Force -Path $speechDir | Out-Null
+$model = Join-Path $speechDir $detector.fileName
+if (!(Test-Path -LiteralPath $model) -or (Get-FileHash -LiteralPath $model -Algorithm SHA256).Hash -ne $detector.sha256) {
+  $temp = "$model.part"
+  try {
+    Invoke-WebRequest -UseBasicParsing -Uri $detector.url -OutFile $temp
+    if ((Get-FileHash -LiteralPath $temp -Algorithm SHA256).Hash -ne $detector.sha256) {
+      throw 'Speech detector checksum mismatch.'
+    }
+    Move-Item -LiteralPath $temp -Destination $model -Force
+  } finally {
+    Remove-Item -LiteralPath $temp -Force -ErrorAction SilentlyContinue
+  }
+}
+
 function Test-HasExpectedBundle {
   if (!(Test-Path -LiteralPath $WhisperExe)) { return $false }
   if ($Backend -eq 'vulkan' -and !(Test-Path -LiteralPath $VulkanDll)) { return $false }
