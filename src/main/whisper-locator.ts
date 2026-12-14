@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
-import type { WhisperBackend, WhisperModelId } from '@shared/types'
+import { SPEECH_MODELS, type WhisperBackend, type WhisperModelId } from '@shared/types'
 import { parseVulkanDevices, selectBestVulkanDevice } from '@shared/whisper-devices'
 
 export { SILERO_VAD_MODEL }
@@ -23,19 +23,15 @@ export const WHISPER_MODELS: Record<
   }
 > = {
   'small-q5_1': {
-    id: 'small-q5_1',
-    label: 'Small',
+    ...SPEECH_MODELS['small-q5_1'],
     fileName: 'ggml-small-q5_1.bin',
-    sizeBytes: 190_085_487,
     sha256: 'ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb',
     url: 'https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-small-q5_1.bin',
     dtwPreset: 'small'
   },
   'large-v3-turbo-q5_0': {
-    id: 'large-v3-turbo-q5_0',
-    label: 'Turbo',
+    ...SPEECH_MODELS['large-v3-turbo-q5_0'],
     fileName: 'ggml-large-v3-turbo-q5_0.bin',
-    sizeBytes: 574_041_195,
     sha256: '394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2',
     url: 'https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-large-v3-turbo-q5_0.bin',
     dtwPreset: 'large.v3.turbo'

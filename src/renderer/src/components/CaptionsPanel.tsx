@@ -1,8 +1,9 @@
-import { memo, useState } from 'react'
-import { AlertTriangle, ChevronDown, Download, RefreshCw, Subtitles } from 'lucide-react'
-import { Collapsible } from '@base-ui/react/collapsible'
+import { Activity, memo, useState } from 'react'
+import { AlertTriangle, Download, RefreshCw, Subtitles } from 'lucide-react'
+import { navigateOptions } from '@renderer/lib/editorKeys'
 import {
   CAPTION_LANGUAGE_OPTIONS,
+  SPEECH_MODELS,
   type AudioTrackAnalysis,
   type AudioTrackInfo,
   type CaptionDocument,
@@ -25,6 +26,10 @@ import { TranscriptEditor } from './TranscriptEditor'
 const LANGUAGE_OPTIONS: ReadonlyArray<{ value: CaptionLanguage; label: string }> =
   CAPTION_LANGUAGE_OPTIONS
 
+const models = Object.values(SPEECH_MODELS).map(model => ({
+  ...model, size: Math.round(model.sizeBytes / 1_000_000)
+}))
+
 interface CaptionsPanelProps {
   capabilities: EngineCapabilities | null
   layoutMode: LayoutMode
@@ -34,6 +39,8 @@ interface CaptionsPanelProps {
   captionLanguage: CaptionLanguage
   activeModelId: WhisperModelId
   captionDoc: CaptionDocument | null
+  autoCaptions: boolean
+  onAutoCaptionsChange: (enabled: boolean) => void
   captionStyle: CaptionStyleConfig
   replacedEditsNote: boolean
   trimOutsideTranscript: boolean
@@ -70,6 +77,8 @@ export const CaptionsPanel = memo(function CaptionsPanel({
   captionLanguage,
   activeModelId,
   captionDoc,
+  autoCaptions,
+  onAutoCaptionsChange,
   captionStyle,
   replacedEditsNote,
   trimOutsideTranscript,
@@ -96,7 +105,7 @@ export const CaptionsPanel = memo(function CaptionsPanel({
   onMergeWordWithNext,
   onSplitWord
 }: CaptionsPanelProps) {
-  const [styleOpen, setStyleOpen] = useState(true)
+  const [view, setView] = useState<'Transcript' | 'Style' | 'Speech'>('Transcript')
 
   const installedModels = capabilities?.installedModels ?? []
   const hasAnyModel = installedModels.length > 0
@@ -109,7 +118,7 @@ export const CaptionsPanel = memo(function CaptionsPanel({
       <div className="flex flex-1 flex-col items-center justify-center p-4 text-center">
         <Subtitles className="size-5 text-[var(--text-muted)]" strokeWidth={1.5} />
         <p className="mt-2 text-[12px] text-[var(--text-secondary)]">
-          This clip has no audio stream to transcribe.
+          This recording has no audio track. Open a recording with speech to add captions.
         </p>
       </div>
     )
@@ -130,13 +139,14 @@ export const CaptionsPanel = memo(function CaptionsPanel({
 
   if (!hasAnyModel) {
     return (
-      <div className="flex flex-col gap-3 rounded-md border border-[var(--border-hairline)] bg-[var(--surface-backdrop)] p-3">
+      <div className="flex min-h-0 flex-col gap-3 overflow-y-auto rounded-md border border-[var(--border-hairline)] bg-[var(--surface-backdrop)] p-3">
         <div>
           <div className="text-[13px] font-medium text-[var(--text-primary)]">
-            Set up local auto-captions
+            Optional captions
           </div>
           <p className="mt-1 text-pretty text-[12px] text-[var(--text-secondary)]">
-            Download the speech model once. Everything stays offline on your PC.
+            Start with Small for a shorter download. Try Turbo if Small misses words.
+            Either model transcribes this selection on your PC. Your recording stays here.
           </p>
         </div>
 
@@ -170,21 +180,16 @@ export const CaptionsPanel = memo(function CaptionsPanel({
           </div>
         ) : (
           <div className="flex flex-col gap-1.5">
-            <button
-              type="button"
-              onClick={() => onDownloadModel('small-q5_1')}
-              className="pressable inline-flex h-8 w-full items-center justify-center gap-1.5 rounded border border-[var(--border-strong)] bg-[var(--surface-raised)] px-3 text-[12px] font-medium text-[var(--text-primary)] hover:bg-[var(--surface-hover)]"
-            >
-              <Download className="size-3.5" strokeWidth={1.5} />
-              <span>Download Small (190 MB)</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => onDownloadModel('large-v3-turbo-q5_0')}
-              className="pressable inline-flex h-7 w-full items-center justify-center gap-1.5 rounded border border-[var(--border-hairline)] bg-transparent px-3 text-[12px] text-[var(--text-secondary)] hover:bg-[var(--surface-raised)] hover:text-[var(--text-primary)]"
-            >
-              <span>Download Turbo (574 MB)</span>
-            </button>
+            {models.map(model => (
+              <button key={model.id} type="button" onClick={() => onDownloadModel(model.id)}
+                className={cn('pressable inline-flex h-8 w-full items-center justify-center gap-1.5 rounded border px-3 text-[12px]',
+                  model.id === 'small-q5_1'
+                    ? 'border-[var(--border-strong)] bg-[var(--surface-raised)] font-medium text-[var(--text-primary)] hover:bg-[var(--surface-hover)]'
+                    : 'border-[var(--border-hairline)] text-[var(--text-secondary)] hover:bg-[var(--surface-raised)] hover:text-[var(--text-primary)]')}>
+                <Download className="size-3.5" strokeWidth={1.5} />
+                <span>Download {model.label} ({model.size} MB)</span>
+              </button>
+            ))}
           </div>
         )}
 
@@ -201,165 +206,69 @@ export const CaptionsPanel = memo(function CaptionsPanel({
   const isTranscribing = transcribeProgress !== null
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overflow-x-hidden">
-      {/* Compact controls header */}
-      <div className="flex shrink-0 flex-col gap-2">
-        <div className="flex items-center justify-between gap-2">
-          <button
-            type="button"
-            role="switch"
-            aria-checked={captionStyle.enabled}
-            onClick={() => onStyleCommit({ ...captionStyle, enabled: !captionStyle.enabled })}
-            className="flex items-center gap-2 text-[12px] font-medium text-[var(--text-primary)]"
-          >
-            <span
-              className={cn(
-                'inline-flex h-4 w-7 items-center rounded-full border p-0.5 transition-colors',
-                captionStyle.enabled
-                  ? 'border-[var(--accent)] bg-[var(--accent)]'
-                  : 'border-[var(--border-strong)] bg-[var(--surface-raised)]'
-              )}
-            >
-              <span
-                className={cn(
-                  'size-2.5 rounded-full bg-[var(--text-primary)] transition-transform',
-                  captionStyle.enabled ? 'translate-x-3' : 'translate-x-0'
-                )}
-              />
-            </span>
-            <span>Show Captions</span>
-          </button>
-
-          <button
-            type="button"
-            disabled={preparing || isTranscribing || isDownloading}
-            onClick={onRetranscribe}
-            title="Re-transcribe trimmed section"
-            className="pressable inline-flex h-7 items-center gap-1 rounded border border-[var(--border-hairline)] px-2 text-[12px] text-[var(--text-secondary)] hover:bg-[var(--surface-raised)] hover:text-[var(--text-primary)] disabled:opacity-45"
-          >
-            <RefreshCw className="size-3" strokeWidth={1.5} />
-            <span>{captionDoc ? 'Re-run' : 'Transcribe'}</span>
-          </button>
-        </div>
-
-        {replacedEditsNote && (
-          <p
-            role="status"
-            className="rounded border border-[var(--border-hairline)] bg-[var(--surface-backdrop)] px-2 py-1.5 text-pretty text-[12px] text-[var(--text-secondary)]"
-          >
-            New captions replaced your text edits. Press Ctrl+Z to get them back.
-          </p>
-        )}
-
-        {trimOutsideTranscript && captionDoc && (
-          <div className="flex items-center justify-between gap-2 rounded border border-[var(--warning)]/40 bg-[var(--surface-backdrop)] px-2 py-1.5 text-[12px]">
-            <div className="flex min-w-0 items-center gap-1.5 text-[var(--text-secondary)]">
-              <AlertTriangle className="size-3.5 shrink-0 text-[var(--warning)]" strokeWidth={1.5} />
-              <span className="text-pretty tabular-nums">
-                Captions only cover {formatCompactDuration(captionDoc.transcribedRange.startSec)}–
-                {formatCompactDuration(captionDoc.transcribedRange.endSec)}
-              </span>
-            </div>
-            <button
-              type="button"
-              disabled={preparing}
-              onClick={onRetranscribe}
-              className="pressable shrink-0 rounded disabled:opacity-45 bg-[var(--surface-raised)] px-2 py-0.5 font-medium text-[var(--text-primary)] hover:bg-[var(--surface-hover)]"
-            >
-              Transcribe trim
-            </button>
-          </div>
-        )}
-
-        <div className="grid min-w-0 grid-cols-2 gap-1.5">
-          <label className="flex min-w-0 flex-col gap-1">
-            <span className="text-[12px] text-[var(--text-muted)]">Language</span>
-            <select
-              value={captionLanguage}
-              onChange={(e) => {
-                onSelectLanguage(e.target.value as CaptionLanguage)
-                e.currentTarget.blur()
-              }}
-              className="h-7 w-full min-w-0 rounded border border-[var(--border-hairline)] bg-[var(--surface-raised)] px-2 text-[12px] text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
-            >
-              {LANGUAGE_OPTIONS.map((opt) => (
-                <option key={opt.value} value={opt.value}>
-                  {opt.label}
-                </option>
-              ))}
-            </select>
+    <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto overflow-x-hidden">
+      <div className="shrink-0 text-[12px] text-[var(--text-primary)]">
+        <div className="flex min-h-7 items-center justify-between gap-1">
+          <label className="flex min-h-7 items-center gap-2">
+            <input type="checkbox" className="size-4 accent-[var(--accent)]" checked={captionStyle.enabled}
+              onChange={e => onStyleCommit({ ...captionStyle, enabled: e.target.checked })} />
+            Include in this Short
           </label>
-
-          <div className="flex flex-col gap-1">
-            <span className="text-[12px] text-[var(--text-muted)]">Model</span>
-            <div className="grid h-7 grid-cols-2 rounded border border-[var(--border-hairline)] bg-[var(--surface-backdrop)] p-0.5">
-              {(
-                [
-                  { id: 'small-q5_1', label: 'Small' },
-                  { id: 'large-v3-turbo-q5_0', label: 'Turbo' }
-                ] as const
-              ).map((m) => {
-                const installed = installedModels.includes(m.id)
-                const active = activeModelId === m.id
-                return (
-                  <button
-                    key={m.id}
-                    type="button"
-                    disabled={isDownloading}
-                    title={
-                      installed
-                        ? `Use ${m.label} model`
-                        : `Download and switch to ${m.label} model`
-                    }
-                    onClick={() => onSelectModel(m.id)}
-                    className={cn(
-                      'inline-flex items-center justify-center gap-1 rounded text-[12px] font-medium transition-colors',
-                      active
-                        ? 'bg-[var(--surface-raised)] text-[var(--text-primary)]'
-                        : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-                    )}
-                  >
-                    <span>{m.label}</span>
-                    {!installed && <Download className="size-3 shrink-0 opacity-75" strokeWidth={1.5} />}
-                  </button>
-                )
-              })}
-            </div>
-          </div>
+          <button type="button" disabled={preparing || isTranscribing || isDownloading}
+            onClick={onRetranscribe} title="Transcribe the current selection"
+            className="inline-flex h-7 items-center gap-1 rounded border border-[var(--border-hairline)] px-2 text-[var(--text-secondary)] hover:bg-[var(--surface-raised)] disabled:opacity-45">
+            <RefreshCw className="size-3" strokeWidth={1.5} />
+            {captionDoc ? 'Re-run' : 'Transcribe'}
+          </button>
         </div>
-
-        {audioTracks.length >= 2 && (() => {
-          const activeTrack = audioTracks.find((t) => t.audioIndex === captionSourceIndex)
-          const activeRole = audioAnalysis?.find((a) => a.audioIndex === captionSourceIndex)?.role
-          const activeTag = activeRole === 'mic' ? ' (Mic)' : activeRole === 'master' ? ' (Master)' : ''
-          const activeTitle = activeTrack ? `${activeTrack.title}${activeTag}` : undefined
-          return (
-            <label className="flex min-w-0 flex-col gap-1">
-              <span className="text-[12px] text-[var(--text-muted)]">Caption Source</span>
-              <select
-                value={captionSourceIndex}
-                title={activeTitle}
-                onChange={(e) => {
-                  onSelectCaptionSource(Number(e.target.value))
-                  e.currentTarget.blur()
-                }}
-                className="h-7 w-full min-w-0 max-w-full rounded border border-[var(--border-hairline)] bg-[var(--surface-raised)] px-2 text-[12px] text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
-              >
-                {audioTracks.map((t) => {
-                  const role = audioAnalysis?.find((a) => a.audioIndex === t.audioIndex)?.role
-                  const tag = role === 'mic' ? ' (Mic)' : role === 'master' ? ' (Master)' : ''
-                  return (
-                    <option key={t.audioIndex} value={t.audioIndex}>
-                      {t.title}
-                      {tag}
-                    </option>
-                  )
-                })}
-              </select>
-            </label>
-          )
-        })()}
+        <label className="flex min-h-7 items-center gap-2 text-[var(--text-secondary)]"
+          title="Generate and include captions for new recordings and Add Short. Drafts and duplicates keep their own settings.">
+          <input type="checkbox" className="size-4 accent-[var(--accent)]" checked={autoCaptions}
+            onChange={e => onAutoCaptionsChange(e.target.checked)} />
+          Auto-caption new clips and Shorts
+        </label>
       </div>
+      <div role="tablist" aria-label="Caption tools" onKeyDown={navigateOptions}
+        className="grid h-8 shrink-0 grid-cols-3 rounded border border-[var(--border-hairline)] bg-[var(--surface-backdrop)] p-0.5">
+        {(['Transcript', 'Style', 'Speech'] as const).map(tool => (
+          <button key={tool} type="button" role="tab" aria-selected={view === tool} tabIndex={view === tool ? 0 : -1}
+            onClick={() => setView(tool)}
+            className={cn('rounded text-[12px]', view === tool
+              ? 'bg-[var(--surface-raised)] text-[var(--text-primary)]'
+              : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]')}>
+            {tool}
+          </button>
+        ))}
+      </div>
+
+      {replacedEditsNote && (
+        <p
+          role="status"
+          className="shrink-0 rounded border border-[var(--border-hairline)] bg-[var(--surface-backdrop)] px-2 py-1.5 text-pretty text-[12px] text-[var(--text-secondary)]"
+        >
+          New captions replaced your text edits. Press Ctrl+Z to get them back.
+        </p>
+      )}
+
+      {trimOutsideTranscript && captionDoc && (
+        <div className="flex shrink-0 items-center justify-between gap-2 rounded border border-[var(--warning)]/40 bg-[var(--surface-backdrop)] px-2 py-1.5 text-[12px]">
+          <div className="flex min-w-0 items-center gap-1.5 text-[var(--text-secondary)]">
+            <AlertTriangle className="size-3.5 shrink-0 text-[var(--warning)]" strokeWidth={1.5} />
+            <span className="text-pretty tabular-nums">
+              Captions only cover {formatCompactDuration(captionDoc.transcribedRange.startSec)}–
+              {formatCompactDuration(captionDoc.transcribedRange.endSec)}
+            </span>
+          </div>
+          <button
+            type="button"
+            disabled={preparing}
+            onClick={onRetranscribe}
+            className="pressable shrink-0 rounded disabled:opacity-45 bg-[var(--surface-raised)] px-2 py-0.5 font-medium text-[var(--text-primary)] hover:bg-[var(--surface-hover)]"
+          >
+            Transcribe trim
+          </button>
+        </div>
+      )}
 
       {/* Active download or transcription progress */}
       {(modelDownloadProgress || transcribeProgress) && (
@@ -405,20 +314,88 @@ export const CaptionsPanel = memo(function CaptionsPanel({
         </div>
       )}
 
-      {/* Collapsible Style & Position drawer */}
-      <Collapsible.Root
-        open={styleOpen}
-        onOpenChange={setStyleOpen}
-        className="shrink-0 border-t border-[var(--border-hairline)] pt-2.5"
-      >
-        <Collapsible.Trigger className="flex h-7 w-full items-center justify-between text-[12px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]">
-          <span>Style & Position</span>
-          <ChevronDown
-            className={cn('size-3.5 transition-transform', styleOpen ? 'rotate-180' : '')}
-            strokeWidth={1.5}
-          />
-        </Collapsible.Trigger>
-        <Collapsible.Panel className="mt-2 flex flex-col gap-2">
+      {view === 'Speech' && (
+        <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto pr-1">
+          <div className="flex min-w-0 flex-col gap-2">
+            <label className="flex min-w-0 flex-col gap-1">
+              <span className="text-[12px] text-[var(--text-muted)]">Language</span>
+              <select
+                disabled={preparing || isDownloading || isTranscribing}
+                value={captionLanguage}
+                onChange={(e) => {
+                  onSelectLanguage(e.target.value as CaptionLanguage)
+                }}
+                className="h-7 w-full min-w-0 rounded border border-[var(--border-hairline)] bg-[var(--surface-raised)] px-2 text-[12px] text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
+              >
+                {LANGUAGE_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.value === 'auto' ? 'Detect language' : opt.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <div className="flex flex-col gap-1 text-[12px] text-[var(--text-muted)]">
+              <span>Speech model</span>
+              <div className="grid grid-cols-2 gap-1.5">
+                {models.map(model => {
+                  const installed = installedModels.includes(model.id)
+                  const active = activeModelId === model.id && installed
+                  return (
+                    <button type="button" key={model.id} aria-pressed={active}
+                      disabled={preparing || isDownloading || isTranscribing}
+                      onClick={() => onSelectModel(model.id)}
+                      className={cn('flex min-h-8 items-center justify-center gap-1 rounded border tabular-nums disabled:opacity-45',
+                        active ? 'border-[var(--accent)] bg-[var(--surface-raised)] text-[var(--text-primary)]'
+                          : 'border-[var(--border-hairline)] text-[var(--text-secondary)] hover:bg-[var(--surface-hover)]')}>
+                      {!installed && <Download className="size-3.5" strokeWidth={1.5} />}
+                      {model.label}{!installed && ' ' + model.size + ' MB'}
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+          </div>
+          {audioTracks.length >= 2 && (() => {
+            const activeTrack = audioTracks.find((t) => t.audioIndex === captionSourceIndex)
+            const activeRole = audioAnalysis?.find((a) => a.audioIndex === captionSourceIndex)?.role
+            const activeTag = activeRole === 'mic' ? ' (Mic)' : activeRole === 'master' ? ' (Master)' : ''
+            const activeTitle = activeTrack ? `${activeTrack.title}${activeTag}` : undefined
+            return (
+              <label className="flex min-w-0 flex-col gap-1">
+                <span className="text-[12px] text-[var(--text-muted)]">Speech track</span>
+                <select
+                  disabled={preparing || isDownloading || isTranscribing}
+                  value={captionSourceIndex}
+                  title={activeTitle}
+                  onChange={(e) => {
+                    onSelectCaptionSource(Number(e.target.value))
+                  }}
+                  className="h-7 w-full min-w-0 max-w-full rounded border border-[var(--border-hairline)] bg-[var(--surface-raised)] px-2 text-[12px] text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
+                >
+                  {audioTracks.map((t) => {
+                    const role = audioAnalysis?.find((a) => a.audioIndex === t.audioIndex)?.role
+                    const tag = role === 'mic' ? ' (Mic)' : role === 'master' ? ' (Master)' : ''
+                    return (
+                      <option key={t.audioIndex} value={t.audioIndex}>
+                        {t.title}
+                        {tag}
+                      </option>
+                    )
+                  })}
+                </select>
+              </label>
+            )
+          })()}
+          <p className="text-pretty text-[12px] text-[var(--text-secondary)]">
+            Clip2Short listens for the language unless you pick one. Changing the language or model
+            transcribes this selection again on your PC. A download starts only if the button shows a size.
+          </p>
+        </div>
+      )}
+
+      {view === 'Style' && (
+        <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto pr-1">
           <div className="grid grid-cols-4 gap-1">
             {(['pop', 'pill', 'bold', 'comic'] as CaptionStyleId[]).map((id) => {
               const meta = CAPTION_STYLES[id]
@@ -426,6 +403,7 @@ export const CaptionsPanel = memo(function CaptionsPanel({
               return (
                 <button
                   key={id}
+                  aria-pressed={active}
                   type="button"
                   onClick={() =>
                     onStyleCommit({
@@ -435,13 +413,17 @@ export const CaptionsPanel = memo(function CaptionsPanel({
                     })
                   }
                   className={cn(
-                    'pressable h-7 rounded border text-[12px] font-medium',
+                    'h-8 rounded border text-[15px]',
                     active
                       ? 'border-[var(--accent)] bg-[var(--surface-raised)] text-[var(--text-primary)]'
                       : 'border-[var(--border-hairline)] text-[var(--text-secondary)] hover:bg-[var(--surface-raised)]'
                   )}
                 >
-                  {meta.label}
+                  <span style={{
+                    fontFamily: meta.fontFamily, fontWeight: meta.fontWeight,
+                    color: id === 'pill' ? undefined : meta.defaultHighlight,
+                    backgroundColor: id === 'pill' ? meta.defaultHighlight : undefined
+                  }} className="rounded px-1 text-[var(--text-primary)]">{meta.label}</span>
                 </button>
               )
             })}
@@ -456,6 +438,7 @@ export const CaptionsPanel = memo(function CaptionsPanel({
                 return (
                   <button
                     key={swatch.color}
+                    aria-pressed={selected}
                     type="button"
                     aria-label={`Highlight ${swatch.label}`}
                     onClick={() => onStyleCommit({ ...captionStyle, highlightColor: swatch.color })}
@@ -498,12 +481,13 @@ export const CaptionsPanel = memo(function CaptionsPanel({
             onCommit={(v) => onStyleCommit({ ...captionStyle, fontScale: v })}
           />
 
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-1">
-              <span className="mr-1 text-[12px] text-[var(--text-secondary)]">Words</span>
+              <span className="mr-1 text-[12px] text-[var(--text-secondary)]">Words per caption</span>
               {([2, 3, 4] as const).map((count) => (
                 <button
                   key={count}
+                  aria-pressed={captionStyle.maxWordsPerCue === count}
                   type="button"
                   onClick={() => onStyleCommit({ ...captionStyle, maxWordsPerCue: count })}
                   className={cn(
@@ -531,44 +515,40 @@ export const CaptionsPanel = memo(function CaptionsPanel({
                   : 'border-[var(--border-hairline)] text-[var(--text-secondary)] hover:bg-[var(--surface-raised)]'
               )}
             >
-              AA
+              All caps
             </button>
           </div>
-        </Collapsible.Panel>
-      </Collapsible.Root>
-
-      {/* Dedicated scrollable Transcript Editor */}
-      {captionDoc ? (
-        <div className="flex min-h-[140px] flex-1 flex-col border-t border-[var(--border-hairline)] pt-2.5">
-          <TranscriptEditor
-            doc={captionDoc}
-            trim={trim}
-            playbackClock={playbackClock}
-            isPlaying={isPlaying}
-            onSeek={onSeek}
-            onPauseForEdit={onPauseForEdit}
-            onEditWord={onEditWord}
-            onToggleDeleteWord={onToggleDeleteWord}
-            onMergeWordWithNext={onMergeWordWithNext}
-            onSplitWord={onSplitWord}
-          />
         </div>
-      ) : (
-        !isTranscribing && (
-          <div className="flex flex-1 flex-col items-center justify-center rounded-md border border-[var(--border-hairline)] bg-[var(--surface-backdrop)] p-4 text-center">
-            <p className="text-[12px] text-[var(--text-secondary)]">{preparing ? 'Waiting for preview…' : 'Ready to transcribe.'}</p>
-            <button
-              type="button"
-              disabled={preparing}
-              onClick={onRetranscribe}
-              className="pressable mt-2 inline-flex disabled:opacity-45 h-7 items-center gap-1.5 rounded border border-[var(--border-strong)] bg-[var(--surface-raised)] px-3 text-[12px] font-medium text-[var(--text-primary)] hover:bg-[var(--surface-hover)]"
-            >
-              <Subtitles className="size-3.5" strokeWidth={1.5} />
-              <span>Generate Captions</span>
-            </button>
-          </div>
-        )
       )}
+
+      <Activity mode={view === 'Transcript' ? 'visible' : 'hidden'}>
+        {captionDoc && isTranscribing ? (
+          <p role="status" className="mx-2 text-pretty text-[12px] text-[var(--text-secondary)]">
+            Updating the transcript. Cancel to keep editing the current words.
+          </p>
+        ) : captionDoc ? (
+          <div className="flex min-h-[214px] flex-1 flex-col">
+            <TranscriptEditor
+              doc={captionDoc}
+              trim={trim}
+              playbackClock={playbackClock}
+              isPlaying={isPlaying}
+              onSeek={onSeek}
+              onPauseForEdit={onPauseForEdit}
+              onEditWord={onEditWord}
+              onToggleDeleteWord={onToggleDeleteWord}
+              onMergeWordWithNext={onMergeWordWithNext}
+              onSplitWord={onSplitWord}
+            />
+          </div>
+        ) : (
+          !isTranscribing && !isDownloading && (
+            <p className="my-auto px-3 text-center text-pretty text-[12px] text-[var(--text-secondary)]">
+              {preparing ? 'Waiting for preview…' : 'Choose Transcribe to create captions for this selection.'}
+            </p>
+          )
+        )}
+      </Activity>
     </div>
   )
 })

@@ -78,6 +78,17 @@ describe('clip sessions', () => {
     expect(matchingTranscript([{ ...rows[0], edit: edited }], fresh, 'small-q5_1')).toBeNull()
   })
 
+  it('reuses matching words without changing the saved caption choice for either Short', () => {
+    const off = { ...session, captionStyle: { ...session.captionStyle, enabled: false } }
+    const rows = [{ id: 'one', name: 'Intro', edit: session }]
+    expect(matchingTranscript(rows, { ...off, captions: null }, 'small-q5_1')).toBe(session.captions)
+    const saved = { ...off, shorts: { id: 'two', name: 'Finish', before: rows, after: [] } }
+    const restored = sanitizeSession(JSON.parse(JSON.stringify(saved)), 'clip.mkv')
+    expect(restored?.captionStyle.enabled).toBe(false)
+    expect(restored?.captions).toEqual(session.captions)
+    expect(restored?.shorts?.before[0].edit.captionStyle.enabled).toBe(true)
+  })
+
   it('survives a round trip and always uses the current file path', () => {
     const back = sanitizeSession(JSON.parse(JSON.stringify(session)), 'D:\\rec\\clip1.mp4')
     expect(back).toEqual({ ...session, metadata: { ...session.metadata, filePath: 'D:\\rec\\clip1.mp4' } })

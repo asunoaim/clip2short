@@ -1,5 +1,5 @@
 import { captionExportIssue, type NamedShort, type ShortEdit } from '@shared/session'
-import { insideCut } from '@shared/pauses'
+import { inCaptionRange } from '@shared/captions'
 import type { ClipMetadata, ExportRequest, ExportResult } from '@shared/types'
 
 export type RowStatus =
@@ -18,8 +18,7 @@ export function captionSummary(edit: Pick<ShortEdit, 'captions' | 'captionStyle'
   if (issue === 'partial') return 'Partial captions'
   if (!edit.captionStyle.enabled || !edit.captions) return 'Captions off'
   const { trim } = edit
-  const visible = edit.captions.words.some(word => !word.deleted && word.startSec < trim.endSec &&
-    word.endSec > trim.startSec && !insideCut(trim.pauses?.cuts ?? [], word))
+  const visible = edit.captions.words.some(word => !word.deleted && inCaptionRange(word, trim))
   return visible ? 'Captions on' : 'No caption words in range'
 }
 

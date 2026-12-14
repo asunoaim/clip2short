@@ -9,7 +9,7 @@ import type {
   TrimRange,
   WhisperModelId
 } from './types'
-import { isCaptionLanguage } from './types'
+import { isCaptionLanguage, SPEECH_MODELS } from './types'
 import { sanitizeStoredLayout } from './framing-memory'
 import { validPauseEdit } from './pauses'
 import { sanitizeCaptionStyle } from './captions'
@@ -57,7 +57,7 @@ export interface ShortEdit {
   bitrateMbps: number
 }
 
-const MODELS = new Set<WhisperModelId>(['small-q5_1', 'large-v3-turbo-q5_0'])
+const MODELS = new Set(Object.keys(SPEECH_MODELS))
 
 type Raw = Record<string, unknown>
 const isObj = (v: unknown): v is Raw => Boolean(v) && typeof v === 'object' && !Array.isArray(v)

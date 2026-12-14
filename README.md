@@ -42,6 +42,14 @@ Keep the list open while the app saves each video. You can cancel a waiting or r
 
 Choose **Show in folder** to find a finished video. If a name already exists, the app adds a number. **Export Short** and Ctrl+E still export only the active Short.
 
+## Edit captions
+
+Open **Captions** and download one speech model. Small uses less space. Try Turbo if Small misses words. Both run on your PC. Under **Speech**, pick a language if automatic detection gets it wrong. Switching models or languages transcribes the selection again.
+
+**Include in this Short** controls the preview and the exported video. Turn it off to keep your words for later. **Auto-caption new clips and Shorts** sets the starting choice for a new recording or **Add Short**. Drafts and duplicates keep their own choice. Applying a preset changes the style and keeps that choice.
+
+Double-click a word to correct it. Check words with a dotted underline. **Hide text** keeps the audio. Select a long word and choose **Split**, or choose **Merge** and select a neighbor. Check the preview before pressing **OK**.
+
 ## Check the microphone
 
 Use the headphones beside a track to hear it alone during playback. Click again to hear the full mix. Solo only affects the preview. Volume and mute also change the saved video. Choose **Restore starting mix** to undo all level and mute changes. The microphone button selects the track for captions and new pause scans. The app remembers your choice for that recording.

@@ -22,7 +22,7 @@ interface Props {
   setUnchecked: Dispatch<SetStateAction<Set<string>>>
   onReviewCaptions: () => void
   fresh: () => ShortEdit
-  onChange: (rows: NamedShort[], index: number, edited: boolean) => void
+  onChange: (rows: NamedShort[], index: number, edited: boolean, isFresh?: boolean) => void
   onClose: () => void
   onBusy: (busy: boolean) => void
   onComplete: () => Promise<void>
@@ -76,8 +76,8 @@ export function ShortsDialog({
     }
   }
 
-  function edit(next: NamedShort[], index: number) {
-    if (next !== rows || index !== active) onChange(next, index, next !== rows)
+  function edit(next: NamedShort[], index: number, isFresh = false) {
+    if (next !== rows || index !== active) onChange(next, index, next !== rows, isFresh)
     onClose()
   }
 
@@ -86,7 +86,7 @@ export function ShortsDialog({
     let name = base
     let n = 2
     while (rows.some(row => row.name === name)) name = base + ' ' + n++
-    edit([...rows, { id: crypto.randomUUID(), name, edit: source ? structuredClone(source.edit) : fresh() }], rows.length)
+    edit([...rows, { id: crypto.randomUUID(), name, edit: source ? structuredClone(source.edit) : fresh() }], rows.length, !source)
   }
 
   return (

@@ -42,6 +42,8 @@ interface InspectorProps {
   captionLanguage: CaptionLanguage
   activeModelId: WhisperModelId
   captionDoc: CaptionDocument | null
+  autoCaptions: boolean
+  onAutoCaptionsChange: (enabled: boolean) => void
   captionStyle: CaptionStyleConfig
   replacedEditsNote: boolean
   trimOutsideTranscript: boolean
@@ -113,6 +115,8 @@ export const Inspector = memo(function Inspector({
   captionLanguage,
   activeModelId,
   captionDoc,
+  autoCaptions,
+  onAutoCaptionsChange,
   captionStyle,
   replacedEditsNote,
   trimOutsideTranscript,
@@ -188,18 +192,7 @@ export const Inspector = memo(function Inspector({
   }
 
   const bgCaptionProgress = modelDownloadProgress ?? transcribeProgress
-  const needsModelSetup =
-    !bgCaptionProgress &&
-    audioTracks.length > 0 &&
-    Boolean(capabilities?.whisperFound) &&
-    (capabilities?.installedModels.length ?? 0) === 0
-  const showCaptionStatus =
-    !bgCaptionProgress && (needsModelSetup || (trimOutsideTranscript && captionStyle.enabled))
-  const captionsAttentionTitle = needsModelSetup
-    ? 'Set up local speech model for auto-captions'
-    : trimOutsideTranscript && captionStyle.enabled
-      ? 'Trim extends past transcribed captions'
-      : undefined
+  const showCaptionStatus = !bgCaptionProgress && trimOutsideTranscript && captionStyle.enabled
 
   return (
     <aside className="flex w-72 shrink-0 flex-col border-l border-[var(--border-hairline)] bg-[var(--surface-base)] p-3">
@@ -229,7 +222,7 @@ export const Inspector = memo(function Inspector({
           role="tab"
           tabIndex={activeTab === 'captions' ? 0 : -1}
           aria-selected={activeTab === 'captions'}
-          title={captionsAttentionTitle}
+          title={showCaptionStatus ? 'Trim extends past transcribed captions' : undefined}
           onClick={() => onSelectTab('captions')}
           className={cn(
             'flex items-center justify-center gap-1.5 rounded text-[12px] font-medium transition-colors',
@@ -245,9 +238,7 @@ export const Inspector = memo(function Inspector({
             </span>
           )}
           {showCaptionStatus && (
-            <span className={needsModelSetup ? 'text-[var(--text-muted)]' : 'text-[var(--warning)]'}>
-              {needsModelSetup ? 'Set up' : 'Partial'}
-            </span>
+            <span className="text-[var(--warning)]">Partial</span>
           )}
         </button>
       </div>
@@ -263,6 +254,8 @@ export const Inspector = memo(function Inspector({
           captionLanguage={captionLanguage}
           activeModelId={activeModelId}
           captionDoc={captionDoc}
+          autoCaptions={autoCaptions}
+          onAutoCaptionsChange={onAutoCaptionsChange}
           captionStyle={captionStyle}
           replacedEditsNote={replacedEditsNote}
           trimOutsideTranscript={trimOutsideTranscript}
