@@ -2,7 +2,7 @@
 
 Turn widescreen gameplay into vertical clips for Shorts, Reels or TikTok. Keep your facecam in frame, balance your mic and game audio, and add captions. Your recordings stay on your computer. Exports have no watermark.
 
-**[Download Clip2Short](https://github.com/asunoaim/clip2short/releases/download/v0.2.0/Clip2Short-Setup-0.2.0-x64.exe)** · Windows 11 x64 · [Release notes and checksum](https://github.com/asunoaim/clip2short/releases/tag/v0.2.0) · [Report a problem](https://github.com/asunoaim/clip2short/issues/new/choose)
+**[Download Clip2Short](https://github.com/asunoaim/clip2short/releases/download/v0.2.2/Clip2Short-Setup-0.2.2-x64.exe)** · Windows 11 x64 · [Release notes and checksum](https://github.com/asunoaim/clip2short/releases/tag/v0.2.2) · [Report a problem](https://github.com/asunoaim/clip2short/issues/new/choose)
 
 ![Clip2Short shows a widescreen rally clip on the left. The blue crop keeps the car centered in the vertical preview on the right.](docs/editor.png)
 
