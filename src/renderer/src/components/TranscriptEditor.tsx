@@ -1,9 +1,10 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowDownToLine, Eye, EyeOff, Merge, Scissors } from 'lucide-react'
+import { ArrowDownToLine, Merge, Scissors } from 'lucide-react'
 import type { CaptionDocument, CaptionWord, TrimRange } from '@shared/types'
 import {
   defaultSplitCursor,
   findActiveWordId,
+  inCaptionRange,
   previewCaptionSplit,
   sanitizeCaptionWordText
 } from '@shared/captions'
@@ -28,6 +29,10 @@ type Preview = { words: CaptionWord[] } & (
   | { mode: 'merge'; first?: CaptionWord; second?: CaptionWord; warning?: string }
   | { mode: 'split'; first?: CaptionWord; text?: string; cursor?: number; warning?: string }
 )
+
+function longWord(word: CaptionWord) {
+  return !word.deleted && word.text.length >= 20 && Array.from(word.text).length >= 20
+}
 
 const TranscriptWordButton = memo(function TranscriptWordButton({
   word,
@@ -56,14 +61,16 @@ const TranscriptWordButton = memo(function TranscriptWordButton({
       ref={(el) => onRegisterRef(word.id, el)}
       type="button"
       disabled={picking && word.deleted}
-      aria-pressed={picking ? isSelected : undefined}
-      title={
-        picking
-          ? undefined
-          : word.deleted
-            ? `${formatTimecode(word.startSec)} — Hidden from captions (still plays in the video). Click to seek, double-click to edit`
-            : `${formatTimecode(word.startSec)} — Click to seek, double-click to edit`
-      }
+      aria-pressed={isSelected}
+      aria-current={isActive ? 'time' : undefined}
+      title={[
+        formatTimecode(word.startSec),
+        word.deleted && 'Hidden text. The audio stays.',
+        isOutOfTrim && 'Outside the exported selection.',
+        isLowConf && 'Check this uncertain word.',
+        longWord(word) && 'Split this long word to keep captions readable.',
+        !picking && 'Click to seek. Double-click to edit.'
+      ].filter(Boolean).join(' ')}
       onClick={() => onSelectSeek(word)}
       onDoubleClick={picking ? undefined : () => onStartEdit(word)}
       onKeyDown={(e) => {
@@ -78,14 +85,14 @@ const TranscriptWordButton = memo(function TranscriptWordButton({
       }}
       className={cn(
         'max-w-full rounded px-1 py-0.5 text-left text-[13px] [overflow-wrap:anywhere]',
-        word.deleted
-          ? 'text-[var(--text-muted)] line-through opacity-55 hover:opacity-90'
-          : isActive || (picking && isSelected)
-            ? 'bg-[var(--surface-hover)] text-[var(--text-primary)] ring-1 ring-[var(--accent)] focus-visible:outline-offset-0'
-            : isSelected
-              ? 'bg-[var(--surface-raised)] text-[var(--text-primary)]'
-              : 'text-[var(--text-primary)] hover:bg-[var(--surface-raised)]',
-        isOutOfTrim && !isSelected && !word.deleted && 'opacity-40',
+        word.deleted && 'line-through',
+        isSelected
+          ? 'bg-[var(--surface-raised)] text-[var(--text-primary)] ring-1 ring-[var(--accent)]'
+          : isOutOfTrim || word.deleted
+            ? 'text-[var(--text-muted)] hover:bg-[var(--surface-raised)]'
+            : 'text-[var(--text-primary)] hover:bg-[var(--surface-raised)]',
+        isActive && 'bg-[var(--surface-hover)] text-[var(--text-primary)]',
+        longWord(word) && 'text-[var(--warning)]',
         isLowConf && 'underline decoration-dotted decoration-[var(--warning)] underline-offset-2'
       )}
     >
@@ -112,7 +119,7 @@ export const TranscriptEditor = memo(function TranscriptEditor({
   const preview = draft?.words === doc.words ? draft : null
   const splitting = preview?.mode === 'split' ? preview.first : undefined
   const [selectedWordId, setSelectedWordId] = useState<string | null>(null)
-  const [showDeleted, setShowDeleted] = useState(false)
+  const [showDeleted, setShowDeleted] = useState(true)
   const [isFollowing, setIsFollowing] = useState(true)
 
   const inputRef = useRef<HTMLInputElement | null>(null)
@@ -123,6 +130,7 @@ export const TranscriptEditor = memo(function TranscriptEditor({
 
   useEffect(() => {
     setIsFollowing(true)
+    setSelectedWordId(null)
     setEditingWordId(null)
     setDraft(null)
   }, [doc.clipId])
@@ -264,11 +272,17 @@ export const TranscriptEditor = memo(function TranscriptEditor({
     [onPauseForEdit]
   )
 
+  const toggleText = useCallback((wordId: string, hidden: boolean) => {
+    setSelectedWordId(wordId)
+    if (hidden) setShowDeleted(true)
+    onToggleDeleteWord(wordId, hidden)
+  }, [onToggleDeleteWord])
+
   const commitEditing = (word: CaptionWord) => {
     const cleaned = sanitizeCaptionWordText(draftText)
     setEditingWordId(null)
     if (!cleaned) {
-      onToggleDeleteWord(word.id, true)
+      toggleText(word.id, true)
       return
     }
     if (cleaned !== word.text) {
@@ -283,10 +297,22 @@ export const TranscriptEditor = memo(function TranscriptEditor({
 
   const beginPreview = (mode: Preview['mode']) => {
     onPauseForEdit()
-    setDraft({ mode, words: doc.words })
-    const first = visibleWords.find((word) => !word.deleted)
-    const target = first && wordButtonRefs.current.get(first.id)
-    target?.focus({ preventScroll: true })
+    const words = doc.words
+    const selected = selectedWord?.deleted ? null : selectedWord
+    if (mode === 'split' && selected && selected.endSec > selected.startSec) {
+      const cursor = defaultSplitCursor(selected.text)
+      if (cursor !== null) {
+        setDraft({ mode, words, first: selected, text: selected.text, cursor })
+        return
+      }
+    }
+    const first = mode === 'merge' && selected ? selected : undefined
+    setDraft({ mode, words, first })
+    const target = first ?? visibleWords.find(word => !word.deleted)
+    if (target) {
+      wordButtonRefs.current.get(target.id)?.focus({ preventScroll: true })
+      scrollWordIntoView(target.id)
+    }
   }
 
   const parts =
@@ -310,20 +336,24 @@ export const TranscriptEditor = memo(function TranscriptEditor({
     setDraft(null)
   }
 
+  const selectedWord = visibleWords.find(w => w.id === selectedWordId)
+  useEffect(() => {
+    if (selectedWord && !preview && !editingWordId) scrollWordIntoView(selectedWord.id)
+  }, [selectedWord, preview, editingWordId, scrollWordIntoView])
+
   if (doc.words.length === 0) {
     return (
       <div className="flex flex-1 flex-col items-center justify-center rounded-md border border-[var(--border-hairline)] bg-[var(--surface-backdrop)] p-4 text-center">
         <p className="text-[12px] text-[var(--text-secondary)]">
-          No speech detected in this track.
+          No speech detected in this selection.
         </p>
         <p className="mt-1 text-[12px] text-[var(--text-muted)]">
-          Try switching the Caption Source or Language above.
+          Check the language or audio track under Speech.
         </p>
       </div>
     )
   }
 
-  const selectedWord = doc.words.find((w) => w.id === selectedWordId) ?? null
   const activeWordCount = doc.words.length - deletedCount
   const formattedWordCount = `${activeWordCount.toLocaleString()} ${activeWordCount === 1 ? 'word' : 'words'}`
 
@@ -333,13 +363,14 @@ export const TranscriptEditor = memo(function TranscriptEditor({
       onKeyDown={(e) => {
         if (preview && e.key === 'Escape') {
           e.preventDefault()
+          e.stopPropagation()
           setDraft(null)
         }
       }}
     >
       <div className="flex min-h-5 flex-wrap items-center justify-between gap-x-2 gap-y-1 text-[12px]">
         <div className="flex items-center gap-1.5">
-          <span className="font-medium text-[var(--text-secondary)]">Transcript</span>
+          <span className="tabular-nums text-[var(--text-secondary)]">{formattedWordCount}</span>
           {isPlaying && !isFollowing && (
             <button
               type="button"
@@ -359,14 +390,17 @@ export const TranscriptEditor = memo(function TranscriptEditor({
           {deletedCount > 0 && (
             <button
               type="button"
-              onClick={() => setShowDeleted((v) => !v)}
+              onClick={() => {
+                if (showDeleted && selectedWord?.deleted) setSelectedWordId(null)
+                setShowDeleted(!showDeleted)
+              }}
               title="Words hidden from captions (they still play in the video)"
               className="text-[12px] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
             >
-              {showDeleted ? 'Collapse hidden' : `Hidden (${deletedCount.toLocaleString()})`}
+              {showDeleted ? 'Collapse' : 'Show'} {deletedCount} hidden
             </button>
           )}
-          <span className="tabular-nums text-[var(--text-muted)]">{formattedWordCount}</span>
+
         </div>
       </div>
 
@@ -387,10 +421,10 @@ export const TranscriptEditor = memo(function TranscriptEditor({
         }}
         className="min-h-0 flex-1 overflow-y-auto rounded-md border border-[var(--border-hairline)] bg-[var(--surface-backdrop)] p-2.5"
       >
-        <div className="flex flex-wrap items-baseline gap-x-1 gap-y-1.5 leading-relaxed">
+        <div className="flex flex-wrap items-baseline gap-x-1 gap-y-1 leading-5">
           {visibleWords.map((word) => {
             const isOutOfTrim =
-              word.endSec <= trim.startSec + 0.01 || word.startSec >= trim.endSec - 0.01
+              !inCaptionRange(word, trim)
             const isActive = !preview && word.id === activeWordId
             const isSelected = preview
               ? word === preview.first || (preview.mode === 'merge' && word === preview.second)
@@ -441,7 +475,10 @@ export const TranscriptEditor = memo(function TranscriptEditor({
                   onSelect={({ currentTarget: input }) => {
                     const cursor =
                       input.selectionStart === input.selectionEnd ? input.selectionStart : null
-                    setDraft({ ...preview, text: input.value, cursor: cursor ?? undefined })
+                    // Selection events can follow Escape in the same keyboard event.
+                    const text = input.value
+                    setDraft(current => current?.mode === 'split' && current.first === word
+                      ? { ...current, text, cursor: cursor ?? undefined } : current)
                   }}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter') {
@@ -466,7 +503,7 @@ export const TranscriptEditor = memo(function TranscriptEditor({
                 onRegisterRef={registerWordRef}
                 onSelectSeek={handleSelectSeek}
                 onStartEdit={startEditing}
-                onToggleDelete={onToggleDeleteWord}
+                onToggleDelete={toggleText}
               />
             )
           })}
@@ -517,13 +554,26 @@ export const TranscriptEditor = memo(function TranscriptEditor({
           </>
         ) : (
           <>
-            {!selectedWord && <span>Double-click to edit</span>}
-            {selectedWord && (
-              <span className="tabular-nums text-[var(--text-muted)]">
-                {formatTimecode(selectedWord.startSec)}
-              </span>
-            )}
-            <div className="ml-auto flex flex-wrap items-center gap-0.5">
+            <p role="status" className="w-full text-pretty leading-4 text-[var(--text-secondary)]">
+              {selectedWord ? (
+                <>
+                  <span className="tabular-nums">{formatTimecode(selectedWord.startSec)} </span>
+                  {!inCaptionRange(selectedWord, trim) ? 'Outside the export.'
+                    : selectedWord.deleted ? 'Text hidden. Audio stays.'
+                    : longWord(selectedWord) ? 'Split this long word for larger text.'
+                    : selectedWord.confidence < 0.65 ? 'Dotted underline means uncertain.'
+                    : 'Hiding text keeps the audio.'}
+                </>
+              ) : (
+                <>
+                  Double-click to edit.{' '}
+                  {doc.words.some(w => !w.deleted && w.confidence < 0.65) && 'Check dotted words. '}
+                  {doc.words.some(w => !inCaptionRange(w, trim)) && 'Dim words stay out of the export. '}
+                  {doc.words.some(longWord) && 'Split long words in gold.'}
+                </>
+              )}
+            </p>
+            <div className={cn('flex w-full flex-wrap items-center gap-0.5', selectedWord ? 'justify-between' : 'justify-end')}>
               {selectedWord && (
                 <button
                   type="button"
@@ -537,7 +587,7 @@ export const TranscriptEditor = memo(function TranscriptEditor({
                 type="button"
                 onClick={() => beginPreview('split')}
                 disabled={!activeWordCount}
-                className="inline-flex h-7 items-center gap-1 rounded px-1.5 hover:bg-[var(--surface-raised)] disabled:opacity-40"
+                className="inline-flex h-7 items-center gap-1 rounded px-1 hover:bg-[var(--surface-raised)] disabled:opacity-40"
               >
                 <Scissors aria-hidden="true" className="size-3" strokeWidth={1.5} />
                 Split
@@ -546,7 +596,7 @@ export const TranscriptEditor = memo(function TranscriptEditor({
                 type="button"
                 onClick={() => beginPreview('merge')}
                 disabled={activeWordCount < 2}
-                className="inline-flex h-7 items-center gap-1 rounded px-1.5 hover:bg-[var(--surface-raised)] disabled:opacity-40"
+                className="inline-flex h-7 items-center gap-1 rounded px-1 hover:bg-[var(--surface-raised)] disabled:opacity-40"
               >
                 <Merge aria-hidden="true" className="size-3" strokeWidth={1.5} />
                 Merge
@@ -559,15 +609,10 @@ export const TranscriptEditor = memo(function TranscriptEditor({
                       ? 'Show this word in captions again'
                       : 'Hide from captions (the word still plays in the video)'
                   }
-                  onClick={() => onToggleDeleteWord(selectedWord.id, !selectedWord.deleted)}
-                  className="inline-flex h-7 items-center gap-1 rounded px-1.5 hover:bg-[var(--surface-raised)]"
+                  onClick={() => toggleText(selectedWord.id, !selectedWord.deleted)}
+                  className="inline-flex h-7 items-center gap-1 rounded px-1 hover:bg-[var(--surface-raised)]"
                 >
-                  {selectedWord.deleted ? (
-                    <Eye aria-hidden="true" className="size-3" />
-                  ) : (
-                    <EyeOff aria-hidden="true" className="size-3" />
-                  )}
-                  {selectedWord.deleted ? 'Show' : 'Hide'}
+                  {selectedWord.deleted ? 'Show text' : 'Hide text'}
                 </button>
               )}
             </div>

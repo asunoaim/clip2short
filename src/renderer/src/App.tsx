@@ -89,6 +89,16 @@ interface StoredCaptionPrefs {
   positionYByMode?: Partial<Record<LayoutMode, number>>
 }
 
+const AUTO_CAPTIONS_KEY = 'clip2short:auto-caption-new-shorts'
+
+function readAutoCaptions(): boolean {
+  try {
+    return window.localStorage.getItem(AUTO_CAPTIONS_KEY) !== 'off'
+  } catch {
+    return true
+  }
+}
+
 const LAST_CAPTION_STYLE_KEY = 'clip2short:last-caption-style'
 const EXPORT_OUTPUT_DIR_KEY = 'clip2short:export-output-dir'
 const FRAMING_MEMORY_KEY = 'clip2short:framing-by-resolution'
@@ -223,7 +233,7 @@ function firstShort(): ShortList {
 function buildInitialState(
   imported: ImportedClip,
   presets: SavedPreset[],
-  opts: { session: ClipSession | null; captionLanguage: CaptionLanguage }
+  opts: { session: ClipSession | null; captionLanguage: CaptionLanguage; autoCaptions: boolean }
 ): { parts: SessionParts; framing: 'session' | 'remembered' | 'preset' | 'default' } {
   const { width, height, durationSec, fps, audioTracks } = imported.metadata
   const { session } = opts
@@ -277,9 +287,12 @@ function buildInitialState(
         captions: null,
         captionSourceIndex: imported.recommendedCaptionAudioIndex ?? audioTracks[0]?.audioIndex ?? 0,
         captionLanguage: opts.captionLanguage,
-        captionStyle: matched?.captionStyle
-          ? sanitizeCaptionStyle(matched.captionStyle, layout.mode, { preserveEnabled: false })
-          : loadLastCaptionStyle(layout.mode),
+        captionStyle: {
+          ...(matched?.captionStyle
+            ? sanitizeCaptionStyle(matched.captionStyle, layout.mode)
+            : loadLastCaptionStyle(layout.mode)),
+          enabled: opts.autoCaptions
+        },
         audioMix:
           imported.recommendedAudioMix && imported.recommendedAudioMix.length > 0
             ? imported.recommendedAudioMix
@@ -372,6 +385,15 @@ export function App() {
 
   const [inspectorTab, setInspectorTab] = useState<InspectorTab>('layout')
   const [replacement, setReplacement] = useState<SpeechChange | null>(null)
+  const [autoCaptions, setAutoCaptions] = useState(readAutoCaptions)
+  const changeAutoCaptions = useCallback((enabled: boolean) => {
+    setAutoCaptions(enabled)
+    try {
+      window.localStorage.setItem(AUTO_CAPTIONS_KEY, enabled ? 'on' : 'off')
+    } catch {
+      // The preference still applies until the app closes.
+    }
+  }, [])
   const [activeModelId, setActiveModelId] = useState<WhisperModelId>('small-q5_1')
   // Set when a new transcription replaced hand-edited text (Ctrl+Z brings it back)
   const [replacedEditsNote, setReplacedEditsNote] = useState(false)
@@ -1102,7 +1124,8 @@ export function App() {
         const session = libraryClip ? sanitizeSession(libraryClip.session, filePath) : null
         const { parts, framing } = buildInitialState(imported, presets, {
           session,
-          captionLanguage
+          captionLanguage,
+          autoCaptions
         })
         const initialSnapshot = parts.snapshot
         const initialLayout = initialSnapshot.layout
@@ -1258,7 +1281,7 @@ export function App() {
         }
       }
     },
-    [presets, activeModelId, captionLanguage, startTranscription, autoFrameFacecam, playbackClock, clearPreparingClip]
+    [presets, autoCaptions, activeModelId, captionLanguage, startTranscription, autoFrameFacecam, playbackClock, clearPreparingClip]
   )
 
   const handleCancelJob = useCallback((jobId: string) => {
@@ -1342,6 +1365,7 @@ export function App() {
         if (changes.modelId) setActiveModelId(modelId)
         if (changes.audioIndex !== undefined || changes.language) {
           commitSnapshot({ ...curSnap, captionSourceIndex: audioIndex, captionLanguage: language })
+          if (!curSnap.captionStyle.enabled && changes.audioIndex !== undefined) return
         }
       }
       if (!capabilitiesRef.current?.installedModels.includes(modelId)) return
@@ -2153,9 +2177,7 @@ export function App() {
         curClip.metadata.height
       )
       const nextStyle = preset.captionStyle
-        ? sanitizeCaptionStyle(preset.captionStyle, normalizedLayout.mode, {
-            preserveEnabled: true
-          })
+        ? { ...sanitizeCaptionStyle(preset.captionStyle, normalizedLayout.mode), enabled: snap.captionStyle.enabled }
         : snap.captionStyle
       setPresetLayout(normalizedLayout)
       if (preset.captionStyle) {
@@ -2223,7 +2245,7 @@ export function App() {
             setUnchecked={setExcludedShorts}
             onReviewCaptions={() => setInspectorTab('captions')}
             fresh={() => {
-              const edit = toEdit(buildInitialState(clip, presets, { session: null, captionLanguage }).parts)
+              const edit = toEdit(buildInitialState(clip, presets, { session: null, captionLanguage, autoCaptions }).parts)
               edit.captionSourceIndex = captionSourceIndex
               edit.captions = matchingTranscript(listShorts(shorts, toEdit(sessionParts)), edit, activeModelId)
               return edit
@@ -2239,7 +2261,7 @@ export function App() {
                 libraryRefreshRef.current()
               }
             }}
-            onChange={(rows, index, edited) => {
+            onChange={(rows, index, edited, isFresh) => {
               const next = selectShort(rows, index)
               const { fps, bitrateMbps, ...edit } = rows[index].edit
               const restored = switchShortHistory(otherHistories.current, rows, shorts.id, history, next.id, edit)
@@ -2267,6 +2289,16 @@ export function App() {
               setExportResult(null)
               setExportError(null)
               handleSeek(snapshot.trim.startSec)
+              if (isFresh && canTranscribe && snapshot.captionStyle.enabled && !snapshot.captions) {
+                void startTranscription({
+                  targetClip: clip,
+                  audioIndex: snapshot.captionSourceIndex,
+                  modelId: activeModelId,
+                  language: snapshot.captionLanguage,
+                  trimRange: snapshot.trim,
+                  isManualRerun: false
+                })
+              }
             }}
           />
         )}
@@ -2742,6 +2774,8 @@ export function App() {
                   audioMix={audioMix}
                   soloTrack={soloTrack}
                   onSoloTrack={hasMultiTrackPreview ? setSoloTrack : undefined}
+                  autoCaptions={autoCaptions}
+                  onAutoCaptionsChange={changeAutoCaptions}
                   captionSourceIndex={captionSourceIndex}
                   captionLanguage={captionLanguage}
                   activeModelId={activeModelId}

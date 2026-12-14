@@ -204,6 +204,7 @@ export function captionExportIssue(
 export function matchingTranscript(
   rows: NamedShort[], edit: ShortEdit, modelId: WhisperModelId
 ): CaptionDocument | null {
+  if (!edit.captionStyle.enabled) return null
   for (const row of rows) {
     const source = row.edit
     if (!source.captions || source.captions.edited) continue

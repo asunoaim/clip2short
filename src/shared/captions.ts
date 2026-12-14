@@ -326,6 +326,11 @@ export function parseWhisperJsonBytes(
   return { words: normalized, detectedLanguage }
 }
 
+export function inCaptionRange(word: CaptionWord, trim: TrimRange): boolean {
+  return word.endSec > trim.startSec + 0.01 && word.startSec < trim.endSec - 0.01 &&
+    !(trim.pauses && insideCut(trim.pauses.cuts, word))
+}
+
 /**
  * Groups active (non-deleted) caption words into punchy Shorts cues (2–4 words per cue),
  * breaking cleanly on pauses > 0.35s, sentence punctuation, or line length > 18 chars.
@@ -342,13 +347,7 @@ export function groupWordsIntoCues(
   const safeTimeout = Math.max(0.2, wordTimeoutSec)
   const activeWords = words
     .filter((w) => !w.deleted && w.text.trim().length > 0)
-    .filter((w) => {
-      if (!trimRange) return true
-      if (trimRange.pauses && insideCut(trimRange.pauses.cuts, w)) {
-        return false
-      }
-      return w.endSec > trimRange.startSec + 0.01 && w.startSec < trimRange.endSec - 0.01
-    })
+    .filter(w => !trimRange || inCaptionRange(w, trimRange))
     .map((w) => {
       const clampedStart = trimRange ? Math.max(trimRange.startSec, w.startSec) : w.startSec
       const maxEnd = clampedStart + safeTimeout

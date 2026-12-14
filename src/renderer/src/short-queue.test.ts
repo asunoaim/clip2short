@@ -1,6 +1,7 @@
 import { expect, it, vi } from 'vitest'
 import type { ExportRequest, ExportResult } from '@shared/types'
-import { exportName, ShortQueue, type RowStatus } from './short-queue'
+import { getDefaultCaptionStyle } from '@shared/captions'
+import { captionSummary, exportName, ShortQueue, type RowStatus } from './short-queue'
 
 it('keeps a custom name even with one Short and omits the untouched single default', () => {
   expect(exportName('Final turn', false)).toBe('Final turn')
@@ -62,4 +63,19 @@ it('reports a finished file if cancellation arrives after the file was saved', a
   queue.cancel('a')
   expect(await batch).toBe(true)
   expect(update).toHaveBeenLastCalledWith('a', { state: 'Saved', path: result.outputPath })
+})
+
+it('counts only words retained in the exported caption cues', () => {
+  const word = { id: 'a', text: 'turn', startSec: 1, endSec: 2, confidence: 1 }
+  const captions = {
+    clipId: 'clip', language: 'en', audioIndex: 0, modelId: 'small-q5_1' as const,
+    transcribedRange: { startSec: 0, endSec: 10 }, words: [word]
+  }
+  const edit = { captions, captionStyle: getDefaultCaptionStyle('full'), trim: captions.transcribedRange }
+  const none = 'No caption words in range'
+  expect(captionSummary(edit, true)).toBe('Captions on')
+  expect(captionSummary({ ...edit, trim: { startSec: 1.995, endSec: 10 } }, true)).toBe(none)
+  const pauses = { cuts: [{ startSec: 0, endSec: 3 }], audioIndex: 0, paddingSec: 0 }
+  expect(captionSummary({ ...edit, trim: { ...edit.trim, pauses } }, true)).toBe(none)
+  expect(captionSummary({ ...edit, captions: { ...captions, words: [{ ...word, deleted: true }] } }, true)).toBe(none)
 })
