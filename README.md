@@ -14,6 +14,8 @@ Turn widescreen gameplay into vertical clips for Shorts, Reels or TikTok. Keep y
 4. **Check the sound.** If OBS recorded your mic and game separately, adjust each track. Open **Captions** to transcribe the selection and correct individual words.
 5. **Export.** Press `Ctrl+E`. Clip2Short reads the original recording and saves a 1080 × 1920 MP4 beside it. Open the **Export** tab to change the folder, frame rate or bitrate. Your folder choice applies to every recording until you choose **Use recording folder**.
 
+If the timeline shows **Source 120 fps**, you can choose **120 fps** in the Export tab. This includes 119.88 fps recordings. New Shorts on these recordings start at 60 fps. Each Short remembers your choice.
+
 Press `?` or click the keyboard icon in the title bar to see the editor shortcuts. Press `Esc` to return to the editor.
 
 ## Trim a long recording

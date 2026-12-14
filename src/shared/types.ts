@@ -281,8 +281,15 @@ export interface TranscribeRequest {
   audioStartTimeSec?: number
 }
 
+export type ExportFrameRate = 30 | 60 | 120
+
+export function exportFrameRates(sourceFps: number): readonly ExportFrameRate[] {
+  // Match the source rate shown on the timeline, including 119.88 fps recordings.
+  return Math.round(sourceFps) === 120 ? [30, 60, 120] : [30, 60]
+}
+
 export interface ExportSettings {
-  fps: 30 | 60
+  fps: ExportFrameRate
   bitrateMbps: number
   outputPath?: string
   /** Optional custom directory where exported Shorts are written */

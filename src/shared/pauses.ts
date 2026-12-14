@@ -1,6 +1,6 @@
 import type { PauseEdit, PauseScan, SpeechRange, TrimRange } from './types'
 
-// Both output rates (30 and 60 fps) and 48 kHz audio share these boundaries.
+// Each cut falls on a whole frame at 30, 60 and 120 fps and a whole sample at 48 kHz.
 export const CUT_RATE = 30
 
 /** The bundled detector reports hundredths of a second on stdout. Ignore diagnostic lines in seconds. */

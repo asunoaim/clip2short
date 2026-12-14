@@ -18,6 +18,7 @@ import type {
   CaptionStyleConfig,
   CaptionStyleId,
   EngineCapabilities,
+  ExportFrameRate,
   ExportResult,
   ExportSettings,
   FacecamDetection,
@@ -213,7 +214,7 @@ function applyFacecam(
 interface SessionParts {
   shorts?: ShortList
   snapshot: EditorSnapshot
-  fps: 30 | 60
+  fps: ExportFrameRate
   bitrateMbps: number
 }
 
@@ -1133,7 +1134,9 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
           .openLibraryClip(filePath, imported.metadata.durationSec, draftKey)
           .catch(() => null)
         if (activeImportJobIdRef.current !== jobId) return
-        const session = libraryClip ? sanitizeSession(libraryClip.session, filePath) : null
+        const session = libraryClip
+          ? sanitizeSession(libraryClip.session, filePath, { sourceFps: imported.metadata.fps })
+          : null
         if (draftKey !== undefined && !session) {
           if (image) void window.clip2short.cancelJob(jobId).catch(() => {})
           onMismatch?.()

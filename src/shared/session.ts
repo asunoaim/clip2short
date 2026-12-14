@@ -5,11 +5,12 @@ import type {
   CaptionStyleConfig,
   CaptionWord,
   ClipMetadata,
+  ExportFrameRate,
   LayoutConfig,
   TrimRange,
   WhisperModelId
 } from './types'
-import { isCaptionLanguage, SPEECH_MODELS } from './types'
+import { exportFrameRates, isCaptionLanguage, SPEECH_MODELS } from './types'
 import { sanitizeStoredLayout } from './framing-memory'
 import { validPauseEdit } from './pauses'
 import { sanitizeCaptionStyle } from './captions'
@@ -53,7 +54,7 @@ export interface ShortEdit {
   captionSourceIndex: number
   /** The language asked for ('auto' stays 'auto'; the document holds the detected one) */
   captionLanguage: CaptionLanguage
-  fps: 30 | 60
+  fps: ExportFrameRate
   bitrateMbps: number
 }
 
@@ -105,13 +106,18 @@ function sanitizeMetadata(raw: unknown): ClipMetadata | null {
 }
 
 /** Validates a stored session; anything essential missing makes it unusable (null). */
-export function sanitizeSession(raw: unknown, expectedPath: string, onLoss?: () => void): ClipSession | null {
+export function sanitizeSession(
+  raw: unknown,
+  expectedPath: string,
+  { onLoss, sourceFps }: { onLoss?: () => void; sourceFps?: number } = {}
+): ClipSession | null {
   if (!isObj(raw) || raw.version !== 1) return null
-  const metadata = sanitizeMetadata(raw.metadata)
-  if (!metadata) return null
+  const saved = sanitizeMetadata(raw.metadata)
+  if (!saved) return null
+  const metadata = { ...saved, filePath: expectedPath, fps: sourceFps ?? saved.fps }
   const edit = sanitizeEdit(raw, metadata, onLoss)
   if (!edit) return null
-  const session: ClipSession = { version: 1, metadata: { ...metadata, filePath: expectedPath }, ...edit }
+  const session: ClipSession = { version: 1, metadata, ...edit }
   const list = raw.shorts
   if (isObj(list) && typeof list.id === 'string' && typeof list.name === 'string') {
     const ids = new Set([list.id])
@@ -164,7 +170,7 @@ function sanitizeEdit(raw: Raw, metadata: ClipMetadata, onLoss?: () => void): Sh
     audioMix,
     captionSourceIndex: isNum(raw.captionSourceIndex) ? raw.captionSourceIndex : 0,
     captionLanguage: isCaptionLanguage(raw.captionLanguage) ? raw.captionLanguage : 'auto',
-    fps: raw.fps === 30 ? 30 : 60,
+    fps: exportFrameRates(metadata.fps).find(rate => rate === raw.fps) ?? 60,
     bitrateMbps: isNum(raw.bitrateMbps) ? Math.max(4, Math.min(40, raw.bitrateMbps)) : 16
   }
 }

@@ -3,6 +3,16 @@ import { getDefaultCaptionStyle } from '../captions'
 import { getDefaultLayout } from '../layout'
 import { canReuseTranscript, captionExportIssue, matchingTranscript, sanitizeSession, type ClipSession } from '../session'
 import { createHistory, pushHistory, redoHistory, switchShortHistory, undoHistory } from '../history'
+import { exportFrameRates } from '../types'
+
+it('offers 120 fps only when the timeline reports a 120 fps source', () => {
+  for (const fps of [120, 120000 / 1001, 120.01]) {
+    expect(exportFrameRates(fps)).toEqual([30, 60, 120])
+  }
+  for (const fps of [0, 30, 60, 100, 119, 121, 144, 240]) {
+    expect(exportFrameRates(fps)).toEqual([30, 60])
+  }
+})
 
 describe('clip sessions', () => {
   const session: ClipSession = {
@@ -92,6 +102,26 @@ describe('clip sessions', () => {
   it('survives a round trip and always uses the current file path', () => {
     const back = sanitizeSession(JSON.parse(JSON.stringify(session)), 'D:\\rec\\clip1.mp4')
     expect(back).toEqual({ ...session, metadata: { ...session.metadata, filePath: 'D:\\rec\\clip1.mp4' } })
+  })
+
+  it('restores each Short at its chosen frame rate and checks the current recording', () => {
+    const saved = {
+      ...session, fps: 120, metadata: { ...session.metadata, fps: 120000 / 1001 },
+      shorts: {
+        id: 'two', name: 'Middle',
+        before: [{ id: 'one', name: 'Start', edit: { ...session, fps: 30 } }],
+        after: [{ id: 'three', name: 'Finish', edit: { ...session, fps: 120 } }]
+      }
+    }
+    const restored = sanitizeSession(saved, 'clip.mp4')!
+    expect(restored.fps).toBe(120)
+    expect(restored.shorts?.before[0].edit.fps).toBe(30)
+    expect(restored.shorts?.after[0].edit.fps).toBe(120)
+
+    const slower = sanitizeSession(saved, 'clip.mp4', { sourceFps: 60 })!
+    expect(slower.fps).toBe(60)
+    expect(slower.shorts?.before[0].edit.fps).toBe(30)
+    expect(slower.shorts?.after[0].edit.fps).toBe(60)
   })
 
   it('restores valid pause cuts and ignores a damaged edit without losing the session', () => {
