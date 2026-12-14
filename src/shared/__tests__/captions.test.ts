@@ -392,13 +392,13 @@ describe('caption-renderer helpers & BT.709 FFmpeg overlay args', () => {
     )
   })
 
-  it('adds BT.709 RGBA overlay conversion without -shortest when captionOverlay is active', () => {
+  it.each([60, 120] as const)('matches the caption overlay to the %i fps video without -shortest', (fps) => {
     const sampleClip: ClipMetadata = {
       filePath: 'C:\\Clips\\ace.mkv',
       fileName: 'ace.mkv',
       width: 1920,
       height: 1080,
-      fps: 60,
+      fps,
       durationSec: 20,
       videoCodec: 'h264',
       isHdr: false,
@@ -411,7 +411,7 @@ describe('caption-renderer helpers & BT.709 FFmpeg overlay args', () => {
       layout: getDefaultLayout('split', 1920, 1080),
       trim: { startSec: 2, endSec: 12 },
       audioMix: [{ audioIndex: 0, enabled: true, gain: 1 }],
-      settings: { fps: 60, bitrateMbps: 16 },
+      settings: { fps, bitrateMbps: 16 },
       encoder: 'h264_nvenc',
       outputPath: 'C:\\Clips\\ace_short.mp4',
       captionOverlay: { bandY: 870, bandHeight: 640 }
@@ -421,6 +421,8 @@ describe('caption-renderer helpers & BT.709 FFmpeg overlay args', () => {
     expect(args).toContain('rawvideo')
     expect(args).toContain('rgba')
     expect(args).toContain('1080x640')
+    expect(args[args.indexOf('-r') + 1]).toBe(String(fps))
+    expect(fc).toContain(`fps=${fps},`)
     expect(args).toContain('pipe:0')
     expect(args).not.toContain('-shortest')
     expect(fc).toContain('[vbase]setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv[vbase709]')

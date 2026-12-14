@@ -401,7 +401,7 @@ export class Library {
       // Damaged: backed up below
     }
     let lost = false
-    const clean = sanitizeSession(raw, path, () => { lost = true })
+    const clean = sanitizeSession(raw, path, { onLoss: () => { lost = true } })
     if (!clean || lost) {
       try {
         await this.backUpSession(key)

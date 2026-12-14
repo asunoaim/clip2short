@@ -14,6 +14,7 @@ import type {
   TrimRange,
   WhisperModelId
 } from '@shared/types'
+import { exportFrameRates } from '@shared/types'
 import { formatEncoderLabel } from '@shared/ffmpeg-args'
 import { MAX_HUD_CUTOUTS } from '@shared/hud'
 import { cropDescription } from '../lib/layoutLabels'
@@ -98,7 +99,11 @@ function roleBadgeLabel(role?: AudioTrackAnalysis['role']): string | null {
   return null
 }
 
-function frameRateHint(sourceFps: number): string {
+function frameRateHint(sourceFps: number, canExport120: boolean): string {
+  if (canExport120) {
+    const match = sourceFps === 120 ? 'matches' : 'is closest to'
+    return `120 fps ${match} the recording. It can take longer to export.`
+  }
   if (sourceFps <= 0) return '60 frames per second can show smoother motion if the recording has enough frames.'
   if (sourceFps < 29.5) return 'Both options repeat frames. Choose 30 to repeat fewer.'
   if (sourceFps <= 30.5) return 'At 60 frames per second, most extra frames repeat what you already see at 30.'
@@ -212,6 +217,8 @@ export const Inspector = memo(function Inspector({
 
   const bgCaptionProgress = modelDownloadProgress ?? transcribeProgress
   const showCaptionStatus = !bgCaptionProgress && trimOutsideTranscript && captionStyle.enabled
+  const frameRates = exportFrameRates(sourceFps)
+  const canExport120 = frameRates.includes(120)
 
   return (
     <aside className="flex w-72 shrink-0 flex-col border-l border-[var(--border-hairline)] bg-[var(--surface-base)] p-3">
@@ -679,19 +686,19 @@ export const Inspector = memo(function Inspector({
               <h2 className="font-medium text-[var(--text-primary)]">Frame rate</h2>
               {sourceFps > 0 && <span className="tabular-nums">Source {Number(sourceFps.toFixed(2))} fps</span>}
             </div>
-            <div className="my-1.5 grid grid-cols-2 gap-1">
-              {([30, 60] as const).map(fps => (
+            <div className="my-1.5 grid auto-cols-fr grid-flow-col gap-1">
+              {frameRates.map(fps => (
                 <button type="button" key={fps} aria-pressed={exportSettings.fps === fps}
                   onClick={() => onExportSettingsChange({ ...exportSettings, fps })}
                   className={cn('h-7 rounded border tabular-nums', exportSettings.fps === fps
                     ? 'border-[var(--accent)] bg-[var(--surface-raised)] text-[var(--text-primary)]'
                     : 'border-[var(--border-hairline)] hover:bg-[var(--surface-raised)]')}>
-                  {fps} fps{sourceFps === fps ? ' (match)'
-                    : closestFrameRate(sourceFps) === fps && ' (closest)'}
+                  {fps} fps{!canExport120 && (sourceFps === fps ? ' (match)'
+                    : closestFrameRate(sourceFps) === fps && ' (closest)')}
                 </button>
               ))}
             </div>
-            <p className="text-pretty">{frameRateHint(sourceFps)}</p>
+            <p className="text-pretty">{frameRateHint(sourceFps, canExport120)}</p>
           </section>
           <HairlineSlider
             label="Target bitrate"

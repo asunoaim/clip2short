@@ -195,9 +195,9 @@ describe('ffmpeg filter and argument generation', () => {
     expect(args[args.length - 1]).toBe('C:\\Clips\\valorant_ace_short.mp4')
   })
 
-  it.each([30, 60] as const)('cuts video and mixed audio on the same grid at %i fps', (fps) => {
+  it.each([30, 60, 120] as const)('cuts video and mixed audio on the same grid at %i fps', (fps) => {
     const args = buildExportArgs({
-      clip: sampleClip,
+      clip: { ...sampleClip, fps: 120 },
       layout: getDefaultLayout('split', 1920, 1080),
       trim: {
         startSec: 5, endSec: 25,
