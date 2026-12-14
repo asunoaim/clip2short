@@ -91,8 +91,8 @@ const TranscriptWordButton = memo(function TranscriptWordButton({
           : isOutOfTrim || word.deleted
             ? 'text-[var(--text-muted)] hover:bg-[var(--surface-raised)]'
             : 'text-[var(--text-primary)] hover:bg-[var(--surface-raised)]',
-        isActive && 'bg-[var(--surface-hover)] text-[var(--text-primary)]',
-        longWord(word) && 'text-[var(--warning)]',
+        isActive && 'bg-[var(--surface-hover)]',
+        !isOutOfTrim && longWord(word) && 'text-[var(--warning)]',
         isLowConf && 'underline decoration-dotted decoration-[var(--warning)] underline-offset-2'
       )}
     >
@@ -569,7 +569,7 @@ export const TranscriptEditor = memo(function TranscriptEditor({
                   Double-click to edit.{' '}
                   {doc.words.some(w => !w.deleted && w.confidence < 0.65) && 'Check dotted words. '}
                   {doc.words.some(w => !inCaptionRange(w, trim)) && 'Dim words stay out of the export. '}
-                  {doc.words.some(longWord) && 'Split long words in gold.'}
+                  {doc.words.some(w => longWord(w) && inCaptionRange(w, trim)) && 'Split long words in gold.'}
                 </>
               )}
             </p>

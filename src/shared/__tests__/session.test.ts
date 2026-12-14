@@ -78,10 +78,10 @@ describe('clip sessions', () => {
     expect(matchingTranscript([{ ...rows[0], edit: edited }], fresh, 'small-q5_1')).toBeNull()
   })
 
-  it('keeps caption choices per Short and skips transcript reuse when captions are off', () => {
+  it('reuses matching words without changing the saved caption choice for either Short', () => {
     const off = { ...session, captionStyle: { ...session.captionStyle, enabled: false } }
     const rows = [{ id: 'one', name: 'Intro', edit: session }]
-    expect(matchingTranscript(rows, { ...off, captions: null }, 'small-q5_1')).toBeNull()
+    expect(matchingTranscript(rows, { ...off, captions: null }, 'small-q5_1')).toBe(session.captions)
     const saved = { ...off, shorts: { id: 'two', name: 'Finish', before: rows, after: [] } }
     const restored = sanitizeSession(JSON.parse(JSON.stringify(saved)), 'clip.mkv')
     expect(restored?.captionStyle.enabled).toBe(false)

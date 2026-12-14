@@ -3,6 +3,7 @@ import { AlertTriangle, Download, RefreshCw, Subtitles } from 'lucide-react'
 import { navigateOptions } from '@renderer/lib/editorKeys'
 import {
   CAPTION_LANGUAGE_OPTIONS,
+  SPEECH_MODELS,
   type AudioTrackAnalysis,
   type AudioTrackInfo,
   type CaptionDocument,
@@ -24,6 +25,10 @@ import { TranscriptEditor } from './TranscriptEditor'
 
 const LANGUAGE_OPTIONS: ReadonlyArray<{ value: CaptionLanguage; label: string }> =
   CAPTION_LANGUAGE_OPTIONS
+
+const models = Object.values(SPEECH_MODELS).map(model => ({
+  ...model, size: Math.round(model.sizeBytes / 1_000_000)
+}))
 
 interface CaptionsPanelProps {
   capabilities: EngineCapabilities | null
@@ -175,21 +180,16 @@ export const CaptionsPanel = memo(function CaptionsPanel({
           </div>
         ) : (
           <div className="flex flex-col gap-1.5">
-            <button
-              type="button"
-              onClick={() => onDownloadModel('small-q5_1')}
-              className="pressable inline-flex h-8 w-full items-center justify-center gap-1.5 rounded border border-[var(--border-strong)] bg-[var(--surface-raised)] px-3 text-[12px] font-medium text-[var(--text-primary)] hover:bg-[var(--surface-hover)]"
-            >
-              <Download className="size-3.5" strokeWidth={1.5} />
-              <span>Download Small (190 MB)</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => onDownloadModel('large-v3-turbo-q5_0')}
-              className="pressable inline-flex h-7 w-full items-center justify-center gap-1.5 rounded border border-[var(--border-hairline)] bg-transparent px-3 text-[12px] text-[var(--text-secondary)] hover:bg-[var(--surface-raised)] hover:text-[var(--text-primary)]"
-            >
-              <span>Download Turbo (574 MB)</span>
-            </button>
+            {models.map(model => (
+              <button key={model.id} type="button" onClick={() => onDownloadModel(model.id)}
+                className={cn('pressable inline-flex h-8 w-full items-center justify-center gap-1.5 rounded border px-3 text-[12px]',
+                  model.id === 'small-q5_1'
+                    ? 'border-[var(--border-strong)] bg-[var(--surface-raised)] font-medium text-[var(--text-primary)] hover:bg-[var(--surface-hover)]'
+                    : 'border-[var(--border-hairline)] text-[var(--text-secondary)] hover:bg-[var(--surface-raised)] hover:text-[var(--text-primary)]')}>
+                <Download className="size-3.5" strokeWidth={1.5} />
+                <span>Download {model.label} ({model.size} MB)</span>
+              </button>
+            ))}
           </div>
         )}
 
@@ -338,10 +338,7 @@ export const CaptionsPanel = memo(function CaptionsPanel({
             <div className="flex flex-col gap-1 text-[12px] text-[var(--text-muted)]">
               <span>Speech model</span>
               <div className="grid grid-cols-2 gap-1.5">
-                {([
-                  { id: 'small-q5_1', label: 'Small', size: 190 },
-                  { id: 'large-v3-turbo-q5_0', label: 'Turbo', size: 574 }
-                ] as const).map(model => {
+                {models.map(model => {
                   const installed = installedModels.includes(model.id)
                   const active = activeModelId === model.id && installed
                   return (

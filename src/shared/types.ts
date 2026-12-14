@@ -172,7 +172,12 @@ export interface TrimRange extends SpeechRange {
   pauses?: PauseEdit
 }
 
-export type WhisperModelId = 'small-q5_1' | 'large-v3-turbo-q5_0'
+export const SPEECH_MODELS = {
+  'small-q5_1': { id: 'small-q5_1', label: 'Small', sizeBytes: 190_085_487 },
+  'large-v3-turbo-q5_0': { id: 'large-v3-turbo-q5_0', label: 'Turbo', sizeBytes: 574_041_195 }
+} as const
+
+export type WhisperModelId = keyof typeof SPEECH_MODELS
 
 export type CaptionStyleId = 'pop' | 'pill' | 'bold' | 'comic'
 
