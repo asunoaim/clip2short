@@ -27,9 +27,10 @@ export interface ExportDetailsProps {
   length: string
   captions: string
   onPickFolder: () => void
+  onClearFolder: () => void
 }
 
-function Details({ source, dir, name, length, captions, onPickFolder }: ExportDetailsProps) {
+function Details({ source, dir, name, length, captions, onPickFolder, onClearFolder }: ExportDetailsProps) {
   const plan = useOutputPlan(source, dir, [name])
   return (
     <Popover.Popup className="w-80 rounded-lg border border-[var(--border-strong)] bg-[var(--surface-raised)] p-3 text-[12px] text-[var(--text-secondary)] shadow-lg">
@@ -37,10 +38,13 @@ function Details({ source, dir, name, length, captions, onPickFolder }: ExportDe
         {plan === null ? 'Export folder unavailable' : plan?.files[0] ?? 'Checking filename…'}
       </Popover.Title>
       <p className="mt-1 tabular-nums">{length} · {captions}</p>
-      <div className="mt-3 flex items-center justify-between gap-3 border-t border-[var(--border-hairline)] pt-2">
-        <p className="max-h-24 overflow-y-auto [overflow-wrap:anywhere]">{plan?.dir ?? dir ?? 'Beside the recording'}</p>
-        <button type="button" className="shrink-0 rounded px-2 py-1 text-[var(--accent)] hover:bg-[var(--surface-hover)]"
-          onClick={onPickFolder}>Change folder</button>
+      <div className="mt-3 border-t border-[var(--border-hairline)] pt-2">
+        <p>{dir ? 'Saved folder for all recordings' : 'Beside the recording'}</p>
+        <p className="max-h-24 overflow-y-auto text-[var(--text-primary)] [overflow-wrap:anywhere]">{plan?.dir ?? dir}</p>
+        <div className="mt-1 flex justify-between gap-1">
+          <button type="button" className="h-7 text-[var(--accent)] hover:underline" onClick={onPickFolder}>Change folder</button>
+          {dir && <button type="button" className="h-7 hover:underline" onClick={onClearFolder}>Use recording folder</button>}
+        </div>
       </div>
     </Popover.Popup>
   )

@@ -12,7 +12,7 @@ Turn widescreen gameplay into vertical clips for Shorts, Reels or TikTok. Keep y
 2. **Pick the moment.** Press `I` and `O` to set the start and end. For a highlight near the end, pick the last 15, 30 or 60 seconds.
 3. **Frame the action.** Drag the blue box over the part you want to keep. Check the vertical preview as you move it. Use **Add cutout** to bring a score or minimap back into view.
 4. **Check the sound.** If OBS recorded your mic and game separately, adjust each track. Open **Captions** to transcribe the selection and correct individual words.
-5. **Export.** Press `Ctrl+E`. Clip2Short reads the original recording and saves a 1080 × 1920 MP4 beside it. To save elsewhere, open **Advanced Export**.
+5. **Export.** Press `Ctrl+E`. Clip2Short reads the original recording and saves a 1080 × 1920 MP4 beside it. Open the **Export** tab to change the folder, frame rate or bitrate. Your folder choice applies to every recording until you choose **Use recording folder**.
 
 Press `?` or click the keyboard icon in the title bar to see the editor shortcuts. Press `Esc` to return to the editor.
 
@@ -32,7 +32,7 @@ Clip2Short matches moved recordings by file size, modification time and duration
 
 ## Make several Shorts from one recording
 
-Choose **Shorts** beside **Export Short**. Type a name in the list. Choose **Add Short** to start a new selection or **Duplicate** to copy an existing edit. Choose **Edit** to switch. Each Short keeps its own trim, framing, sound, pause cuts and captions. Older drafts open as **Short 1**.
+Open **Manage Shorts** beside **Export Short**. In narrow windows, look for **Shorts** and the down arrow. Type a name in the list. Choose **Add Short** to start a new selection or **Duplicate** to copy an existing edit. Choose **Edit** to switch. Each Short keeps its own trim, framing, sound, pause cuts and captions. Older drafts open as **Short 1**.
 
 While the recording stays open, each Short keeps its own undo history. If a new transcript would replace words you edited, choose **Keep edits** or **Replace captions**. Press Ctrl+Z to restore the previous words and speech settings together.
 

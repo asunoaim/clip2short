@@ -1046,12 +1046,12 @@ function registerIpcHandlers(): void {
       if (process.platform === 'win32') {
         execFile(
           'powershell.exe',
-          ['-NoProfile', '-Command', 'Set-Clipboard -LiteralPath $env:C2S_PATH'],
+          ['-NoProfile', '-Command', 'Set-Clipboard -LiteralPath $env:C2S_PATH -ErrorAction Stop'],
           { env: { ...process.env, C2S_PATH: filePath } },
           (err) => (err ? reject(err) : resolvePromise())
         )
       } else {
-        resolvePromise()
+        reject(new Error('File copying requires Windows.'))
       }
     })
   })

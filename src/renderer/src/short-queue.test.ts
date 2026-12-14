@@ -1,7 +1,7 @@
 import { expect, it, vi } from 'vitest'
 import type { ExportRequest, ExportResult } from '@shared/types'
 import { getDefaultCaptionStyle } from '@shared/captions'
-import { captionSummary, exportName, ShortQueue, type RowStatus } from './short-queue'
+import { batchProgress, captionSummary, exportName, ShortQueue, type RowStatus } from './short-queue'
 
 it('keeps a custom name even with one Short and omits the untouched single default', () => {
   expect(exportName('Final turn', false)).toBe('Final turn')
@@ -78,4 +78,20 @@ it('counts only words retained in the exported caption cues', () => {
   const pauses = { cuts: [{ startSec: 0, endSec: 3 }], audioIndex: 0, paddingSec: 0 }
   expect(captionSummary({ ...edit, trim: { ...edit.trim, pauses } }, true)).toBe(none)
   expect(captionSummary({ ...edit, captions: { ...captions, words: [{ ...word, deleted: true }] } }, true)).toBe(none)
+})
+
+it('reports just this batch when cancelled or saved Shorts remain in the list', () => {
+  const items = ['one', 'two', 'three'].map(id => ({ id, name: id }))
+  const status: Record<string, RowStatus> = {
+    one: { state: 'Cancelling' }, two: { state: 'Cancelled' }, three: { state: 'Waiting' },
+    old: { state: 'Saved', path: 'old.mp4' }
+  }
+  expect(batchProgress(items, status)).toMatchObject({
+    active: items[0], saved: 0, waiting: 1, cancelling: true
+  })
+  status.three = { state: 'Saved', path: 'three.mp4' }
+  status.one = { state: 'Encoding', percent: 40 }
+  expect(batchProgress(items.slice(0, 1), status)).toMatchObject({
+    active: items[0], saved: 0, waiting: 0, cancelling: false
+  })
 })

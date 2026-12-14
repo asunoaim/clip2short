@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { importProblem, exportProblem } from './lib/mediaErrors'
+import { useCallback, useEffect, useMemo, useRef, useState, useLayoutEffect, type RefObject } from 'react'
+import { importProblem, exportProblem, type DraftStatus } from './lib/mediaErrors'
 import { captionSummary, exportName } from './short-queue'
 import { joinPreview, outputDuration, retrim, skipPause } from '@shared/pauses'
 import { ShortsDialog } from './components/ShortsDialog'
@@ -369,7 +369,7 @@ function isArrowControlTarget(target: HTMLElement | null): boolean {
   return role === 'slider' || role === 'tab' || target.closest('[data-arrow-keys]') !== null
 }
 
-export function App() {
+export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
   const [shortcutsOpen, setShortcutsOpen] = useState(false)
   const shortcutFocus = useRef<HTMLElement | null>(null)
   const [capabilities, setCapabilities] = useState<EngineCapabilities | null>(null)
@@ -408,7 +408,10 @@ export function App() {
   const [excludedShorts, setExcludedShorts] = useState(new Set<string>())
   const [queueBusy, setQueueBusy] = useState(false)
   const multiple = shorts.before.length + shorts.after.length > 0
-  const [draftStatus, setDraftStatus] = useState<'saving' | 'saved' | 'failed' | null>(null)
+  const [draftStatus, setDraftStatus] = useState<DraftStatus>(null)
+  useLayoutEffect(() => {
+    recovery.current = clip ? draftStatus : null
+  }, [clip, draftStatus, recovery])
   const saveId = useRef(0)
   const failedDraftKey = useRef<string | null>(null)
   const hasDraft = useRef(false)
@@ -2029,7 +2032,7 @@ export function App() {
       if (!clip) return
 
       if (e.code === 'Space' && target?.closest(
-        'button, a[href], input, [role="button"], [role="switch"], [role="checkbox"], [role="radio"], [role="tab"]'
+        'button, a[href], input, summary, [role="button"], [role="switch"], [role="checkbox"], [role="radio"], [role="tab"]'
       )) return
       if (e.code === 'Space' && !isSelectOrComboboxTarget(target)) {
         e.preventDefault()
@@ -2262,6 +2265,7 @@ export function App() {
             clip={clip.metadata}
             outputDir={exportSettings.outputDir}
             onPickFolder={handlePickOutputFolder}
+            onClearFolder={handleClearOutputFolder}
             active={shorts.before.length}
             rows={listShorts(shorts, toEdit(sessionParts))}
             canTranscribe={canTranscribe}
@@ -2355,7 +2359,7 @@ export function App() {
             length: formatCompactDuration(outputDuration(liveSnapshot.trim)),
             captions: transcribeProgress && liveSnapshot.captionStyle.enabled
               ? 'Generating captions…' : captionSummary(liveSnapshot, canTranscribe),
-            onPickFolder: handlePickOutputFolder
+            onPickFolder: handlePickOutputFolder, onClearFolder: handleClearOutputFolder
           } : undefined}
           canExport={Boolean(clip?.proxyUrl)}
           isExporting={isExportRunning}
@@ -2713,6 +2717,7 @@ export function App() {
                     )}
 
                     <ExportToast
+                      key={exportResult?.outputPath}
                       onRetry={exportSource?.shortId === shorts.id ? handleExport : undefined}
                       onPickFolder={handlePickOutputFolder}
                       sourceName={exportSource?.fileName}
@@ -2829,6 +2834,7 @@ export function App() {
                     setInspectorTab(tab)
                   }}
                   layout={liveSnapshot.layout}
+                  sourceFps={clip.metadata.fps}
                   audioTracks={clip.metadata.audioTracks}
                   audioAnalysis={clip.audioAnalysis}
                   initialMix={clip.recommendedAudioMix}
