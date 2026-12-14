@@ -1,13 +1,13 @@
 # Install Clip2Short on Windows 11
 
-Download `Clip2Short-Setup-0.2.2-x64.exe` and `SHA256SUMS.txt` from the [0.2.2 release](https://github.com/asunoaim/clip2short/releases/tag/v0.2.2). The ZIP and TAR files on GitHub contain source code. You only need the EXE to install the app.
+Download `Clip2Short-Setup-0.3.0-x64.exe` and `SHA256SUMS.txt` from the [0.3.0 release](https://github.com/asunoaim/clip2short/releases/tag/v0.3.0). The ZIP and TAR files on GitHub contain source code. You only need the EXE to install the app.
 
 ## Check the installer
 
 This installer has no digital signature. To check that your copy matches the release, open PowerShell in your download folder and run the following command.
 
 ```powershell
-Get-FileHash .\Clip2Short-Setup-0.2.2-x64.exe -Algorithm SHA256
+Get-FileHash .\Clip2Short-Setup-0.3.0-x64.exe -Algorithm SHA256
 ```
 
 Compare the full hash with the one in `SHA256SUMS.txt`. Uppercase and lowercase letters mean the same thing. If the values differ, delete that copy and download the installer again. A matching hash checks the file contents. It does not verify the publisher's identity.
@@ -34,6 +34,6 @@ Clip2Short keeps app data when you uninstall. If you plan to remove it manually,
 
 - **The mic sounds doubled.** Listen to one track at a time. An OBS mix can already contain the mic. Mute the duplicate before exporting.
 - **The camera suggestion is wrong.** Dismiss it, choose a camera layout and drag the camera box over the source.
-- **The export folder is unavailable.** Open **Advanced Export** and pick a writable folder or reset the destination to the recording's folder.
+- **The export folder is unavailable.** Open the **Export** tab and choose **Change folder** or **Use recording folder**.
 
 [Report a problem](https://github.com/asunoaim/clip2short/issues/new/choose) with the app version and steps that reproduce it. Anyone can read public issues. Remove account names, full paths and private clip titles before posting.
