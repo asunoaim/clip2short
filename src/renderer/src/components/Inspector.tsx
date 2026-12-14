@@ -114,6 +114,12 @@ function closestFrameRate(sourceFps: number) {
 const smallButton =
   'pressable inline-flex h-6 shrink-0 items-center whitespace-nowrap rounded border border-[var(--border-strong)] px-2 text-[12px] text-[var(--text-primary)] hover:bg-[var(--surface-hover)]'
 
+const inspectorTab = cn(
+  'flex flex-col items-center justify-center gap-px rounded whitespace-nowrap text-[12px] leading-none font-medium',
+  'text-[var(--text-secondary)] hover:text-[var(--text-primary)]',
+  'aria-selected:bg-[var(--surface-raised)] aria-selected:text-[var(--text-primary)]'
+)
+
 export const Inspector = memo(function Inspector({
   activeTab,
   onSelectTab,
@@ -213,7 +219,7 @@ export const Inspector = memo(function Inspector({
         role="tablist"
         aria-label="Inspector sections"
         onKeyDown={navigateOptions}
-        className="mb-3 grid h-8 shrink-0 grid-cols-[auto_1fr_auto] gap-0.5 rounded-md border border-[var(--border-hairline)] bg-[var(--surface-backdrop)] p-0.5"
+        className="mb-3 grid h-8 shrink-0 grid-cols-3 rounded-md border border-[var(--border-hairline)] bg-[var(--surface-backdrop)] p-0.5"
       >
         <button
           type="button"
@@ -221,14 +227,9 @@ export const Inspector = memo(function Inspector({
           tabIndex={activeTab === 'layout' ? 0 : -1}
           aria-selected={activeTab === 'layout'}
           onClick={() => onSelectTab('layout')}
-          className={cn(
-            'rounded px-1 text-[12px] font-medium',
-            activeTab === 'layout'
-              ? 'bg-[var(--surface-raised)] text-[var(--text-primary)]'
-              : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-          )}
+          className={inspectorTab}
         >
-          Video and audio
+          Video &amp; audio
         </button>
         <button
           type="button"
@@ -237,28 +238,26 @@ export const Inspector = memo(function Inspector({
           aria-selected={activeTab === 'captions'}
           title={showCaptionStatus ? 'Trim extends past transcribed captions' : undefined}
           onClick={() => onSelectTab('captions')}
-          className={cn(
-            'flex items-center justify-center gap-1.5 rounded px-1 text-[12px] font-medium',
-            activeTab === 'captions'
-              ? 'bg-[var(--surface-raised)] text-[var(--text-primary)]'
-              : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-          )}
+          className={inspectorTab}
         >
           <span>Captions</span>
           {bgCaptionProgress && (
-            <span className="rounded bg-[var(--surface-hover)] px-1 text-[11px] tabular-nums text-[var(--text-primary)]">
+            <span className="text-[11px] tabular-nums text-[var(--text-primary)]">
               {Math.max(0, Math.min(100, Math.round(bgCaptionProgress.percent)))}%
             </span>
           )}
           {showCaptionStatus && (
-            <span className="text-[var(--warning)]">Partial</span>
+            <span className="text-[11px] text-[var(--warning)]">Partial</span>
           )}
         </button>
-        <button type="button" role="tab" tabIndex={activeTab === 'export' ? 0 : -1}
-          aria-selected={activeTab === 'export'} onClick={() => onSelectTab('export')}
-          className={cn('rounded px-2 text-[12px] font-medium', activeTab === 'export'
-            ? 'bg-[var(--surface-raised)] text-[var(--text-primary)]'
-            : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]')}>
+        <button
+          type="button"
+          role="tab"
+          tabIndex={activeTab === 'export' ? 0 : -1}
+          aria-selected={activeTab === 'export'}
+          onClick={() => onSelectTab('export')}
+          className={inspectorTab}
+        >
           Export
         </button>
       </div>
