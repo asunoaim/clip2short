@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
 import { checkForUpdates, downloadUpdate } from '../updates'
+import { releasePage, UpdateLimit } from '../release'
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -38,6 +39,32 @@ it('allows another check after GitHub rejects a request', async () => {
     .mockResolvedValueOnce(Response.json({ tag_name: 'v0.3.0' })))
   await expect(checkForUpdates('0.2.0')).rejects.toThrow()
   expect((await checkForUpdates('0.2.0')).update).toBe('0.3.0')
+})
+
+it('only opens a release page for a numeric version or the latest release', () => {
+  expect(releasePage(null)).toBe('https://github.com/asunoaim/clip2short/releases/latest')
+  expect(releasePage('0.2.3')).toBe('https://github.com/asunoaim/clip2short/releases/tag/v0.2.3')
+  expect(() => releasePage('../other')).toThrow()
+})
+
+it('reports when GitHub will allow another check and distinguishes an ordinary failure', async () => {
+  const reset = Math.floor(Date.now() / 1000) + 60
+  vi.stubGlobal('fetch', vi.fn()
+    .mockResolvedValueOnce(new Response(null, { status: 403,
+      headers: { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': String(reset) } }))
+    .mockResolvedValueOnce(new Response(null, { status: 429 }))
+    .mockResolvedValueOnce(new Response(null, { status: 403 })))
+  await expect(checkForUpdates('0.2.0')).rejects.toMatchObject({ retryAt: reset * 1000 })
+  await expect(checkForUpdates('0.2.0')).rejects.toMatchObject({ retryAt: null })
+  await expect(checkForUpdates('0.2.0')).rejects.not.toBeInstanceOf(UpdateLimit)
+})
+
+it('reports a retry delay when installing a selected release', async () => {
+  const now = Date.now()
+  vi.stubGlobal('fetch', async () => new Response(null, { status: 429, headers: { 'Retry-After': '60' } }))
+  const failure = await downloadUpdate('0.2.0', '0.2.3', 'unused', vi.fn()).catch(error => error)
+  expect(failure).toBeInstanceOf(UpdateLimit)
+  expect(failure.retryAt).toBeGreaterThanOrEqual(now + 60000)
 })
 
 const installer = {

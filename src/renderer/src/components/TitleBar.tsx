@@ -8,7 +8,7 @@ import { middleTruncateFilename } from '@shared/timecode'
 import { cn } from '@renderer/lib/cn'
 
 interface TitleBarProps {
-  updateBlocked: boolean
+  updateBlocked: string | null
   shortName: string
   shortCount: number
   shortsDisabled: boolean

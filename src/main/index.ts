@@ -33,6 +33,7 @@ import type {
   TranscribeRequest,
   WhisperModelId
 } from '@shared/types'
+import { releasePage, UpdateLimit } from './release'
 import { getExportCaptionBand } from '@shared/caption-renderer'
 import {
   IDLE_CLOSE_GUARD,
@@ -697,10 +698,17 @@ function createWindow(): void {
 }
 
 function registerIpcHandlers(): void {
-  ipcMain.handle('app:check-updates', async () => ({
-    ...await checkForUpdates(app.getVersion()),
-    canInstall: app.isPackaged && process.platform === 'win32'
-  }))
+  ipcMain.handle('app:open-release', (_event, version: string | null) => shell.openExternal(releasePage(version)))
+  ipcMain.handle('app:check-updates', async () => {
+    const current = app.getVersion()
+    const canInstall = app.isPackaged && process.platform === 'win32'
+    try {
+      return { ...await checkForUpdates(current), canInstall }
+    } catch (error) {
+      if (error instanceof UpdateLimit) return { current, canInstall, update: null, retryAt: error.retryAt }
+      throw error
+    }
+  })
   const installer = join(app.getPath('userData'), 'Clip2Short-Update.exe')
   let updating = false
   const cleanup = rm(installer, { force: true }).catch(() => {})
@@ -722,6 +730,9 @@ function registerIpcHandlers(): void {
       pendingInstaller = installer
       app.quit()
       return 'restarting'
+    } catch (error) {
+      if (error instanceof UpdateLimit) return { retryAt: error.retryAt }
+      throw error
     } finally {
       if (!pendingInstaller) updating = false
     }

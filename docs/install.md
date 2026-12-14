@@ -18,9 +18,9 @@ Run the installer and choose a destination. Open Clip2Short from the Start menu.
 
 Clip2Short checks GitHub in the background when it starts. A prompt appears only if a newer stable version is available. Select **Update and restart** to download the Windows installer, verify its size and checksum, install the update and reopen the app. Windows may ask for permission.
 
-Select **Later** to dismiss the prompt. **Update available** stays in the title bar so you can reopen it. To check manually, select **Check for updates** beside the keyboard shortcuts button. In a narrow editor window, look for the circular arrows.
+Select **Later** to dismiss the prompt for that version. A newer release can still show a prompt. **Update available** stays in the title bar so you can reopen it. To check manually, select **Check for updates** beside the keyboard shortcuts button. In a narrow editor window, look for the circular arrows.
 
-Versions 0.1.0 and 0.2.0 need one manual upgrade to a release with this button. Source builds can check for updates, but only installed copies can run the installer.
+Versions 0.1.0 and 0.2.0 need one manual upgrade to a release with this button. Source builds can check for updates and open **Download and release notes**. Only installed copies can run the installer. If GitHub pauses update checks, the app shows the next check time when GitHub provides it. You can still open the download page.
 
 ## What stays on your PC
 
