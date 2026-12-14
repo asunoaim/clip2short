@@ -113,7 +113,7 @@ export const TranscriptEditor = memo(function TranscriptEditor({
   onMergeWordWithNext,
   onSplitWord
 }: TranscriptEditorProps) {
-  const [editingWordId, setEditingWordId] = useState<string | null>(null)
+  const [editingWord, setEditingWord] = useState<CaptionWord | null>(null)
   const [draftText, setDraftText] = useState('')
   const [draft, setDraft] = useState<Preview | null>(null)
   const preview = draft?.words === doc.words ? draft : null
@@ -131,9 +131,9 @@ export const TranscriptEditor = memo(function TranscriptEditor({
   useEffect(() => {
     setIsFollowing(true)
     setSelectedWordId(null)
-    setEditingWordId(null)
+    setEditingWord(null)
     setDraft(null)
-  }, [doc.clipId])
+  }, [doc.clipId, doc.transcribedRange])
 
   // Reset auto-follow when playback pauses so a stale paused state never carries over to next Play
   useEffect(() => {
@@ -143,11 +143,11 @@ export const TranscriptEditor = memo(function TranscriptEditor({
   }, [isPlaying])
 
   useEffect(() => {
-    if (editingWordId && inputRef.current) {
+    if (editingWord && inputRef.current) {
       inputRef.current.focus()
       inputRef.current.select()
     }
-  }, [editingWordId])
+  }, [editingWord])
 
   useEffect(() => {
     const input = splitInputRef.current
@@ -211,9 +211,9 @@ export const TranscriptEditor = memo(function TranscriptEditor({
 
   // Auto-scroll active word during playback unless user manually scrolled away or is editing
   useEffect(() => {
-    if (!isPlaying || !isFollowing || !activeWordId || editingWordId || preview) return
+    if (!isPlaying || !isFollowing || !activeWordId || editingWord || preview) return
     scrollWordIntoView(activeWordId, false)
-  }, [activeWordId, isPlaying, isFollowing, editingWordId, preview, scrollWordIntoView])
+  }, [activeWordId, isPlaying, isFollowing, editingWord, preview, scrollWordIntoView])
 
   const registerWordRef = useCallback((id: string, el: HTMLButtonElement | null) => {
     if (el) wordButtonRefs.current.set(id, el)
@@ -266,7 +266,7 @@ export const TranscriptEditor = memo(function TranscriptEditor({
     (word: CaptionWord) => {
       onPauseForEdit()
       setSelectedWordId(word.id)
-      setEditingWordId(word.id)
+      setEditingWord(word)
       setDraftText(word.text)
     },
     [onPauseForEdit]
@@ -280,7 +280,7 @@ export const TranscriptEditor = memo(function TranscriptEditor({
 
   const commitEditing = (word: CaptionWord) => {
     const cleaned = sanitizeCaptionWordText(draftText)
-    setEditingWordId(null)
+    setEditingWord(null)
     if (!cleaned) {
       toggleText(word.id, true)
       return
@@ -291,7 +291,7 @@ export const TranscriptEditor = memo(function TranscriptEditor({
   }
 
   const cancelEditing = () => {
-    setEditingWordId(null)
+    setEditingWord(null)
     setDraftText('')
   }
 
@@ -338,8 +338,8 @@ export const TranscriptEditor = memo(function TranscriptEditor({
 
   const selectedWord = visibleWords.find(w => w.id === selectedWordId)
   useEffect(() => {
-    if (selectedWord && !preview && !editingWordId) scrollWordIntoView(selectedWord.id)
-  }, [selectedWord, preview, editingWordId, scrollWordIntoView])
+    if (selectedWord && !preview && !editingWord) scrollWordIntoView(selectedWord.id)
+  }, [selectedWord, preview, editingWord, scrollWordIntoView])
 
   if (doc.words.length === 0) {
     return (
@@ -429,7 +429,7 @@ export const TranscriptEditor = memo(function TranscriptEditor({
             const isSelected = preview
               ? word === preview.first || (preview.mode === 'merge' && word === preview.second)
               : word.id === selectedWordId
-            const isEditing = editingWordId === word.id
+            const isEditing = editingWord === word
             const isSplitting = word === splitting
 
             if (isEditing) {

@@ -1303,7 +1303,7 @@ export function App() {
   const handleDownloadModel = useCallback(
     async (modelId: WhisperModelId) => {
       if (modelDownloadProgress) return
-      const target = clipRef.current
+      const targetId = clipRef.current?.id
       const original = liveSnapshotRef.current.captions
       const jobId = crypto.randomUUID()
       setModelDownloadError(null)
@@ -1317,23 +1317,24 @@ export function App() {
 
       try {
         const freshCaps = await window.clip2short.downloadWhisperModel(modelId, jobId)
+        capabilitiesRef.current = freshCaps
         setCapabilities(freshCaps)
+        if (!freshCaps.installedModels.includes(activeModelIdRef.current)) setActiveModelId(modelId)
 
         const curClip = clipRef.current
         const curSnap = liveSnapshotRef.current
-        // A download can finish after a different clip opens or a word changes.
-        if (curClip !== target || curSnap.captions !== original) return
+        // Playback replaces the still preview with a new object for the same recording.
+        if (!curClip || curClip.id !== targetId || curSnap.captions !== original) return
         if (!original) setActiveModelId(modelId)
-        if (curClip) {
-          void startTranscription({
-            targetClip: curClip,
-            audioIndex: curSnap.captionSourceIndex,
-            modelId,
-            language: curSnap.captionLanguage,
-            trimRange: curSnap.trim,
-            isManualRerun: Boolean(curSnap.captions)
-          })
-        }
+        if (!curClip.proxyUrl) return // Import starts transcription once playback is ready.
+        void startTranscription({
+          targetClip: curClip,
+          audioIndex: curSnap.captionSourceIndex,
+          modelId,
+          language: curSnap.captionLanguage,
+          trimRange: curSnap.trim,
+          isManualRerun: Boolean(curSnap.captions)
+        })
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err)
         if (!msg.includes('CANCELLED')) {

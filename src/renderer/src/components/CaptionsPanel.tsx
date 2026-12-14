@@ -522,7 +522,11 @@ export const CaptionsPanel = memo(function CaptionsPanel({
       )}
 
       <Activity mode={view === 'Transcript' ? 'visible' : 'hidden'}>
-        {captionDoc ? (
+        {captionDoc && isTranscribing ? (
+          <p role="status" className="mx-2 text-pretty text-[12px] text-[var(--text-secondary)]">
+            Updating the transcript. Cancel to keep editing the current words.
+          </p>
+        ) : captionDoc ? (
           <div className="flex min-h-[214px] flex-1 flex-col">
             <TranscriptEditor
               doc={captionDoc}
