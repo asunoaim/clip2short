@@ -1,22 +1,22 @@
 import { outputDuration } from '@shared/pauses'
 import { memo, useEffect, useRef, useState } from 'react'
 import { Pause, Play, Square, SkipBack, SkipForward, ZoomIn, ZoomOut } from 'lucide-react'
-import type { TrimRange } from '@shared/types'
+import type { SpeechRange, TrimRange } from '@shared/types'
 import {
   SHORT_MAX_DURATION_SEC,
   lastSeconds,
-  formatCompactDuration,
-  formatTimecode
+  formatCompactDuration
 } from '@shared/timecode'
 import { cn } from '@renderer/lib/cn'
 import type { PlaybackClock } from '@renderer/lib/playbackClock'
 
-import { moveEdge, position, rulerTicks, timelineView, trimTime, visiblePeaks, zoomAt, type Edge } from '@shared/timeline'
+import { moveEdge, position, rulerTicks, stepFrame, timelineView, trimTime, visiblePeaks, zoomAt, type Edge } from '@shared/timeline'
 import { TrimTimeField } from './TrimTimeField'
 
 interface TrimBarProps {
   fps: number
-  pauseControls: React.ReactNode
+  previewFps?: number
+  pauseControls: (onSuggestions: (cuts: SpeechRange[] | null) => void) => React.ReactNode
   durationSec: number
   playbackClock: PlaybackClock
   videoEl: HTMLVideoElement | null
@@ -34,7 +34,7 @@ interface TrimBarProps {
 }
 
 export const TrimBar = memo(function TrimBar({
-  fps,
+  fps, previewFps,
   pauseControls,
   durationSec,
   playbackClock,
@@ -67,7 +67,11 @@ export const TrimBar = memo(function TrimBar({
 
   const [view, setView] = useState(() => timelineView(safeDur, 0, safeDur))
   const [width, setWidth] = useState(1000)
-  const frame = 1 / (Number.isFinite(fps) && fps > 0 ? fps : 30)
+  const [suggestions, setSuggestions] = useState<SpeechRange[] | null>(null)
+  const ticks = rulerTicks(view, width)
+  const fractions = ticks.length > 1 && ticks[1] - ticks[0] < 0.999
+  const ratesDiffer = previewFps && Math.abs(previewFps - fps) > 0.1
+  const stepHint = ratesDiffer ? ' The preview can repeat or skip frames.' : ''
   const percent = (sec: number) => 100 * position(view, sec)
   const visible = (pct: number) => Math.min(100, Math.max(0, pct))
 
@@ -154,7 +158,7 @@ export const TrimBar = memo(function TrimBar({
         playheadRef.current.hidden = pct < 0 || pct > 100
         playheadRef.current.style.left = `${pct}%`
       }
-      const formatted = formatTimecode(clamped)
+      const formatted = trimTime(clamped)
       if (timecodeRef.current && formatted !== lastTimecodeTextRef.current) {
         lastTimecodeTextRef.current = formatted
         timecodeRef.current.textContent = formatted
@@ -285,8 +289,9 @@ export const TrimBar = memo(function TrimBar({
     if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
     e.preventDefault()
     e.stopPropagation()
-    changeEdge(which, trim[which === 'start' ? 'startSec' : 'endSec'] +
-      (e.key === 'ArrowRight' ? 1 : -1) * (e.shiftKey ? 1 : frame))
+    const time = trim[which === 'start' ? 'startSec' : 'endSec']
+    const direction = e.key === 'ArrowRight' ? 1 : -1
+    changeEdge(which, e.shiftKey ? time + direction : stepFrame(time, direction, fps))
   }
 
   const changeEdge = (edge: Edge, time: number) => {
@@ -315,7 +320,8 @@ export const TrimBar = memo(function TrimBar({
         <div className="flex items-center gap-1">
           <button
             type="button"
-            aria-label="Previous frame"
+            aria-label="Previous source frame"
+            title={'Previous source frame (←).' + stepHint}
             onClick={() => onStepFrame(-1)}
             className="pressable inline-flex size-7 items-center justify-center rounded text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]"
           >
@@ -340,7 +346,8 @@ export const TrimBar = memo(function TrimBar({
 
           <button
             type="button"
-            aria-label="Next frame"
+            aria-label="Next source frame"
+            title={'Next source frame (→).' + stepHint}
             onClick={() => onStepFrame(1)}
             className="pressable inline-flex size-7 items-center justify-center rounded text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]"
           >
@@ -348,16 +355,16 @@ export const TrimBar = memo(function TrimBar({
           </button>
 
           <span ref={timecodeRef} className="ml-2 font-mono text-[12px] tabular-nums text-[var(--text-primary)]">
-            {formatTimecode(playbackClock.get())}
+            {trimTime(playbackClock.get())}
           </span>
           <span className="font-mono text-[12px] tabular-nums text-[var(--text-muted)]">
-            / {formatTimecode(durationSec)}
+            / {trimTime(durationSec)}
           </span>
 
         </div>
 
         <div className="flex items-center gap-4 text-[12px]">
-          {pauseControls}
+          {pauseControls(setSuggestions)}
           <div role="group" aria-label="Select end of recording" className="flex items-center gap-1">
             <span className="mr-1 text-[var(--text-secondary)]">Last</span>
             {[15, 30, 60].map((seconds) => {
@@ -413,24 +420,31 @@ export const TrimBar = memo(function TrimBar({
               edge={edge}
               seconds={seconds}
               onChange={(time) => changeEdge(edge, time)}
-              onStep={(frames) => changeEdge(edge, seconds + frames * frame)}
+              fps={fps}
+              trim={trim}
+              duration={durationSec}
             />
           )
         })}
-        <input
-          type="range"
-          aria-label="Pan timeline"
-          aria-valuetext={trimTime(view.start)}
-          min={0}
-          max={safeDur - view.span}
-          step="any"
-          value={view.start}
-          disabled={view.span === safeDur}
-          className="timeline-pan mx-2 h-7 min-w-0 flex-1 disabled:opacity-40"
-          style={{ '--pan-width': `${view.span / safeDur * 100}%` } as React.CSSProperties}
-          title="Pan timeline or hold Shift and scroll over the waveform"
-          onChange={(e) => setView(timelineView(safeDur, Number(e.target.value), view.span))}
-        />
+        {view.span >= safeDur ? (
+          <span className="min-w-0 flex-1 truncate text-center text-[var(--text-muted)]" title={'Step by source frame.' + stepHint}>
+            {ratesDiffer ? 'Source ' + Math.round(fps) + ' fps · Preview ' + Math.round(previewFps) + ' fps' : ''}
+          </span>
+        ) : (
+          <input
+            type="range"
+            aria-label="Pan timeline"
+            aria-valuetext={trimTime(view.start)}
+            min={0}
+            max={safeDur - view.span}
+            step="any"
+            value={view.start}
+            className="timeline-pan mx-2 h-7 min-w-0 flex-1"
+            style={{ '--pan-width': `${view.span / safeDur * 100}%` } as React.CSSProperties}
+            title="Pan timeline or hold Shift and scroll over the waveform"
+            onChange={(e) => setView(timelineView(safeDur, Number(e.target.value), view.span))}
+          />
+        )}
         <div className="flex items-center gap-1">
           <button type="button" className={tool} aria-label="Zoom out" title="Zoom out"
             disabled={view.span >= safeDur} onClick={() => zoom(2)}>
@@ -461,10 +475,10 @@ export const TrimBar = memo(function TrimBar({
         className="relative mt-5 h-11 w-full cursor-pointer"
       >
         <div aria-hidden="true" className="absolute -top-5 h-5 w-full overflow-hidden font-mono text-[12px] tabular-nums text-[var(--text-secondary)]">
-          {rulerTicks(view, width).map((time) => (
+          {ticks.map((time) => (
             <span key={time} style={{ left: `${percent(time)}%` }}
               className="absolute bottom-0 whitespace-nowrap border-l border-[var(--border-strong)] pl-1">
-              {width * (1 - position(view, time)) >= 94 && (view.span < 20 ? trimTime(time) : trimTime(time).split('.')[0])}
+              {width * (1 - position(view, time)) >= 94 && (fractions ? trimTime(time) : trimTime(time).split('.')[0])}
             </span>
           ))}
         </div>
@@ -475,11 +489,14 @@ export const TrimBar = memo(function TrimBar({
             className="pointer-events-none block h-full w-full"
           />
 
-          {trim.pauses?.cuts.filter((cut) => cut.endSec > view.start && cut.startSec < view.start + view.span).map((cut) => (
+          {(suggestions ?? trim.pauses?.cuts)?.filter((cut) => cut.endSec > view.start && cut.startSec < view.start + view.span).map((cut) => (
             <div
               key={cut.startSec}
               aria-hidden="true"
-              className="pointer-events-none absolute inset-y-0 border-x border-[var(--border-strong)] bg-black/80"
+              data-cut={suggestions ? 'suggested' : 'applied'}
+              className={cn('pointer-events-none absolute inset-y-0 border-x-2', suggestions
+                ? 'border-dashed border-[var(--warning)] bg-[var(--warning)]/20'
+                : 'border-[var(--accent)] bg-[repeating-linear-gradient(135deg,#090b0dee_0_4px,#22415aee_4px_7px)]')}
               style={{ left: `${percent(cut.startSec)}%`, width: `${(cut.endSec - cut.startSec) / view.span * 100}%` }}
             />
           ))}
@@ -502,7 +519,7 @@ export const TrimBar = memo(function TrimBar({
         <div
           role="slider"
           aria-label="Trim start"
-          title="Left and Right move one frame. Hold Shift to move one second."
+          title="Left and Right move one source frame. Hold Shift to move one second."
           hidden={startPct < -1e-7 || startPct > 100 + 1e-7}
           aria-valuemin={0}
           aria-valuemax={Math.max(0, trim.endSec - 0.5)}
@@ -527,7 +544,7 @@ export const TrimBar = memo(function TrimBar({
         <div
           role="slider"
           aria-label="Trim end"
-          title="Left and Right move one frame. Hold Shift to move one second."
+          title="Left and Right move one source frame. Hold Shift to move one second."
           hidden={endPct < -1e-7 || endPct > 100 + 1e-7}
           aria-valuemin={Math.min(durationSec, trim.startSec + 0.5)}
           aria-valuemax={durationSec}

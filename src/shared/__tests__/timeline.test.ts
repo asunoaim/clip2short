@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { moveEdge, parseTrimTime, position, rulerTicks, timelineView, trimTime, visiblePeaks, zoomAt } from '../timeline'
+import { moveEdge, parseTrimTime, position, rulerTicks, stepFrame, trimError, timelineView, trimTime, visiblePeaks, zoomAt } from '../timeline'
 
 describe('timeline navigation', () => {
   const hour = timelineView(3600, 0, 3600)
@@ -34,6 +34,22 @@ describe('timeline navigation', () => {
     expect(moveEdge(end, 'start', 3600, 3600).endSec).toBe(end.endSec)
     expect(moveEdge(start, 'start', -1, 3600)).toEqual(full)
     expect(moveEdge(end, 'end', 3601, 3600)).toEqual(start)
+  })
+
+  it.each([30, 60, 60000 / 1001])('steps at the recording rate despite rounded seeks at %s fps', (rate) => {
+    let time = 0
+    for (let i = 0; i < 10; i++) time = stepFrame(Number(time.toFixed(6)), 1, rate)
+    expect(time).toBeCloseTo(10 / rate, 9)
+    expect(stepFrame(time, -1, rate)).toBeCloseTo(9 / rate, 9)
+  })
+
+  it('explains invalid, out-of-bounds and reversed times before committing', () => {
+    const trim = { startSec: 1, endSec: 3 }
+    expect(trimError(null, 'start', trim, 4)).toContain('1:02.500')
+    expect(trimError(5, 'end', trim, 4)).toContain('00:04')
+    expect(trimError(3, 'start', trim, 4)).toContain('0.5')
+    expect(trimError(0.9, 'end', trim, 4)).toContain('0.5')
+    expect(trimError(2.5, 'start', trim, 4)).toBeNull()
   })
 
   it('accepts seconds and clock times and rejects malformed fields', () => {

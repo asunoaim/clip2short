@@ -382,9 +382,9 @@ export function buildExportArgs(params: {
     '-progress',
     'pipe:1',
     '-ss',
-    trim.startSec.toFixed(3),
+    trim.startSec.toFixed(6),
     '-t',
-    duration.toFixed(3),
+    duration.toFixed(6),
     '-i',
     clip.filePath
   ]

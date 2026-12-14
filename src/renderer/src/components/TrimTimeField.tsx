@@ -1,14 +1,22 @@
-import { useState } from 'react'
-import { parseTrimTime, trimTime, type Edge } from '@shared/timeline'
+import { useId, useRef, useState } from 'react'
+import type { TrimRange } from '@shared/types'
+import { parseTrimTime, stepFrame, trimError, trimTime, type Edge } from '@shared/timeline'
 
-export function TrimTimeField({ edge, seconds, onChange, onStep }: {
+export function TrimTimeField({ edge, seconds, onChange, trim, duration, fps }: {
   edge: Edge
   seconds: number
   onChange: (sec: number) => void
-  onStep: (frames: number) => void
+  trim: TrimRange
+  duration: number
+  fps: number
 }) {
   const [text, setText] = useState<string | null>(null)
-  const invalid = text !== null && parseTrimTime(text) === null
+  const cancel = useRef(false)
+  const id = useId()
+  const [notice, setNotice] = useState<string | null>(null)
+  const time = text === null || text === trimTime(seconds) ? seconds : parseTrimTime(text)
+  const error = text === null ? null : trimError(time, edge, trim, duration)
+  const message = error ?? notice
   return (
     <label className="relative flex items-center gap-1.5">
       {edge === 'start' ? 'Start' : 'End'}
@@ -17,35 +25,49 @@ export function TrimTimeField({ edge, seconds, onChange, onStep }: {
       </kbd>
       <input
         type="text"
+        data-trim-time=""
         aria-label={`Trim ${edge} time`}
-        aria-invalid={invalid}
-        title="Enter seconds or h:mm:ss.sss. Up and Down move one frame."
+        aria-invalid={!!error}
+        aria-describedby={message ? id : undefined}
+        title="Enter seconds or h:mm:ss.sss. Up and Down move one source frame. Esc cancels."
         className="h-7 w-[110px] rounded border border-[var(--border-strong)] bg-[var(--surface-backdrop)] px-1 text-center font-mono tabular-nums text-[var(--text-primary)] aria-invalid:border-[var(--warning)]"
         value={text ?? trimTime(seconds)}
-        onFocus={(event) => event.target.select()}
-        onChange={(event) => setText(event.target.value)}
+        onFocus={(event) => {
+          cancel.current = false
+          setNotice(null)
+          event.target.select()
+        }}
+        onChange={(event) => {
+          setNotice(null)
+          setText(event.target.value)
+        }}
         onBlur={() => {
-          const time = text === null ? null : parseTrimTime(text)
-          if (time !== null && text !== trimTime(seconds)) onChange(time)
+          if (!cancel.current && text !== null && !error && time !== null && time !== seconds) onChange(time)
+          setNotice(null)
           setText(null)
         }}
         onKeyDown={(event) => {
           event.stopPropagation()
-          if (event.key === 'Enter' && !invalid) event.currentTarget.blur()
+          if (event.key === 'Enter' && !error) event.currentTarget.blur()
           if (event.key === 'Escape') {
-            setText(null)
-            event.currentTarget.select()
+            cancel.current = true
+            event.currentTarget.blur()
           }
           if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
             event.preventDefault()
+            if (error || time === null) return
+            const next = stepFrame(time, event.key === 'ArrowUp' ? 1 : -1, fps)
+            const reason = trimError(next, edge, trim, duration)
+            setNotice(reason)
+            if (reason) return
             setText(null)
-            onStep(event.key === 'ArrowUp' ? 1 : -1)
+            onChange(next)
           }
         }}
       />
-      {invalid && (
-        <span role="alert" className="absolute top-full left-0 z-30 mt-1 whitespace-nowrap rounded bg-[var(--surface-raised)] px-2 py-1 text-[var(--warning)]">
-          Use seconds or h:mm:ss.sss
+      {message && (
+        <span id={id} role="alert" className="absolute top-full left-0 z-30 mt-0.5 whitespace-nowrap rounded bg-[var(--surface-raised)] px-2 py-0.5 leading-4 text-[var(--warning)]">
+          {message}
         </span>
       )}
     </label>

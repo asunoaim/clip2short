@@ -45,7 +45,7 @@ import {
   sanitizeCaptionStyle,
   splitCaptionWord
 } from '@shared/captions'
-import { PROXY_FPS } from '@shared/ffmpeg-args'
+import { stepFrame } from '@shared/timeline'
 import {
   initialSelection,
   clampTrimRange,
@@ -475,8 +475,6 @@ export function App() {
   }, [clip?.previewAudioUrls])
   const keepEditingBtnRef = useRef<HTMLButtonElement | null>(null)
   const pendingResumeRef = useRef<{ timeSec: number; autoplay: boolean } | null>(null)
-  // The actual frame rate is unknown while the poster is on screen.
-  const queuedFrameSteps = useRef(0)
   const pendingSeekSecRef = useRef<number | null>(null)
   const recoveryCountRef = useRef(0)
   const scrubResumeRef = useRef(false)
@@ -1165,7 +1163,6 @@ export function App() {
           fps: parts.fps,
           bitrateMbps: parts.bitrateMbps
         }))
-        queuedFrameSteps.current = 0
         setPlayQueued(false)
         pendingResumeRef.current = initialTrim.startSec > 0
           ? { timeSec: initialTrim.startSec, autoplay: false }
@@ -1214,13 +1211,6 @@ export function App() {
           : parts.snapshot.captions?.modelId ?? activeModelId
         if (opening) {
           preparingRef.current = null
-          const pending = pendingResumeRef.current
-          if (pending && queuedFrameSteps.current && imported.proxyFps) {
-            const adjustment = queuedFrameSteps.current * (1 / imported.proxyFps - 1 / PROXY_FPS)
-            pending.timeSec = Math.max(0, Math.min(imported.metadata.durationSec, pending.timeSec + adjustment))
-            playbackClock.set(pending.timeSec)
-          }
-          queuedFrameSteps.current = 0
           setClip(imported)
           if (!session && !sourceEditedRef.current && imported.recommendedCaptionAudioIndex != null) {
             recommendedSource = imported.recommendedCaptionAudioIndex
@@ -1855,7 +1845,6 @@ export function App() {
     (sec: number) => {
       const vid = videoRef.current
       if (!vid || !Number.isFinite(sec)) return
-      queuedFrameSteps.current = 0
       const maxDur =
         Number.isFinite(vid.duration) && vid.duration > 0
           ? vid.duration
@@ -1893,13 +1882,10 @@ export function App() {
       if (!vid || !clip) return
       scrubResumeRef.current = false
       handlePauseForEdit()
-      const stepSec = deltaFrames / (clip.proxyFps ?? PROXY_FPS)
-      const next = (vid.readyState ? vid.currentTime : playbackClock.get()) + stepSec
-      const steps = queuedFrameSteps.current + deltaFrames
-      handleSeek(skipPause(liveSnapshotRef.current.trim, next, stepSec < 0 ? -stepSec : 0))
-      if (!clip.proxyUrl && next >= 0 && next <= clip.metadata.durationSec) {
-        queuedFrameSteps.current = steps
-      }
+      const rate = clip.metadata.fps
+      const time = pendingSeekSecRef.current ?? (vid.readyState ? vid.currentTime : playbackClock.get())
+      const next = stepFrame(time, deltaFrames, rate)
+      handleSeek(skipPause(liveSnapshotRef.current.trim, next, deltaFrames < 0 ? stepFrame(0, 1, rate) : 0))
     },
     [clip, handleSeek, playbackClock, handlePauseForEdit]
   )
@@ -1950,7 +1936,7 @@ export function App() {
       if (target?.closest?.('[data-pause-controls]') && !ctrl) return
 
       // Let active text inputs handle Escape (e.g. cancelling inline transcript word edit) and typing first
-      if (isTextEntryTarget(target)) {
+      if (isTextEntryTarget(target) && !(target?.hasAttribute('data-trim-time') && e.key === '?')) {
         if (ctrl && e.key.toLowerCase() === 'o' && !pendingOpenClipPath) {
           e.preventDefault()
           handleOpenDialog()
@@ -2032,7 +2018,7 @@ export function App() {
       if (isSelectOrComboboxTarget(target)) return
 
       const lower = e.key.toLowerCase()
-      const nowSec = videoRef.current?.readyState ? videoRef.current.currentTime : playbackClock.get()
+      const nowSec = pendingSeekSecRef.current ?? (videoRef.current?.readyState ? videoRef.current.currentTime : playbackClock.get())
       if (lower === 'k') {
         e.preventDefault()
         handlePauseForEdit()
@@ -2812,6 +2798,7 @@ export function App() {
                   layout={liveSnapshot.layout}
                   audioTracks={clip.metadata.audioTracks}
                   audioAnalysis={clip.audioAnalysis}
+                  initialMix={clip.recommendedAudioMix}
                   audioMix={audioMix}
                   soloTrack={soloTrack}
                   onSoloTrack={hasMultiTrackPreview ? setSoloTrack : undefined}
@@ -2880,9 +2867,11 @@ export function App() {
             <TrimBar
               key={shorts.id}
               fps={clip.metadata.fps}
-              pauseControls={
+              previewFps={clip.proxyFps}
+              pauseControls={(onSuggestions) => (
                 <PauseControls
                   key={shorts.id}
+                  onSuggestions={onSuggestions}
                   previewCut={previewCut}
                   onPreview={previewJoin}
                   onStop={stopJoin}
@@ -2898,7 +2887,7 @@ export function App() {
                     commitSnapshot({ ...snap, trim: { ...snap.trim, pauses } })
                   }}
                 />
-              }
+              )}
               durationSec={clip.metadata.durationSec}
               playbackClock={playbackClock}
               videoEl={videoEl}
