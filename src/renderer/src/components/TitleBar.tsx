@@ -85,6 +85,7 @@ export const TitleBar = memo(function TitleBar({
   onRedo,
   onExport
 }: TitleBarProps) {
+  const characters = Array.from(fileName ?? '')
   return (
     <header className="titlebar-drag flex h-[40px] shrink-0 items-center justify-between border-b border-[var(--border-hairline)] bg-[var(--surface-base)] pl-3 pr-[148px]">
       <div className="flex min-w-0 items-center gap-1.5">
@@ -109,11 +110,11 @@ export const TitleBar = memo(function TitleBar({
 
         {fileName && (
           <Tooltip.Root>
-            <Tooltip.Trigger render={<span tabIndex={0} />}
+            <Tooltip.Trigger render={<span role="group" tabIndex={0} />}
               aria-label={fileName}
-              className="titlebar-no-drag ml-1 flex min-w-0 max-w-[300px] overflow-hidden whitespace-nowrap text-[12px] text-[var(--text-secondary)]">
-              <span className="truncate">{fileName.slice(0, -12)}</span>
-              <span className="max-w-full shrink-0 truncate">{fileName.slice(-12)}</span>
+              className="ml-1 flex min-w-0 max-w-[300px] overflow-hidden whitespace-nowrap text-[12px] text-[var(--text-secondary)]">
+              <span className="truncate">{characters.slice(0, -12).join('')}</span>
+              <span className="max-w-full shrink-0 truncate">{characters.slice(-12).join('')}</span>
             </Tooltip.Trigger>
             <Tooltip.Portal>
               <Tooltip.Positioner side="bottom" sideOffset={8} className="z-50">

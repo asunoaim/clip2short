@@ -30,7 +30,7 @@ If you move a recording, open it in its new folder. Clip2Short checks the file s
 
 ## Make several Shorts from one recording
 
-Choose **Manage Shorts** beside **Export Short**. Type a name in the list. Choose **Add Short** to start a new selection or **Duplicate** to copy an existing edit. Choose **Edit** to switch. Each Short keeps its own trim, framing, sound, pause cuts and captions. Older drafts open as **Short 1**.
+Open **Manage Shorts** beside **Export Short**. In narrow windows, look for **Shorts** and the down arrow. Type a name in the list. Choose **Add Short** to start a new selection or **Duplicate** to copy an existing edit. Choose **Edit** to switch. Each Short keeps its own trim, framing, sound, pause cuts and captions. Older drafts open as **Short 1**.
 
 While the recording stays open, each Short keeps its own undo history. If a new transcript would replace words you edited, choose **Keep edits** or **Replace captions**. Press Ctrl+Z to restore the previous words and speech settings together.
 

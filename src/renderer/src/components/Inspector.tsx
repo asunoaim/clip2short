@@ -98,6 +98,19 @@ function roleBadgeLabel(role?: AudioTrackAnalysis['role']): string | null {
   return null
 }
 
+function frameRateHint(sourceFps: number): string {
+  if (sourceFps <= 0) return '60 frames per second can show smoother motion if the recording has enough frames.'
+  if (sourceFps < 29.9) return 'Both options repeat frames. Choose 30 to repeat fewer.'
+  if (sourceFps <= 30.1) return '60 frames per second repeats frames without adding motion detail.'
+  if (sourceFps < 59.9) return '30 drops some frames. 60 keeps the motion and repeats some frames.'
+  return 'Choose 60 frames per second for smoother motion in fast footage.'
+}
+
+function closestFrameRate(sourceFps: number) {
+  if (sourceFps <= 0 || sourceFps === 45) return null
+  return sourceFps < 45 ? 30 : 60
+}
+
 const smallButton =
   'pressable inline-flex h-6 shrink-0 items-center whitespace-nowrap rounded border border-[var(--border-strong)] px-2 text-[12px] text-[var(--text-primary)] hover:bg-[var(--surface-hover)]'
 
@@ -674,15 +687,12 @@ export const Inspector = memo(function Inspector({
                   className={cn('h-7 rounded border tabular-nums', exportSettings.fps === fps
                     ? 'border-[var(--accent)] bg-[var(--surface-raised)] text-[var(--text-primary)]'
                     : 'border-[var(--border-hairline)] hover:bg-[var(--surface-raised)]')}>
-                  {fps} fps{Math.abs(sourceFps - fps) < 0.1 && (sourceFps === fps ? ' (match)' : ' (closest)')}
+                  {fps} fps{sourceFps === fps ? ' (match)'
+                    : closestFrameRate(sourceFps) === fps && ' (closest)'}
                 </button>
               ))}
             </div>
-            <p className="text-pretty">
-              {sourceFps > 30
-                ? 'Choose 60 frames per second for smoother motion in fast footage.'
-                : '60 frames per second repeats frames when the recording has 30 or fewer.'}
-            </p>
+            <p className="text-pretty">{frameRateHint(sourceFps)}</p>
           </section>
           <HairlineSlider
             label="Target bitrate"
@@ -702,7 +712,9 @@ export const Inspector = memo(function Inspector({
             <summary className="cursor-pointer py-1 font-medium text-[var(--text-primary)]">Diagnostics</summary>
             <dl className="mt-1 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 [overflow-wrap:anywhere]">
               <dt>Encoder</dt><dd>{formatEncoderLabel(capabilities?.selectedEncoder)}</dd>
-              <dt>FFmpeg</dt><dd>{capabilities?.lgplVerified ? 'LGPL build verified' : 'Build unverified'}</dd>
+              <dt>FFmpeg</dt>
+              <dd>{capabilities?.lgplStatus === 'verified' ? 'LGPL build verified'
+                : capabilities?.lgplStatus === 'gpl' ? 'GPL build blocked' : 'Build unverified'}</dd>
               <dt>Speech</dt><dd>{capabilities?.whisperDeviceName ?? 'No device reported'}</dd>
             </dl>
             <button type="button" onClick={() => window.clip2short.openErrorLog().catch(() => {})}
