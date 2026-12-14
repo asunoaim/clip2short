@@ -87,7 +87,7 @@ export const TitleBar = memo(function TitleBar({
 }: TitleBarProps) {
   const characters = Array.from(fileName ?? '')
   return (
-    <header className="titlebar-drag flex h-[40px] shrink-0 items-center justify-between border-b border-[var(--border-hairline)] bg-[var(--surface-base)] pl-3 pr-[148px]">
+    <header className="titlebar-drag flex h-[40px] shrink-0 items-center justify-between gap-3 border-b border-[var(--border-hairline)] bg-[var(--surface-base)] pl-3 pr-[148px]">
       <div className="flex min-w-0 items-center gap-1.5">
         <div className="flex shrink-0 items-center gap-1.5 pr-1">
           <img src={appIcon} width={22} height={22} alt="" draggable={false} className="shrink-0" />
@@ -144,7 +144,7 @@ export const TitleBar = memo(function TitleBar({
           <button type="button" onClick={onShorts} aria-haspopup="dialog"
             aria-label={`Manage Shorts (${shortCount}). Editing ${shortName}`} disabled={!canExport || shortsDisabled}
             title={!canExport ? 'Shorts will be available when playback is ready' : shortsDisabled ? 'Wait for the current job to finish' : `Manage Shorts. Ctrl+E exports ${shortName}.`}
-            className="titlebar-no-drag mr-2 flex h-6 items-center gap-2 rounded border border-[var(--border-strong)] px-2 text-[12px] hover:bg-[var(--surface-hover)] disabled:opacity-50">
+            className="titlebar-no-drag xl:mr-2 flex h-6 items-center gap-2 rounded border border-[var(--border-strong)] px-2 text-[12px] hover:bg-[var(--surface-hover)] disabled:opacity-50">
             <span><span className="max-xl:hidden">Manage </span>Shorts ({shortCount})</span>
             <span className="max-w-20 truncate text-[var(--text-secondary)] xl:max-w-28">{shortName}</span>
             <ChevronDown size={14} strokeWidth={1.5} aria-hidden="true" />

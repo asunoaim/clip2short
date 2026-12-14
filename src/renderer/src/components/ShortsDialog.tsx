@@ -15,6 +15,7 @@ interface Props {
   clip: ClipMetadata
   outputDir?: string
   onPickFolder: () => void
+  onClearFolder: () => void
   rows: NamedShort[]
   active: number
   canTranscribe: boolean
@@ -29,7 +30,7 @@ interface Props {
 }
 
 export function ShortsDialog({
-  clip, outputDir, onPickFolder, rows, active, fresh, onChange, onClose, onBusy, onComplete,
+  clip, outputDir, onPickFolder, onClearFolder, rows, active, fresh, onChange, onClose, onBusy, onComplete,
   canTranscribe, onReviewCaptions, unchecked, setUnchecked
 }: Props) {
   const dialog = useRef<HTMLDialogElement>(null)
@@ -183,10 +184,15 @@ export function ShortsDialog({
           <div className="min-w-0">
             <p className="text-[var(--text-primary)]">{outputDir ? 'Saved folder for all recordings' : 'Beside the recording'}</p>
             <p className="max-h-12 overflow-y-auto [overflow-wrap:anywhere]">
-              {plan === null ? 'Folder unavailable' : plan?.dir ?? 'Checking folder…'}
+              {plan === null ? 'Export folder unavailable' : plan?.dir ?? 'Checking folder…'}
             </p>
           </div>
-          <button type="button" className={button} disabled={busy} onClick={onPickFolder}>Change folder</button>
+          <div className="flex shrink-0 gap-1">
+            <button type="button" className={button} disabled={busy} onClick={onPickFolder}>Change folder</button>
+            {outputDir && (
+              <button type="button" className={button} disabled={busy} onClick={onClearFolder}>Use recording folder</button>
+            )}
+          </div>
         </div>
         {busy ? (
           <div role="status" className="border-t border-[var(--border-hairline)] pt-2">

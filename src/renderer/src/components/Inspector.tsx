@@ -100,9 +100,9 @@ function roleBadgeLabel(role?: AudioTrackAnalysis['role']): string | null {
 
 function frameRateHint(sourceFps: number): string {
   if (sourceFps <= 0) return '60 frames per second can show smoother motion if the recording has enough frames.'
-  if (sourceFps < 29.9) return 'Both options repeat frames. Choose 30 to repeat fewer.'
-  if (sourceFps <= 30.1) return '60 frames per second repeats frames without adding motion detail.'
-  if (sourceFps < 59.9) return '30 drops some frames. 60 keeps the motion and repeats some frames.'
+  if (sourceFps < 29.5) return 'Both options repeat frames. Choose 30 to repeat fewer.'
+  if (sourceFps <= 30.5) return 'At 60 frames per second, most extra frames repeat what you already see at 30.'
+  if (sourceFps < 59.5) return 'At 30 frames per second, some frames drop. At 60, some frames repeat.'
   return 'Choose 60 frames per second for smoother motion in fast footage.'
 }
 
@@ -303,7 +303,7 @@ export const Inspector = memo(function Inspector({
         />
       </Activity>
       {activeTab === 'layout' && (
-        <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto overflow-x-hidden [scrollbar-width:thin]">
+        <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto overflow-x-hidden -ml-1 px-1 pb-1 [scrollbar-width:thin]">
           <section>
             <div className="flex items-center justify-between gap-2">
               <h2 className="mr-auto text-[12px] font-medium text-[var(--text-secondary)]">Framing</h2>
@@ -656,7 +656,7 @@ export const Inspector = memo(function Inspector({
         </div>
       )}
       {activeTab === 'export' && (
-        <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pr-1 text-[12px] text-[var(--text-secondary)] [scrollbar-width:thin]">
+        <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto -ml-1 px-1 pb-1 text-[12px] text-[var(--text-secondary)] [scrollbar-width:thin]">
           <section>
             <h2 className="font-medium text-[var(--text-primary)]">Export folder</h2>
             <p className="mt-1">{exportSettings.outputDir ? 'Used for all recordings until you reset it.' : 'Beside each recording.'}</p>
@@ -664,7 +664,7 @@ export const Inspector = memo(function Inspector({
               <p className="mt-1 max-h-20 select-text overflow-y-auto [overflow-wrap:anywhere]">{exportSettings.outputDir}</p>
             )}
             <div className="mt-2 flex flex-wrap items-center gap-2">
-              <button type="button" className={smallButton} onClick={onPickOutputFolder}>
+              <button type="button" className={cn(smallButton, 'h-7 gap-1.5')} onClick={onPickOutputFolder}>
                 <FolderOpen className="size-3.5" strokeWidth={1.5} />
                 Change folder
               </button>

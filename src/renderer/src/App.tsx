@@ -2009,7 +2009,7 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
       if (!clip) return
 
       if (e.code === 'Space' && target?.closest(
-        'button, a[href], input, [role="button"], [role="switch"], [role="checkbox"], [role="radio"], [role="tab"]'
+        'button, a[href], input, summary, [role="button"], [role="switch"], [role="checkbox"], [role="radio"], [role="tab"]'
       )) return
       if (e.code === 'Space' && !isSelectOrComboboxTarget(target)) {
         e.preventDefault()
@@ -2242,6 +2242,7 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
             clip={clip.metadata}
             outputDir={exportSettings.outputDir}
             onPickFolder={handlePickOutputFolder}
+            onClearFolder={handleClearOutputFolder}
             active={shorts.before.length}
             rows={listShorts(shorts, toEdit(sessionParts))}
             canTranscribe={canTranscribe}

@@ -1920,7 +1920,7 @@ function buildDefaultOutputPath(sourcePath: string, outputDir?: string, name?: s
       dir = trimmedDir
     } catch {
       throw new Error(
-        `Export folder unavailable ("${trimmedDir}"). Choose another folder or reset Export Folder in Advanced Export.`
+        `Export folder unavailable ("${trimmedDir}"). Choose another folder or select Use recording folder on the Export tab.`
       )
     }
   }
