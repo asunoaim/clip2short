@@ -376,6 +376,7 @@ export function App() {
   // Set when a new transcription replaced hand-edited text (Ctrl+Z brings it back)
   const [replacedEditsNote, setReplacedEditsNote] = useState(false)
   const [pendingOpenClipPath, setPendingOpenClipPath] = useState<string | null>(null)
+  const [droppedFiles, setDroppedFiles] = useState<{ path: string; skipped: number } | null>(null)
   const [isDraggingOverEditor, setIsDraggingOverEditor] = useState(false)
   const [hasEditsSinceExport, setHasEditsSinceExport] = useState(false)
   const hasEditsRef = useRef(hasEditsSinceExport)
@@ -387,6 +388,7 @@ export function App() {
   const multiple = shorts.before.length + shorts.after.length > 0
   const [draftStatus, setDraftStatus] = useState<'saving' | 'saved' | 'failed' | null>(null)
   const saveId = useRef(0)
+  const failedDraftKey = useRef<string | null>(null)
   const hasDraft = useRef(false)
   const [sessionKey, setSessionKey] = useState<string | null>(null)
   const sessionKeyRef = useRef<string | null>(null)
@@ -728,9 +730,16 @@ export function App() {
     const rev = await window.clip2short
       .saveClipSession(key, toSession(source, parts), hasEditsRef.current)
       .catch(() => false as const)
-    if (id === saveId.current && sessionKeyRef.current === key) {
+    if (id === saveId.current && (sessionKeyRef.current === key || failedDraftKey.current === key)) {
       setDraftStatus(rev === false ? 'failed' : hasDraft.current ? 'saved' : null)
-      if (rev === false) setSessionKey(null)
+      failedDraftKey.current = rev === false ? key : null
+      if (rev === false) {
+        setSessionKey(null)
+      } else if (!sessionKeyRef.current) {
+        // A retry can finish after the next edit. Let autosave catch up from this revision.
+        savedSessionRef.current = { key, json: JSON.stringify(parts), parts }
+        setSessionKey(key)
+      }
     }
     return rev
   }, [])
@@ -1064,7 +1073,7 @@ export function App() {
   }, [])
 
   const handleImportFile = useCallback(
-    async (filePath: string) => {
+    async (filePath: string, draftKey?: string, onMismatch?: () => void) => {
       // Cancel any superseded in-flight import and transcription immediately so rapid clip swaps never pile up
       if (activeImportJobIdRef.current) {
         if (preparingRef.current) clearPreparingClip()
@@ -1097,10 +1106,15 @@ export function App() {
 
       const initialize = async (imported: ImportedClip, image: HTMLImageElement | null) => {
         const libraryClip = await window.clip2short
-          .openLibraryClip(filePath, imported.metadata.durationSec)
+          .openLibraryClip(filePath, imported.metadata.durationSec, draftKey)
           .catch(() => null)
         if (activeImportJobIdRef.current !== jobId) return
         const session = libraryClip ? sanitizeSession(libraryClip.session, filePath) : null
+        if (draftKey !== undefined && !session) {
+          if (image) void window.clip2short.cancelJob(jobId).catch(() => {})
+          onMismatch?.()
+          return
+        }
         const { parts, framing } = buildInitialState(imported, presets, {
           session,
           captionLanguage
@@ -1121,6 +1135,7 @@ export function App() {
         setShorts(session?.shorts ?? firstShort())
         savedSessionRef.current = null
         saveId.current++
+        failedDraftKey.current = null
         hasDraft.current = libraryClip?.edited === true
         setDraftStatus(!libraryClip ? 'failed' : hasDraft.current ? 'saved' : null)
         setSessionKey(libraryClip?.key ?? null)
@@ -1255,7 +1270,8 @@ export function App() {
         if (preparingRef.current === jobId) clearPreparingClip()
         if (!msg.includes('CANCELLED')) {
           void window.clip2short.logError('import', msg).catch(() => {})
-          setImportError({ path: filePath, message: importProblem(msg) })
+          if (draftKey !== undefined) onMismatch?.()
+          else setImportError({ path: filePath, message: importProblem(msg) })
         }
       } finally {
         finished = true
@@ -1396,8 +1412,9 @@ export function App() {
   const handleRetranscribe = useCallback(() => requestTranscription({}), [requestTranscription])
 
   const requestImportFile = useCallback(
-    (filePath: string) => {
+    (filePath: string, skipped = 0) => {
       if (shortsOpen) return
+      setDroppedFiles(skipped > 0 ? { path: filePath, skipped } : null)
       if (clip && hasEditsSinceExport && sessionKeyRef.current === null) {
         setPendingOpenClipPath(filePath)
         return
@@ -2099,7 +2116,7 @@ export function App() {
     const file = e.dataTransfer.files?.[0]
     if (!file) return
     const path = window.clip2short.getPathForFile(file)
-    if (path) requestImportFile(path)
+    if (path) requestImportFile(path, e.dataTransfer.files.length - 1)
   }
 
   const handleToggleExpanded = useCallback(() => {
@@ -2317,6 +2334,31 @@ export function App() {
           canExport={Boolean(clip?.proxyUrl)}
           isExporting={isExportRunning}
           onOpenClip={handleOpenDialog}
+          homeBlocked={importProgress || isExportRunning || transcribeProgress || modelDownloadProgress || draftStatus === 'saving'
+            ? 'Wait for the current job to finish.'
+            : hasEditsSinceExport && !sessionKey ? 'Retry saving or export your edits before leaving.' : null}
+          onHome={() => {
+            handlePauseForEdit()
+            if (facecamSearchRef.current) {
+              void window.clip2short.cancelFacecam(facecamSearchRef.current).catch(() => {})
+              facecamSearchRef.current = null
+            }
+            setFacecamStatus('idle')
+            setPendingOpenClipPath(null)
+            setPendingCaptionsChoice(null)
+            setPendingStaleCaptionsChoice(null)
+            setDroppedFiles(null)
+            setImportError(null)
+            setExportResult(null)
+            setExportError(null)
+            setPreviewCut(undefined)
+            setSelectedHudId(null)
+            clearPreparingClip()
+          }}
+          onRetrySave={clip && failedDraftKey.current ? () => {
+            const key = failedDraftKey.current
+            if (key) void saveDraft(key, clip, sessionPartsRef.current)
+          } : undefined}
           onUndo={handleUndo}
           onRedo={handleRedo}
           onExport={handleExport}
@@ -2461,7 +2503,8 @@ export function App() {
             errorMessage={importError?.message ?? null}
             onRetry={() => { if (importError) requestImportFile(importError.path) }}
             onPickFile={handleOpenDialog}
-            onDropFile={handleImportFile}
+            onDropFile={requestImportFile}
+            onLocate={handleImportFile}
             onCancelImport={handleCancelJob}
             onRetryEngineCheck={() => {
               engineRecheckCountRef.current = 0
@@ -2569,6 +2612,17 @@ export function App() {
                         >
                           <X className="size-3.5" strokeWidth={1.5} />
                         </button>
+                      </div>
+                    )}
+
+                    {droppedFiles?.path === clip.metadata.filePath && !importProgress && (
+                      <div role="status" className="pointer-events-auto flex w-full max-w-80 items-start gap-2 rounded-md border border-[var(--border-strong)] bg-[var(--surface-raised)] p-3 text-[12px]">
+                        <p className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+                          Opened {clip.metadata.fileName}. Clip2Short opens one recording at a time.
+                          {' '}Skipped {droppedFiles.skipped} other {droppedFiles.skipped === 1 ? 'file' : 'files'}.
+                        </p>
+                        <button type="button" aria-label="Dismiss skipped files" className="grid size-6 shrink-0 place-items-center rounded hover:bg-[var(--surface-hover)]"
+                          onClick={() => setDroppedFiles(null)}><X size={14} /></button>
                       </div>
                     )}
 

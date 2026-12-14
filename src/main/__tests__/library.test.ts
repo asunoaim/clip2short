@@ -68,6 +68,23 @@ afterEach(() => {
 })
 
 describe('library listing', () => {
+  it('pages past a thousand clips without losing tied timestamps', async () => {
+    const when = new Date(2025, 0, 1)
+    for (let i = 0; i < 1000; i++) {
+      const file = join(rec, 'take-' + i + '.mp4')
+      writeFileSync(file, 'sample')
+      utimesSync(file, when, when)
+    }
+    const first = await library.list([], false)
+    const second = await library.list([], false, true, 1)
+    expect(first.clips).toHaveLength(1000)
+    expect(first.moreClips).toBe(1)
+    expect(second.offset).toBe(1000)
+    expect(second.moreClips).toBe(0)
+    expect(new Set([...first.clips, ...second.clips].map(row => row.key)).size).toBe(1001)
+    expect((await library.list([], false, true, 0)).clips[0].key).toBe(first.clips[0].key)
+  })
+
   it('lists clips and subfolders, and hides exports until asked', async () => {
     mkdirSync(join(rec, 'Sample'))
     writeFileSync(join(rec, 'Sample', 'b.mp4'), 'b')
@@ -130,6 +147,26 @@ describe('local drafts', () => {
       trim, audioMix, captions, layout: original.layout
     })
     expect(await make().recentDrafts()).toMatchObject([{ key: reopened.key, path: moved }])
+  })
+
+  it('locates the chosen draft after the whole folder moves and keeps a wrong pick separate', async () => {
+    const { key } = (await library.openClip(clip, 5))!
+    const shorts = { id: 'one', name: 'Intro', before: [], after: [{ id: 'two', name: 'Finish', edit: session() }] }
+    await library.saveSession(key, { ...session(), shorts }, true)
+    expect(await make().recentDrafts()).toMatchObject([{ key, shortCount: 2 }])
+    const folder = join(root, 'moved')
+    renameSync(rec, folder)
+    const moved = join(folder, 'clip.mkv')
+    const wrong = join(folder, 'clip-2.mkv')
+    writeFileSync(wrong, 'other footage')
+    expect(await library.openClip(wrong, 5, key)).toBeNull()
+    expect(await library.openClip(moved, 6, key)).toBeNull()
+    expect(await make().recentDrafts()).toMatchObject([{ key, shortCount: 2 }])
+    const reopened = await library.openClip(moved, 5, key)
+    expect(reopened?.session).toMatchObject({ shorts })
+    expect(await make().recentDrafts()).toMatchObject([{ key: reopened?.key, shortCount: 2, path: moved }])
+    expect(readFileSync(moved, 'utf8')).toBe('video')
+    expect(readFileSync(wrong, 'utf8')).toBe('other footage')
   })
 
   it('keeps a replacement separate and removes only the chosen draft', async () => {

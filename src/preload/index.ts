@@ -53,8 +53,8 @@ const api: Clip2ShortApi = {
     invoke('engine:transcribe-clip', request, jobId),
   setOpenClip: (clipId: string | null) => ipcRenderer.send('engine:open-clip', clipId),
   pickLibraryFolder: () => invoke('library:pick-folder'),
-  listLibrary: (subpath: string[], showExports: boolean, onFocus?: boolean) =>
-    invoke('library:list', subpath, showExports, onFocus),
+  listLibrary: (subpath, showExports, onFocus, page) =>
+    invoke('library:list', subpath, showExports, onFocus, page),
   getLibraryFolder: () => invoke('library:folder'),
   cancelLibraryThumb: (jobId: string) => invoke('library:cancel-thumb', jobId),
   checkLibraryClip: (path: string) => invoke('library:check', path),
@@ -62,7 +62,7 @@ const api: Clip2ShortApi = {
   recentDrafts: () => invoke('library:drafts'),
   draftSource: (key: string) => invoke('library:draft-source', key),
   removeDraft: (key: string) => invoke('library:remove-draft', key),
-  openLibraryClip: (path: string, durationSec: number) => invoke('library:open', path, durationSec),
+  openLibraryClip: (path, durationSec, draftKey) => invoke('library:open', path, durationSec, draftKey),
   saveClipSession: (key: string, session: ClipSession, edited: boolean) =>
     invoke('library:save-session', key, session, edited),
   markClipExported: (key: string, rev: number) => invoke('library:mark-exported', key, rev),

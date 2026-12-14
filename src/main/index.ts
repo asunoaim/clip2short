@@ -796,8 +796,8 @@ function registerIpcHandlers(): void {
   })
   ipcMain.handle(
     'library:list',
-    (_ev, subpath: unknown, showExports: unknown, onFocus: unknown) =>
-      library?.list(subpath, showExports === true, onFocus === true) ?? EMPTY_LISTING
+    (_ev, subpath: unknown, showExports: unknown, onFocus: unknown, page: number) =>
+      library?.list(subpath, showExports === true, onFocus === true, page) ?? EMPTY_LISTING
   )
   ipcMain.handle('library:check', (_ev, path: unknown) =>
     typeof path === 'string' && library ? library.check(path) : 'missing'
@@ -823,9 +823,9 @@ function registerIpcHandlers(): void {
     if (!(await library.removeDraft(key))) throw new Error('Could not remove draft')
     return true
   })
-  ipcMain.handle('library:open', (_ev, path: unknown, durationSec: unknown) =>
+  ipcMain.handle('library:open', (_ev, path: unknown, durationSec: unknown, draftKey?: string) =>
     typeof path === 'string' && typeof durationSec === 'number' && Number.isFinite(durationSec)
-      ? (library?.openClip(path, durationSec) ?? null)
+      ? (library?.openClip(path, durationSec, draftKey) ?? null)
       : null
   )
   ipcMain.handle(

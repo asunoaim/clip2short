@@ -22,6 +22,9 @@ interface TitleBarProps {
   isExporting: boolean
   onShortcuts: (event: React.MouseEvent<HTMLButtonElement>) => void
   onOpenClip: () => void
+  onHome: () => void
+  homeBlocked: string | null
+  onRetrySave?: () => void
   onUndo: () => void
   onRedo: () => void
   onExport: () => void
@@ -81,7 +84,7 @@ export const TitleBar = memo(function TitleBar({
   canExport, details,
   isExporting,
   onShortcuts,
-  onOpenClip,
+  onOpenClip, onHome, homeBlocked, onRetrySave,
   onUndo,
   onRedo,
   onExport
@@ -95,6 +98,14 @@ export const TitleBar = memo(function TitleBar({
         </div>
 
         <div className="h-3.5 w-px bg-[var(--border-hairline)]" />
+
+        {fileName && (
+          <button type="button" onClick={onHome} disabled={Boolean(homeBlocked)}
+            title={homeBlocked ?? 'Recent drafts and full library'}
+            className="titlebar-no-drag h-6 shrink-0 rounded px-1.5 text-[12px] text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] disabled:opacity-50">
+            Home
+          </button>
+        )}
 
         <IconHintButton label="Open clip" shortcut="Ctrl+O" onClick={onOpenClip}>
           <FolderOpen className="size-4" strokeWidth={1.5} />
@@ -124,6 +135,12 @@ export const TitleBar = memo(function TitleBar({
           {draftStatus === 'failed' ? 'Draft not saved' : draftStatus === 'saving'
             ? 'Saving draft…' : draftStatus === 'saved' ? 'Draft saved' : ''}
         </span>
+        {draftStatus === 'failed' && onRetrySave && (
+          <button type="button" onClick={onRetrySave}
+            className="titlebar-no-drag h-6 shrink-0 rounded border border-[var(--border-strong)] px-1.5 text-[12px] hover:bg-[var(--surface-hover)]">
+            Retry saving
+          </button>
+        )}
       </div>
 
       <div className="flex shrink-0 items-center gap-2">

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { EMPTY_LISTING, type LibraryClip, type LibraryListing, type LibraryThumb } from '@shared/library'
+import { EMPTY_LISTING, MAX_LISTED_CLIPS, type LibraryClip, type LibraryListing, type LibraryThumb } from '@shared/library'
 
 const MAX_PARALLEL_THUMBS = 4
 const FAST_READ_MS = 300
@@ -15,6 +15,7 @@ export interface LibraryController {
   /** Reads again if the library is on screen, after marks may have changed */
   refreshIfVisible: () => void
   openFolder: (subpath: string[]) => void
+  goToPage: (page: number) => void
   toggleExports: () => void
   pickFolder: () => void
   /** Opens a clip, or says in the header why it can't be opened */
@@ -59,13 +60,14 @@ export function useLibrary(params: {
   const laterRef = useRef(new Set<string>())
   const pumpRef = useRef<() => void>(() => {})
 
-  const read = useCallback(async (subpath: string[], onFocus = false) => {
+  const read = useCallback(async (subpath: string[], onFocus = false,
+    page = (listingRef.current.offset ?? 0) / MAX_LISTED_CLIPS) => {
     const id = ++readIdRef.current
     setNotice(null)
     if (!onFocus) setLoading(true)
     const started = performance.now()
     try {
-      const next = await window.clip2short.listLibrary(subpath, showExportsRef.current, onFocus)
+      const next = await window.clip2short.listLibrary(subpath, showExportsRef.current, onFocus, page)
       if (id !== readIdRef.current) return
       setListing(next)
     } catch {
@@ -200,15 +202,16 @@ export function useLibrary(params: {
       setThumbs(kept)
       refresh()
     }, [refresh]),
-    openFolder: useCallback((subpath: string[]) => void read(subpath), [read]),
+    openFolder: useCallback((subpath: string[]) => void read(subpath, false, 0), [read]),
+    goToPage: useCallback((page: number) => void read(listingRef.current.subpath, false, page), [read]),
     toggleExports: useCallback(() => {
       showExportsRef.current = !showExportsRef.current
       setShowExports(showExportsRef.current)
-      refresh()
-    }, [refresh]),
+      void read(listingRef.current.subpath, false, 0)
+    }, [read]),
     pickFolder: useCallback(() => {
       void window.clip2short.pickLibraryFolder().then((picked) => {
-        if (picked) void read([])
+        if (picked) void read([], false, 0)
       })
     }, [read]),
     openClip: useCallback(

@@ -1,7 +1,7 @@
 import { memo, useEffect, useRef } from 'react'
 import { ArrowLeft, Folder, FolderOpen, RotateCw } from 'lucide-react'
-import type { LibraryClip, LibraryThumb } from '@shared/library'
-import { formatCompactDuration, formatFileSize, middleTruncateFilename } from '@shared/timecode'
+import { MAX_LISTED_CLIPS, type LibraryClip, type LibraryThumb } from '@shared/library'
+import { formatCompactDuration, formatFileSize } from '@shared/timecode'
 import { cn } from '@renderer/lib/cn'
 import type { LibraryController } from '@renderer/lib/useLibrary'
 
@@ -35,7 +35,6 @@ const ClipTile = memo(function ClipTile({
   thumb,
   open,
   disabled,
-  nameLength,
   onOpen,
   onWantThumb
 }: {
@@ -43,11 +42,15 @@ const ClipTile = memo(function ClipTile({
   thumb: LibraryThumb | null | undefined
   open: boolean
   disabled: boolean
-  nameLength: number
   onOpen: (clip: LibraryClip) => void
   onWantThumb: (key: string, wanted: boolean) => void
 }) {
   const ref = useRef<HTMLLIElement | null>(null)
+  useEffect(() => {
+    if (open) ref.current?.scrollIntoView({ block: 'nearest' })
+  }, [open])
+  const chars = Array.from(clip.name)
+  const tail = chars.slice(-9).join('')
   useEffect(() => {
     const el = ref.current
     if (!el) return
@@ -72,7 +75,7 @@ const ClipTile = memo(function ClipTile({
           if (!open) onOpen(clip)
         }}
         className={cn(
-          'flex w-full min-w-0 flex-col rounded-md border p-1 text-left disabled:opacity-45',
+          'group flex w-full min-w-0 flex-col rounded-md focus-visible:-outline-offset-2 border p-1 text-left disabled:opacity-45',
           open
             ? 'border-[var(--accent)] bg-[var(--surface-raised)]'
             : 'border-transparent hover:bg-[var(--surface-raised)]'
@@ -87,9 +90,11 @@ const ClipTile = memo(function ClipTile({
             </span>
           )}
         </span>
-        <span className="mt-1 block w-full truncate text-[12px] text-[var(--text-primary)]">
-          {middleTruncateFilename(clip.name, nameLength)}
+        <span className="mt-1 flex w-full text-[12px] text-[var(--text-primary)] group-focus-visible:hidden" aria-hidden="true">
+          <span className="truncate">{chars.slice(0, -9).join('')}</span>
+          <span className="shrink-0">{tail}</span>
         </span>
+        <span className="sr-only text-[12px] [overflow-wrap:anywhere] group-focus-visible:not-sr-only group-focus-visible:mt-1">{clip.name}</span>
         <span className="flex w-full items-center justify-between gap-2 text-[12px] text-[var(--text-muted)]">
           <span className="min-w-0 truncate tabular-nums">{formatDate(clip.mtimeMs)}</span>
           {(open || clip.mark) && (
@@ -116,17 +121,21 @@ export function LibraryPanel({ library, openPath, variant, disabled = false }: L
     return (
       <div className={cn('flex gap-2', start ? 'items-center justify-between' : 'flex-col')}>
         <p className="text-pretty text-left text-[12px] text-[var(--text-secondary)]">
-          Choose the folder with your clips to see them here.
+          Browse recordings in a folder without opening a clip.
         </p>
         <button type="button" onClick={library.pickFolder} className={textButton}>
           <FolderOpen className="size-3.5" strokeWidth={1.5} />
-          Choose folder
+          Browse folder
         </button>
       </div>
     )
   }
 
-  const { subpath, folders, clips, hiddenExports, moreClips, error } = listing
+  const { subpath, folders, clips, hiddenExports, offset = 0, moreClips, error } = listing
+  const page = offset / MAX_LISTED_CLIPS
+  const last = offset + clips.length
+  const count = last + moreClips
+  const paged = count > MAX_LISTED_CLIPS
   const rootName = listing.folder.split(/[\\/]/).filter(Boolean).pop() ?? listing.folder
   const here = subpath[subpath.length - 1] ?? rootName
   const message =
@@ -140,7 +149,7 @@ export function LibraryPanel({ library, openPath, variant, disabled = false }: L
     hiddenExports > 0
       ? library.showExports
         ? 'Hide exports'
-        : `${hiddenExports.toLocaleString()} ${hiddenExports === 1 ? 'export' : 'exports'} hidden`
+        : `Show exports (${hiddenExports.toLocaleString()})`
       : null
 
   return (
@@ -170,7 +179,7 @@ export function LibraryPanel({ library, openPath, variant, disabled = false }: L
           <button
             type="button"
             onClick={library.toggleExports}
-            className="pressable ml-2 h-6 rounded px-1.5 text-[12px] text-[var(--text-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]"
+            className="pressable ml-2 h-6 rounded px-1.5 text-[12px] text-[var(--accent)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]"
           >
             {exportsLine}
           </button>
@@ -210,6 +219,19 @@ export function LibraryPanel({ library, openPath, variant, disabled = false }: L
         </span>
       </div>
 
+      {!error && count > 0 && (
+        <div className="mt-1 flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 text-[12px] tabular-nums text-[var(--text-secondary)]">
+          <span role="status">{paged && (last === offset + 1
+            ? `${last.toLocaleString()} of ` : `${(offset + 1).toLocaleString()}–${last.toLocaleString()} of `)}
+            {count.toLocaleString()} {count === 1 ? 'clip' : 'clips'}</span>
+          {paged && <div className="flex items-center gap-1">
+            <button type="button" className={textButton + ' disabled:opacity-40'} disabled={loading || !offset}
+              onClick={() => library.goToPage(page - 1)}>Newer</button>
+            <button type="button" className={textButton + ' disabled:opacity-40'} disabled={loading || !moreClips}
+              onClick={() => library.goToPage(page + 1)}>Older</button>
+          </div>}
+        </div>
+      )}
       {message && (
         <p
           role="alert"
@@ -222,7 +244,7 @@ export function LibraryPanel({ library, openPath, variant, disabled = false }: L
         <button
           type="button"
           onClick={library.toggleExports}
-          className="pressable -ml-1 mt-1 h-6 shrink-0 self-start rounded px-1 text-[12px] text-[var(--text-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]"
+          className="pressable -ml-1 mt-1 h-6 shrink-0 self-start rounded px-1 text-[12px] text-[var(--accent)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]"
         >
           {exportsLine}
         </button>
@@ -254,7 +276,7 @@ export function LibraryPanel({ library, openPath, variant, disabled = false }: L
         </ul>
       )}
 
-      <div className="-mx-1 mt-2 min-h-0 flex-1 overflow-y-auto overflow-x-hidden [scrollbar-width:thin]">
+      <div key={JSON.stringify([listing.folder, subpath, page])} className="-mx-1 mt-2 min-h-0 flex-1 overflow-y-auto overflow-x-hidden [scrollbar-width:thin]">
         {clips.length === 0 ? (
           !error && (
             <p className="text-pretty px-1 text-[12px] text-[var(--text-muted)]">
@@ -275,17 +297,11 @@ export function LibraryPanel({ library, openPath, variant, disabled = false }: L
                 thumb={thumbs.get(clip.key)}
                 open={openPath !== null && clip.path.toLowerCase() === openPath.toLowerCase()}
                 disabled={disabled}
-                nameLength={start ? 28 : 19}
                 onOpen={library.openClip}
                 onWantThumb={library.wantThumb}
               />
             ))}
           </ul>
-        )}
-        {moreClips > 0 && (
-          <p className="px-1 py-2 text-[12px] text-[var(--text-muted)]">
-            {moreClips.toLocaleString()} older {moreClips === 1 ? 'clip is' : 'clips are'} not shown
-          </p>
         )}
       </div>
     </div>
