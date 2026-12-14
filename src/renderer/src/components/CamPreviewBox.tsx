@@ -213,7 +213,7 @@ export function CamPreviewBox({
           className="group pointer-events-auto absolute inset-x-0 z-10 flex h-4 -translate-y-1/2 cursor-ns-resize items-center justify-center outline-none"
         >
           <span className="pointer-events-none absolute inset-x-0 h-0.5 bg-transparent opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 group-hover:bg-[var(--facecam)] group-focus-visible:bg-[var(--facecam)] group-active:bg-[var(--facecam)]" />
-          <span className="pointer-events-none relative h-1.5 w-8 rounded-sm border border-black/60 bg-[var(--facecam)] opacity-0 group-focus-visible:opacity-100 group-hover/preview:opacity-100" />
+          <span className="pointer-events-none relative h-1.5 w-8 rounded-sm border border-black/60 bg-[var(--facecam)] opacity-80 group-focus-visible:opacity-100 group-hover/preview:opacity-100" />
         </div>
       </div>
     )

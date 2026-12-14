@@ -4,12 +4,12 @@ import { captionExportIssue, type NamedShort, type ShortEdit } from '@shared/ses
 import type { ClipMetadata } from '@shared/types'
 import { exportProblem } from '../lib/mediaErrors'
 import { outputDuration } from '@shared/pauses'
+import { layoutNames } from '../lib/layoutLabels'
 import { useOutputPlan } from './ExportDetails'
 import { formatCompactDuration, formatTimecode } from '@shared/timecode'
 import { captionSummary, exportName, exportRequest, ShortQueue, type RowStatus } from '../short-queue'
 
 const button = 'inline-flex h-8 shrink-0 items-center justify-center gap-1 rounded px-2 hover:bg-[var(--surface-hover)] disabled:opacity-40'
-const modes = { full: 'Full', split: 'Split', pip: 'PiP', blur: 'Blur BG', 'wide-blur': 'Wide Blur' }
 
 interface Props {
   clip: ClipMetadata
@@ -141,7 +141,7 @@ export function ShortsDialog({
                   <div className="mt-1 flex flex-wrap gap-x-2 text-[12px] tabular-nums text-[var(--text-secondary)]">
                     {i === active && <span className="text-[var(--accent)]">Active</span>}
                     {formatTimecode(trim.startSec)} to {formatTimecode(trim.endSec)}
-                    <span>{modes[layout.mode]}</span>
+                    <span>{layoutNames[layout.mode]}</span>
                     <span>{formatCompactDuration(outputDuration(trim))} long</span>
                     <span className={warning ? 'text-[var(--warning)]' : undefined}>{captionSummary(snapshot, canTranscribe)}</span>
                   </div>

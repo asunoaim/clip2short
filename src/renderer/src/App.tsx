@@ -429,6 +429,7 @@ export function App() {
   const [hasDraggedCrop, setHasDraggedCrop] = useState(false)
   // The layout restored from the last clip with the same resolution (null when none was found)
   const [restoredFramingLayout, setRestoredFramingLayout] = useState<LayoutConfig | null>(null)
+  const [presetLayout, setPresetLayout] = useState<LayoutConfig | null>(null)
   // The layout produced by camera detection (null when none was found for this clip)
   const [facecamLayout, setFacecamLayout] = useState<LayoutConfig | null>(null)
   // Pending box-search (handcam) suggestion waiting for the user to apply or dismiss
@@ -1130,6 +1131,7 @@ export function App() {
         activeClipIdRef.current = imported.id
         lastSeenLayoutRef.current = initialLayout
         setRestoredFramingLayout(framing === 'remembered' ? initialLayout : null)
+        setPresetLayout(framing === 'preset' ? initialLayout : null)
         otherHistories.current.clear()
         setExcludedShorts(new Set())
         setShorts(session?.shorts ?? firstShort())
@@ -1544,7 +1546,12 @@ export function App() {
     const snap = liveSnapshotRef.current
     const fresh = normalizeLayoutForSource(
       // Reset is about the crop: HUD cutouts stay
-      { ...getDefaultLayout(snap.layout.mode, width, height), hudCutouts: snap.layout.hudCutouts },
+      {
+        ...getDefaultLayout(snap.layout.mode, width, height),
+        hudCutouts: snap.layout.hudCutouts,
+        blurStrength: snap.layout.blurStrength,
+        wideBlurShowCam: snap.layout.wideBlurShowCam
+      },
       width,
       height
     )
@@ -2120,7 +2127,6 @@ export function App() {
   }
 
   const handleToggleExpanded = useCallback(() => {
-    setSoloTrack(null)
     setExpanded((prev) => !prev)
   }, [])
   const handleClearSelectedHud = useCallback(() => setSelectedHudId(null), [])
@@ -2188,6 +2194,7 @@ export function App() {
             preserveEnabled: true
           })
         : snap.captionStyle
+      setPresetLayout(normalizedLayout)
       if (preset.captionStyle) {
         saveLastCaptionStyle(nextStyle, normalizedLayout.mode)
       }
@@ -2520,11 +2527,14 @@ export function App() {
               <div className={expanded ? 'hidden' : 'contents'}>
                 <LayoutRail
                   activeMode={liveSnapshot.layout.mode}
+                  sourceAspect={sourceAspect}
+                  wideCam={liveSnapshot.layout.wideBlurShowCam !== false}
                   presets={presets}
                   onSelectMode={handleSelectMode}
                   onSavePreset={handleSavePreset}
                   onApplyPreset={handleApplyPreset}
                   onDeletePreset={handleDeletePreset}
+                  onRestorePreset={async (preset) => setPresets(await window.clip2short.savePreset(preset))}
                   libraryPanel={renderLibrary('rail')}
                 />
               </div>
@@ -2544,7 +2554,8 @@ export function App() {
                       sourceWidth={clip.metadata.width}
                       sourceHeight={clip.metadata.height}
                       layout={liveSnapshot.layout}
-                      showHint={!hasDraggedCrop}
+                      showHint={!hasDraggedCrop && (layoutShowsCam(liveSnapshot.layout) ||
+                        liveSnapshot.layout.gameplayRect.w < 0.999 || liveSnapshot.layout.gameplayRect.h < 0.999)}
                       suggestedCamera={suggestedCamera?.rect ?? null}
                       onLiveChange={handleCropLiveChange}
                       onCommitChange={handleLayoutCommit}
@@ -2751,6 +2762,8 @@ export function App() {
                   poster={poster}
                   expanded={expanded}
                   onToggleExpanded={handleToggleExpanded}
+                  soloName={clip.metadata.audioTracks.find(track => track.audioIndex === soloTrack)?.title}
+                  onHearMix={() => setSoloTrack(null)}
                   onBackgroundPointerDown={handleClearSelectedHud}
                   overlay={
                     <>
@@ -2827,7 +2840,7 @@ export function App() {
                       ? 'facecam'
                       : restoredFramingLayout !== null && liveSnapshot.layout === restoredFramingLayout
                         ? 'restored'
-                        : null
+                        : liveSnapshot.layout === presetLayout ? 'preset' : null
                   }
                   onResetFraming={handleResetFraming}
                   selectedHudId={selectedHudId}

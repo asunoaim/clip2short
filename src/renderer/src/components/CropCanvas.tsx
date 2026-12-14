@@ -454,7 +454,7 @@ export const CropCanvas = memo(function CropCanvas({
         )}
 
         {(layout.hudCutouts ?? []).map((c, i) =>
-          renderBox(`hud:${c.id}`, c.source, `HUD ${i + 1}`, 'var(--hud)')
+          renderBox(`hud:${c.id}`, c.source, `Copy ${i + 1}`, 'var(--hud)')
         )}
 
         {layout.mode === 'blur' && (

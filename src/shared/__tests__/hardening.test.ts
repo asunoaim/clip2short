@@ -72,6 +72,12 @@ describe('media:// byte-range parsing', () => {
 })
 
 describe('background blur parity (preview canvas vs FFmpeg gblur)', () => {
+  it('fits the entire foreground even for recordings taller than the Short', () => {
+    const layout = getDefaultLayout('blur')
+    expect(buildVideoFilter(clip, layout, 60)).toContain('[vfg]scale=1080:-2:')
+    expect(buildVideoFilter({ ...clip, width: 720, height: 1600 }, layout, 60)).toContain('[vfg]scale=-2:1920:')
+  })
+
   it('scales the export sigma linearly into preview canvas pixels', () => {
     expect(getBlurSigma(24)).toBe(24)
     expect(getBlurSigma(2)).toBe(8)
