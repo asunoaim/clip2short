@@ -114,7 +114,10 @@ export const TitleBar = memo(function TitleBar({
               aria-label={fileName}
               className="ml-1 flex min-w-0 max-w-[300px] overflow-hidden whitespace-nowrap text-[12px] text-[var(--text-secondary)]">
               <span className="truncate">{characters.slice(0, -12).join('')}</span>
-              <span className="max-w-full shrink-0 truncate">{characters.slice(-12).join('')}</span>
+              {/* Place any second ellipsis before the suffix so the extension stays visible. */}
+              <span dir="rtl" className="max-w-full shrink-0 truncate">
+                <bdi dir="ltr">{characters.slice(-12).join('')}</bdi>
+              </span>
             </Tooltip.Trigger>
             <Tooltip.Portal>
               <Tooltip.Positioner side="bottom" sideOffset={8} className="z-50">
