@@ -2,7 +2,6 @@ import { RecentDrafts } from './RecentDrafts'
 import { useState } from 'react'
 import { AlertTriangle, Film, FolderOpen, Info } from 'lucide-react'
 import type { EngineCapabilities, JobProgress } from '@shared/types'
-import { formatEncoderLabel } from '@shared/ffmpeg-args'
 import { cn } from '@renderer/lib/cn'
 
 interface DropZoneProps {
@@ -18,28 +17,6 @@ interface DropZoneProps {
   libraryPanel?: React.ReactNode
   /** A library folder is chosen: its clips get the window and the drop card becomes a strip */
   hasLibrary?: boolean
-}
-
-function LayoutPreviewThumb({ label, kind }: { label: string; kind: 'split' | 'blur' | 'full' }) {
-  return (
-    <div className="flex flex-col items-center gap-1.5">
-      <div className="flex h-16 w-9 flex-col overflow-hidden rounded border border-[var(--border-hairline)] bg-[var(--surface-base)] p-0.5">
-        {kind === 'split' && (
-          <>
-            <div className="h-[34%] w-full rounded-[2px] bg-[var(--facecam)]/30" />
-            <div className="mt-0.5 w-full flex-1 rounded-[2px] bg-[var(--accent)]/30" />
-          </>
-        )}
-        {kind === 'blur' && (
-          <div className="flex h-full w-full items-center justify-center rounded-[2px] bg-[var(--surface-raised)]">
-            <div className="h-5 w-full bg-[var(--accent)]/35" />
-          </div>
-        )}
-        {kind === 'full' && <div className="h-full w-full rounded-[2px] bg-[var(--accent)]/30" />}
-      </div>
-      <span className="text-[12px] text-[var(--text-muted)]">{label}</span>
-    </div>
-  )
 }
 
 export function DropZone({
@@ -246,12 +223,6 @@ export function DropZone({
           </button>
         )}
 
-        <div className="mt-8 flex items-center gap-7 opacity-85">
-          <LayoutPreviewThumb label="Cam Split" kind="split" />
-          <LayoutPreviewThumb label="Blur Fill" kind="blur" />
-          <LayoutPreviewThumb label="Full Vertical" kind="full" />
-        </div>
-
         {alerts}
       </div>
 
@@ -259,19 +230,6 @@ export function DropZone({
       {libraryPanel && (
         <div className="mt-3 w-full max-w-lg rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-base)] px-4 py-3">
           {libraryPanel}
-        </div>
-      )}
-
-      {capabilities?.ffmpegFound && (
-        <div className="mt-3 flex items-center gap-4 text-[12px] text-[var(--text-muted)]">
-          <span>Encoder: {formatEncoderLabel(capabilities.selectedEncoder)}</span>
-          <span className={capabilities.lgplStatus === 'gpl' ? 'text-[var(--warning)]' : undefined}>
-            {capabilities.lgplStatus === 'verified'
-              ? 'LGPL build verified'
-              : capabilities.lgplStatus === 'gpl'
-                ? 'LGPL check failed'
-                : 'LGPL check pending'}
-          </span>
         </div>
       )}
     </main>

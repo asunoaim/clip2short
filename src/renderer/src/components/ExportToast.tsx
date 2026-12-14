@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Check, Copy, FolderOpen, X } from 'lucide-react'
 import type { ExportResult, JobProgress } from '@shared/types'
 import { formatFileSize, middleTruncateFilename } from '@shared/timecode'
@@ -40,7 +40,13 @@ export function ExportToast({
   onDismiss,
   onMakeAnother
 }: ExportToastProps) {
-  const [copied, setCopied] = useState(false)
+  const [copyState, setCopyState] = useState<'idle' | 'copying' | 'copied' | 'failed'>('idle')
+  const copied = copyState === 'copied'
+  useEffect(() => {
+    if (!copied) return
+    const reset = setTimeout(() => setCopyState('idle'), 1800)
+    return () => clearTimeout(reset)
+  }, [copied])
 
   if (!progress && !result && !error && !pendingCaptionsChoice && !pendingStaleCaptionsChoice) {
     return null
@@ -48,9 +54,13 @@ export function ExportToast({
 
   const handleCopy = async () => {
     if (!result) return
-    await window.clip2short.copyFileToClipboard(result.outputPath)
-    setCopied(true)
-    setTimeout(() => setCopied(false), 1800)
+    setCopyState('copying')
+    try {
+      await window.clip2short.copyFileToClipboard(result.outputPath)
+      setCopyState('copied')
+    } catch {
+      setCopyState('failed')
+    }
   }
 
   const exportedFileName = result
@@ -225,6 +235,7 @@ export function ExportToast({
             </button>
             <button
               type="button"
+              disabled={copyState === 'copying'}
               onClick={handleCopy}
               className="pressable inline-flex h-7 flex-1 items-center justify-center gap-1.5 rounded bg-[var(--surface-base)] px-2 text-[12px] font-medium text-[var(--text-primary)] hover:bg-[var(--surface-hover)]"
             >
@@ -233,9 +244,14 @@ export function ExportToast({
               ) : (
                 <Copy className="size-3.5" strokeWidth={1.5} />
               )}
-              <span>{copied ? 'Copied' : 'Copy file'}</span>
+              <span aria-live="polite">{copied ? 'Copied' : copyState === 'copying' ? 'Copying…' : 'Copy file'}</span>
             </button>
           </div>
+          {copyState === 'failed' && (
+            <p role="alert" className="mt-2 text-pretty text-[12px] text-[var(--warning)]">
+              Could not copy the file. Choose Show in folder to copy the saved video yourself.
+            </p>
+          )}
           <button type="button" onClick={onMakeAnother}
             className="mt-1 h-7 w-full rounded text-[12px] text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]">
             Open another clip

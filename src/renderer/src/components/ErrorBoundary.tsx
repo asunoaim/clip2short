@@ -1,8 +1,10 @@
-import { Component, type ErrorInfo, type ReactNode } from 'react'
+import { Component, type ErrorInfo, type ReactNode, type RefObject } from 'react'
+import { draftRecovery, type DraftStatus } from '../lib/mediaErrors'
 import { AlertTriangle, FileText, RotateCcw } from 'lucide-react'
 
 interface ErrorBoundaryProps {
   children: ReactNode
+  recovery: RefObject<DraftStatus>
 }
 
 interface ErrorBoundaryState {
@@ -38,7 +40,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
                 Clip2Short hit an unexpected error
               </h1>
               <p className="text-[12px] text-[var(--text-secondary)]">
-                Your source clips were not modified.
+                {draftRecovery(this.props.recovery.current)}
               </p>
             </div>
           </div>

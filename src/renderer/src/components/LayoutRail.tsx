@@ -221,7 +221,7 @@ export const LayoutRail = memo(function LayoutRail({
                       className="flex min-w-0 flex-1 items-center gap-1.5 text-left text-[12px] text-[var(--text-secondary)] group-hover:text-[var(--text-primary)]"
                     >
                       <Bookmark className="size-3 shrink-0 text-[var(--text-muted)]" strokeWidth={1.5} />
-                      <span className="min-w-0 truncate">{p.name}</span>
+                      <span className="line-clamp-2 min-w-0 py-0.5 [overflow-wrap:anywhere]">{p.name}</span>
                     </Tooltip.Trigger>
                     <Tooltip.Portal>
                       <Tooltip.Positioner side="right" sideOffset={28} className="z-50">

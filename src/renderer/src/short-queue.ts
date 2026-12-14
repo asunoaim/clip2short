@@ -8,6 +8,14 @@ export type RowStatus =
   | { state: 'Failed'; message: string }
   | { state: 'Saved'; path: string }
 
+export function batchProgress(items: Pick<NamedShort, 'id' | 'name'>[], status: Record<string, RowStatus>) {
+  const active = items.find(({ id }) => ['Encoding', 'Cancelling'].includes(status[id]?.state))
+  const waiting = items.filter(({ id }) => status[id]?.state === 'Waiting').length
+  const saved = items.filter(({ id }) => status[id]?.state === 'Saved').length
+  const cancelling = active && status[active.id]?.state === 'Cancelling'
+  return { active, waiting, saved, cancelling }
+}
+
 export function exportName(name: string, multiple: boolean) {
   return !multiple && name === 'Short 1' ? undefined : name
 }

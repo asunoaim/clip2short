@@ -1,10 +1,9 @@
 import { memo } from 'react'
 import { ExportDetails, type ExportDetailsProps } from './ExportDetails'
 import { UpdateButton } from './UpdateButton'
-import { Download, FolderOpen, Keyboard, Redo2, Undo2 } from 'lucide-react'
+import { ChevronDown, Download, FolderOpen, Keyboard, Redo2, Undo2 } from 'lucide-react'
 import appIcon from '../../../../assets/icon.svg'
 import { Tooltip } from '@base-ui/react/tooltip'
-import { middleTruncateFilename } from '@shared/timecode'
 import { cn } from '@renderer/lib/cn'
 
 interface TitleBarProps {
@@ -49,7 +48,7 @@ function IconHintButton({
         aria-disabled={disabled}
         onClick={disabled ? undefined : onClick}
         className={cn(
-          'titlebar-no-drag pressable inline-flex size-6 items-center justify-center rounded text-[var(--text-secondary)]',
+          'titlebar-no-drag pressable inline-flex size-6 shrink-0 items-center justify-center rounded text-[var(--text-secondary)]',
           'hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)] aria-disabled:pointer-events-none aria-disabled:opacity-35'
         )}
       >
@@ -89,9 +88,9 @@ export const TitleBar = memo(function TitleBar({
   return (
     <header className="titlebar-drag flex h-[40px] shrink-0 items-center justify-between border-b border-[var(--border-hairline)] bg-[var(--surface-base)] pl-3 pr-[148px]">
       <div className="flex min-w-0 items-center gap-1.5">
-        <div className="flex items-center gap-1.5 pr-1">
+        <div className="flex shrink-0 items-center gap-1.5 pr-1">
           <img src={appIcon} width={22} height={22} alt="" draggable={false} className="shrink-0" />
-          <span className="text-[13px] font-semibold text-[var(--text-primary)]">Clip2Short</span>
+          <span className={cn('text-[13px] font-semibold text-[var(--text-primary)]', fileName && 'max-xl:sr-only')}>Clip2Short</span>
         </div>
 
         <div className="h-3.5 w-px bg-[var(--border-hairline)]" />
@@ -109,12 +108,21 @@ export const TitleBar = memo(function TitleBar({
         </IconHintButton>
 
         {fileName && (
-          <span
-            title={fileName}
-            className="ml-1 min-w-0 max-w-[300px] truncate text-[12px] text-[var(--text-secondary)]"
-          >
-            {middleTruncateFilename(fileName, 40)}
-          </span>
+          <Tooltip.Root>
+            <Tooltip.Trigger render={<span tabIndex={0} />}
+              aria-label={fileName}
+              className="titlebar-no-drag ml-1 flex min-w-0 max-w-[300px] overflow-hidden whitespace-nowrap text-[12px] text-[var(--text-secondary)]">
+              <span className="truncate">{fileName.slice(0, -12)}</span>
+              <span className="max-w-full shrink-0 truncate">{fileName.slice(-12)}</span>
+            </Tooltip.Trigger>
+            <Tooltip.Portal>
+              <Tooltip.Positioner side="bottom" sideOffset={8} className="z-50">
+                <Tooltip.Popup className="max-w-96 rounded border border-[var(--border-strong)] bg-[var(--surface-raised)] px-2 py-1 text-[12px] text-[var(--text-primary)] [overflow-wrap:anywhere]">
+                  {fileName}
+                </Tooltip.Popup>
+              </Tooltip.Positioner>
+            </Tooltip.Portal>
+          </Tooltip.Root>
         )}
         <span
           role="status"
@@ -132,11 +140,13 @@ export const TitleBar = memo(function TitleBar({
           <Keyboard className="size-4" strokeWidth={1.5} />
         </IconHintButton>
         {fileName && (
-          <button type="button" onClick={onShorts} disabled={!canExport || shortsDisabled}
-            title={!canExport ? 'Shorts will be available when playback is ready' : shortsDisabled ? 'Wait for the current job to finish' : 'Manage and export Shorts'}
+          <button type="button" onClick={onShorts} aria-haspopup="dialog"
+            aria-label={`Manage Shorts (${shortCount}). Editing ${shortName}`} disabled={!canExport || shortsDisabled}
+            title={!canExport ? 'Shorts will be available when playback is ready' : shortsDisabled ? 'Wait for the current job to finish' : `Manage Shorts. Ctrl+E exports ${shortName}.`}
             className="titlebar-no-drag mr-2 flex h-6 items-center gap-2 rounded border border-[var(--border-strong)] px-2 text-[12px] hover:bg-[var(--surface-hover)] disabled:opacity-50">
-            Shorts ({shortCount})
-            <span className="max-w-32 truncate text-[var(--text-secondary)]">{shortName}</span>
+            <span><span className="max-xl:hidden">Manage </span>Shorts ({shortCount})</span>
+            <span className="max-w-20 truncate text-[var(--text-secondary)] xl:max-w-28">{shortName}</span>
+            <ChevronDown size={14} strokeWidth={1.5} aria-hidden="true" />
           </button>
         )}
         {fileName && (
@@ -144,6 +154,7 @@ export const TitleBar = memo(function TitleBar({
             <button
               type="button"
               disabled={!canExport || isExporting}
+              title={`Ctrl+E exports ${shortName}`}
               onClick={onExport}
               className={cn(
                 'titlebar-no-drag pressable inline-flex h-6 items-center gap-1.5 rounded-l px-2.5 text-[12px] font-medium',

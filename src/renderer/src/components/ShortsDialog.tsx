@@ -7,7 +7,7 @@ import { outputDuration } from '@shared/pauses'
 import { layoutNames } from '../lib/layoutLabels'
 import { useOutputPlan } from './ExportDetails'
 import { formatCompactDuration, formatTimecode } from '@shared/timecode'
-import { captionSummary, exportName, exportRequest, ShortQueue, type RowStatus } from '../short-queue'
+import { batchProgress, captionSummary, exportName, exportRequest, ShortQueue, type RowStatus } from '../short-queue'
 
 const button = 'inline-flex h-8 shrink-0 items-center justify-center gap-1 rounded px-2 hover:bg-[var(--surface-hover)] disabled:opacity-40'
 
@@ -38,7 +38,9 @@ export function ShortsDialog({
   const [pending, setPending] = useState<NamedShort[]>([])
   const [removing, setRemoving] = useState<number>()
   const [status, setStatus] = useState<Record<string, RowStatus>>({})
-  const [busy, setBusy] = useState(false)
+  const [batch, setBatch] = useState<NamedShort[]>([])
+  const busy = batch.length > 0
+  const progress = batchProgress(batch, status)
   const [queue] = useState(() => new ShortQueue(window.clip2short, (id, value) => {
     setStatus(prev => ({ ...prev, [id]: value }))
     if (value.state === 'Saved') setUnchecked(prev => new Set(prev).add(id))
@@ -51,7 +53,7 @@ export function ShortsDialog({
   }, [queue])
 
   const selected = rows.filter(row => !unchecked.has(row.id))
-  const plan = useOutputPlan(clip.filePath, outputDir, selected.map(row => exportName(row.name, rows.length > 1)))
+  const plan = useOutputPlan(clip.filePath, outputDir, (busy ? batch : selected).map(row => exportName(row.name, rows.length > 1)))
   const needsReview = (row: NamedShort) => Boolean(captionExportIssue(row.edit, canTranscribe))
   const affected = pending.filter(needsReview)
   async function run(items: NamedShort[], accepted = false) {
@@ -61,7 +63,7 @@ export function ShortsDialog({
       review.current?.showModal()
       return
     }
-    setBusy(true)
+    setBatch(items)
     onBusy(true)
     try {
       const requests = new Map(items.map(row => [row.id, exportRequest(clip, row, rows.length > 1, outputDir)]))
@@ -71,7 +73,7 @@ export function ShortsDialog({
         await onComplete()
       }
     } finally {
-      setBusy(false)
+      setBatch([])
       onBusy(false)
     }
   }
@@ -92,12 +94,17 @@ export function ShortsDialog({
   return (
     <dialog ref={dialog} aria-labelledby="shorts-title"
       onCancel={e => { e.preventDefault(); if (!busy) onClose() }}
-      className="m-auto w-[660px] max-w-[94vw] rounded-lg border border-[var(--border-strong)] bg-[var(--surface-raised)] text-[13px] text-[var(--text-primary)] shadow-xl backdrop:bg-black/50">
-      <div className="flex items-center justify-between px-5 py-3">
-        <h2 id="shorts-title" className="text-[15px] font-semibold">Shorts</h2>
+      className="m-auto w-[720px] max-w-[94vw] max-h-[92dvh] open:flex open:flex-col rounded-lg border border-[var(--border-strong)] bg-[var(--surface-raised)] text-[13px] text-[var(--text-primary)] shadow-xl backdrop:bg-black/50">
+      <div className="flex shrink-0 items-center justify-between gap-3 px-5 py-3">
+        <div className="min-w-0">
+          <h2 id="shorts-title" className="text-[15px] font-semibold">Manage Shorts</h2>
+          <p className="mt-1 text-pretty text-[12px] text-[var(--text-secondary)]">
+            Add Short starts a fresh selection. Duplicate copies the trim, layout, audio and captions.
+          </p>
+        </div>
         <button type="button" className={button} disabled={busy} onClick={() => add()}><Plus size={15} />Add Short</button>
       </div>
-      <ul className="max-h-[60dvh] overflow-y-auto border-y border-[var(--border-hairline)]">
+      <ul className="min-h-0 max-h-[60dvh] overflow-y-auto border-y border-[var(--border-hairline)]">
         {rows.map((row, i) => {
           const { id, name, edit: snapshot } = row
           const { trim, layout } = snapshot
@@ -118,6 +125,7 @@ export function ShortsDialog({
                 </label>
                 <div className="min-w-0 flex-1">
                   <input aria-label={'Short name ' + (i + 1)} defaultValue={name} maxLength={60} disabled={busy}
+                    placeholder="Short name (up to 60 characters)"
                     title={name} className="h-7 w-full rounded border border-[var(--border-strong)] bg-[var(--surface-base)] px-2 font-medium"
                     onKeyDown={e => {
                       if (e.key === 'Escape') {
@@ -139,7 +147,7 @@ export function ShortsDialog({
                       }
                     }} />
                   <div className="mt-1 flex flex-wrap gap-x-2 text-[12px] tabular-nums text-[var(--text-secondary)]">
-                    {i === active && <span className="text-[var(--accent)]">Active</span>}
+                    {i === active && <span className="text-[var(--accent)]">Editing</span>}
                     {formatTimecode(trim.startSec)} to {formatTimecode(trim.endSec)}
                     <span>{layoutNames[layout.mode]}</span>
                     <span>{formatCompactDuration(outputDuration(trim))} long</span>
@@ -148,7 +156,7 @@ export function ShortsDialog({
                   {filename && <div title={filename} className="truncate text-[12px] text-[var(--text-muted)]">{filename}</div>}
                 </div>
                 <button type="button" className={button + ' ml-2'} disabled={busy} aria-label={'Edit ' + name} onClick={() => edit(rows, i)}>Edit</button>
-                <button type="button" className={button} disabled={busy} onClick={() => add(row)} title="Duplicate" aria-label={'Duplicate ' + name}><Copy size={15} /></button>
+                <button type="button" className={button} disabled={busy} onClick={() => add(row)} aria-label={'Duplicate ' + name}><Copy size={15} strokeWidth={1.5} />Duplicate</button>
                 <button type="button" className={button} disabled={busy || rows.length === 1} aria-label={'Remove ' + name}
                   title={rows.length === 1 ? 'Keep at least one Short' : 'Remove'}
                   onClick={() => { setRemoving(i); confirm.current?.showModal() }}><Trash2 size={15} /></button>
@@ -158,8 +166,8 @@ export function ShortsDialog({
                   <progress aria-label={name} max={100} value={result.percent} className="h-2 w-32 appearance-none [&::-webkit-progress-bar]:bg-[var(--border-strong)] [&::-webkit-progress-value]:bg-[var(--accent)]" />
                   {Math.round(result.percent)}%
                 </> : result.state}
-                {result.state === 'Saved' && <button type="button" title={result.path} className="h-7 truncate text-[var(--accent)] hover:underline"
-                  onClick={() => window.clip2short.showInFolder(result.path)}>Show in folder · {result.path.split(/[\\/]/).pop()}</button>}
+                {result.state === 'Saved' && <button type="button" title={result.path} className="h-7 min-w-0 truncate text-[var(--accent)] hover:underline"
+                  onClick={() => window.clip2short.showInFolder(result.path)}>Show in folder ({result.path.split(/[\\/]/).pop()})</button>}
                 {result.state === 'Failed' && <span className="min-w-0 [overflow-wrap:anywhere] text-[var(--warning)]">{exportProblem(result.message)}</span>}
                 {(result.state === 'Waiting' || result.state === 'Encoding') &&
                   <button type="button" className={button} aria-label={'Cancel ' + name} onClick={() => queue.cancel(id)}>Cancel</button>}
@@ -170,16 +178,38 @@ export function ShortsDialog({
           )
         })}
       </ul>
-      <div className="flex items-center justify-end gap-3 px-5 py-3">
-        <span title={plan?.dir} className="mr-auto min-w-0 truncate text-[12px] text-[var(--text-secondary)]">
-          {plan === null ? 'Export folder unavailable' : plan ? 'Save to ' + plan.dir : 'Checking folder…'}
-        </span>
-        <button type="button" className={button} disabled={busy} onClick={onPickFolder}>Change folder</button>
-        <button type="button" className={button} disabled={busy} onClick={onClose}>Done</button>
-        <button type="button" className="h-8 shrink-0 rounded bg-[var(--accent)] px-3 font-medium text-[var(--accent-foreground)] disabled:opacity-50"
-          disabled={busy || !selected.length} onClick={() => run(selected)}>
-          {busy ? 'Exporting…' : 'Export selected (' + selected.length + ')'}
-        </button>
+      <div className="flex shrink-0 flex-col gap-2 px-5 py-3 text-[12px] text-[var(--text-secondary)]">
+        <div className="flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <p className="text-[var(--text-primary)]">{outputDir ? 'Saved folder for all recordings' : 'Beside the recording'}</p>
+            <p className="max-h-12 overflow-y-auto [overflow-wrap:anywhere]">
+              {plan === null ? 'Folder unavailable' : plan?.dir ?? 'Checking folder…'}
+            </p>
+          </div>
+          <button type="button" className={button} disabled={busy} onClick={onPickFolder}>Change folder</button>
+        </div>
+        {busy ? (
+          <div role="status" className="border-t border-[var(--border-hairline)] pt-2">
+            <div className="flex items-center justify-between gap-3 font-medium text-[var(--text-primary)]">
+              <span className="min-w-0 truncate" title={progress.active?.name}>
+                {progress.active ? (progress.cancelling ? 'Cancelling ' : 'Saving ') + progress.active.name : 'Finishing export…'}
+              </span>
+              <span className="shrink-0 tabular-nums">{progress.saved} of {batch.length} saved, {progress.waiting} waiting</span>
+            </div>
+            <p className="mt-1">This list stays open until exports finish. Cancel a Short now or retry it afterward.</p>
+          </div>
+        ) : (
+          <div className="flex items-center gap-3">
+            <span className="mr-auto min-w-0 truncate" title={rows[active].name}>
+              Ctrl+E in the editor exports only <strong className="font-medium text-[var(--text-primary)]">{rows[active].name}</strong>
+            </span>
+            <button type="button" className={button} onClick={onClose}>Done</button>
+            <button type="button" className="h-8 shrink-0 rounded bg-[var(--accent)] px-3 font-medium text-[var(--accent-foreground)] disabled:opacity-50"
+              disabled={!selected.length} onClick={() => run(selected)}>
+              Export selected ({selected.length})
+            </button>
+          </div>
+        )}
       </div>
       <dialog ref={review} role="alertdialog" aria-labelledby="review-title" aria-describedby="review-detail"
         onClose={() => setPending([])}

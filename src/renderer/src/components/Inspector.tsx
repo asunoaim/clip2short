@@ -1,6 +1,5 @@
-import { Activity, memo, useState } from 'react'
-import { ChevronDown, FileText, FolderOpen, Headphones, Mic, Volume2, VolumeX, X } from 'lucide-react'
-import { Collapsible } from '@base-ui/react/collapsible'
+import { Activity, memo } from 'react'
+import { FileText, FolderOpen, Headphones, Mic, Volume2, VolumeX, X } from 'lucide-react'
 import type {
   AudioMixEntry,
   AudioTrackAnalysis,
@@ -24,7 +23,7 @@ import type { PlaybackClock } from '@renderer/lib/playbackClock'
 import { HairlineSlider } from './HairlineSlider'
 import { CaptionsPanel } from './CaptionsPanel'
 
-export type InspectorTab = 'layout' | 'captions'
+export type InspectorTab = 'layout' | 'captions' | 'export'
 /** 'same': the search found the box that is already framed */
 export type FacecamStatus = 'idle' | 'searching' | 'none' | 'suggested' | 'same'
 
@@ -32,6 +31,7 @@ interface InspectorProps {
   activeTab: InspectorTab
   onSelectTab: (tab: InspectorTab) => void
   layout: LayoutConfig
+  sourceFps: number
   audioTracks: AudioTrackInfo[]
   audioAnalysis?: AudioTrackAnalysis[]
   initialMix?: AudioMixEntry[]
@@ -105,6 +105,7 @@ export const Inspector = memo(function Inspector({
   activeTab,
   onSelectTab,
   layout,
+  sourceFps,
   audioTracks,
   audioAnalysis,
   audioMix,
@@ -162,7 +163,6 @@ export const Inspector = memo(function Inspector({
   onMergeWordWithNext,
   onSplitWord
 }: InspectorProps) {
-  const [advancedOpen, setAdvancedOpen] = useState(false)
 
   const hudCutouts = layout.hudCutouts ?? []
   const usesFacecam =
@@ -200,7 +200,7 @@ export const Inspector = memo(function Inspector({
         role="tablist"
         aria-label="Inspector sections"
         onKeyDown={navigateOptions}
-        className="mb-3 grid h-8 shrink-0 grid-cols-2 rounded-md border border-[var(--border-hairline)] bg-[var(--surface-backdrop)] p-0.5"
+        className="mb-3 grid h-8 shrink-0 grid-cols-[auto_1fr_auto] gap-0.5 rounded-md border border-[var(--border-hairline)] bg-[var(--surface-backdrop)] p-0.5"
       >
         <button
           type="button"
@@ -209,7 +209,7 @@ export const Inspector = memo(function Inspector({
           aria-selected={activeTab === 'layout'}
           onClick={() => onSelectTab('layout')}
           className={cn(
-            'rounded text-[12px] font-medium transition-colors',
+            'rounded px-1 text-[12px] font-medium',
             activeTab === 'layout'
               ? 'bg-[var(--surface-raised)] text-[var(--text-primary)]'
               : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
@@ -225,7 +225,7 @@ export const Inspector = memo(function Inspector({
           title={showCaptionStatus ? 'Trim extends past transcribed captions' : undefined}
           onClick={() => onSelectTab('captions')}
           className={cn(
-            'flex items-center justify-center gap-1.5 rounded text-[12px] font-medium transition-colors',
+            'flex items-center justify-center gap-1.5 rounded px-1 text-[12px] font-medium',
             activeTab === 'captions'
               ? 'bg-[var(--surface-raised)] text-[var(--text-primary)]'
               : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
@@ -240,6 +240,13 @@ export const Inspector = memo(function Inspector({
           {showCaptionStatus && (
             <span className="text-[var(--warning)]">Partial</span>
           )}
+        </button>
+        <button type="button" role="tab" tabIndex={activeTab === 'export' ? 0 : -1}
+          aria-selected={activeTab === 'export'} onClick={() => onSelectTab('export')}
+          className={cn('rounded px-2 text-[12px] font-medium', activeTab === 'export'
+            ? 'bg-[var(--surface-raised)] text-[var(--text-primary)]'
+            : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]')}>
+          Export
         </button>
       </div>
 
@@ -633,116 +640,77 @@ export const Inspector = memo(function Inspector({
               )}
             </div>
           </section>
-
-          <Collapsible.Root
-            open={advancedOpen}
-            onOpenChange={setAdvancedOpen}
-            className="mt-auto border-t border-[var(--border-hairline)] pt-3"
-          >
-            <Collapsible.Trigger className="flex h-7 w-full items-center justify-between text-[12px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]">
-              <span>Advanced Export</span>
-              <ChevronDown
-                className={cn('size-3.5 transition-transform', advancedOpen ? 'rotate-180' : '')}
-                strokeWidth={1.5}
-              />
-            </Collapsible.Trigger>
-            <Collapsible.Panel className="mt-2 flex flex-col gap-2">
-              <div>
-                <div className="mb-1 text-[12px] text-[var(--text-secondary)]">Frame Rate</div>
-                <div className="grid grid-cols-2 gap-1">
-                  {([30, 60] as const).map((fps) => (
-                    <button
-                      key={fps}
-                      type="button"
-                      onClick={() => onExportSettingsChange({ ...exportSettings, fps })}
-                      className={cn(
-                        'pressable h-7 rounded border text-[12px] tabular-nums',
-                        exportSettings.fps === fps
-                          ? 'border-[var(--accent)] bg-[var(--surface-raised)] text-[var(--text-primary)]'
-                          : 'border-[var(--border-hairline)] text-[var(--text-secondary)] hover:bg-[var(--surface-raised)]'
-                      )}
-                    >
-                      {fps} fps
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <HairlineSlider
-                label="Target Bitrate"
-                value={exportSettings.bitrateMbps}
-                min={8}
-                max={28}
-                step={2}
-                fineStep={1}
-                defaultValue={16}
-                display={`${exportSettings.bitrateMbps} Mbps`}
-                onChange={(v) => onExportSettingsChange({ ...exportSettings, bitrateMbps: v })}
-              />
-
-              <div>
-                <div className="mb-1 text-[12px] text-[var(--text-secondary)]">Export Folder</div>
-                <div className="flex items-center gap-1">
-                  <button
-                    type="button"
-                    title={exportSettings.outputDir || 'Same folder as source clip'}
-                    onClick={onPickOutputFolder}
-                    className="pressable flex h-7 min-w-0 flex-1 items-center gap-1.5 rounded border border-[var(--border-hairline)] bg-[var(--surface-backdrop)] px-2 text-left text-[12px] text-[var(--text-secondary)] hover:bg-[var(--surface-raised)] hover:text-[var(--text-primary)]"
-                  >
-                    <FolderOpen className="size-3.5 shrink-0" strokeWidth={1.5} />
-                    <span className="truncate">
-                      {exportSettings.outputDir
-                        ? (exportSettings.outputDir.split(/[\\/]/).filter(Boolean).pop() ??
-                          exportSettings.outputDir)
-                        : 'Same as source clip'}
-                    </span>
-                  </button>
-                  {exportSettings.outputDir && (
-                    <button
-                      type="button"
-                      aria-label="Reset export folder to source clip folder"
-                      title="Reset to source clip folder"
-                      onClick={onClearOutputFolder}
-                      className="pressable inline-flex size-7 shrink-0 items-center justify-center rounded border border-[var(--border-hairline)] text-[var(--text-muted)] hover:bg-[var(--surface-raised)] hover:text-[var(--text-primary)]"
-                    >
-                      <X className="size-3.5" strokeWidth={1.5} />
-                    </button>
-                  )}
-                </div>
-              </div>
-
-              <div className="flex items-center justify-between gap-2 text-[12px] text-[var(--text-muted)]">
-                <span className="shrink-0">Encoder</span>
-                <span className="min-w-0 truncate text-[var(--text-secondary)]">
-                  {formatEncoderLabel(capabilities?.selectedEncoder)}
-                </span>
-              </div>
-
-              <div className="flex items-center justify-between gap-2 text-[12px] text-[var(--text-muted)]">
-                <span className="shrink-0">Speech</span>
-                <span
-                  title={capabilities?.whisperDeviceName ?? 'Not installed'}
-                  className="truncate text-[var(--text-secondary)]"
-                >
-                  {capabilities?.whisperDeviceName ?? 'Not installed'}
-                </span>
-              </div>
-
-              <div className="flex items-center justify-between gap-2 text-[12px] text-[var(--text-muted)]">
-                <span className="shrink-0">Diagnostics</span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    window.clip2short.openErrorLog().catch(() => {})
-                  }}
-                  className="inline-flex items-center gap-1 text-[12px] text-[var(--text-secondary)] underline decoration-[var(--border-strong)] underline-offset-2 hover:text-[var(--text-primary)] hover:decoration-[var(--text-primary)]"
-                >
-                  <FileText className="size-3.5 shrink-0" strokeWidth={1.5} />
-                  <span>Open log</span>
+        </div>
+      )}
+      {activeTab === 'export' && (
+        <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pr-1 text-[12px] text-[var(--text-secondary)] [scrollbar-width:thin]">
+          <section>
+            <h2 className="font-medium text-[var(--text-primary)]">Export folder</h2>
+            <p className="mt-1">{exportSettings.outputDir ? 'Used for all recordings until you reset it.' : 'Beside each recording.'}</p>
+            {exportSettings.outputDir && (
+              <p className="mt-1 max-h-20 select-text overflow-y-auto [overflow-wrap:anywhere]">{exportSettings.outputDir}</p>
+            )}
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              <button type="button" className={smallButton} onClick={onPickOutputFolder}>
+                <FolderOpen className="size-3.5" strokeWidth={1.5} />
+                Change folder
+              </button>
+              {exportSettings.outputDir && (
+                <button type="button" onClick={onClearOutputFolder} className="h-7 hover:underline">
+                  Use recording folder
                 </button>
-              </div>
-            </Collapsible.Panel>
-          </Collapsible.Root>
+              )}
+            </div>
+          </section>
+          <section className="border-t border-[var(--border-hairline)] pt-3">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="font-medium text-[var(--text-primary)]">Frame rate</h2>
+              {sourceFps > 0 && <span className="tabular-nums">Source {Number(sourceFps.toFixed(2))} fps</span>}
+            </div>
+            <div className="my-1.5 grid grid-cols-2 gap-1">
+              {([30, 60] as const).map(fps => (
+                <button type="button" key={fps} aria-pressed={exportSettings.fps === fps}
+                  onClick={() => onExportSettingsChange({ ...exportSettings, fps })}
+                  className={cn('h-7 rounded border tabular-nums', exportSettings.fps === fps
+                    ? 'border-[var(--accent)] bg-[var(--surface-raised)] text-[var(--text-primary)]'
+                    : 'border-[var(--border-hairline)] hover:bg-[var(--surface-raised)]')}>
+                  {fps} fps{Math.abs(sourceFps - fps) < 0.1 && (sourceFps === fps ? ' (match)' : ' (closest)')}
+                </button>
+              ))}
+            </div>
+            <p className="text-pretty">
+              {sourceFps > 30
+                ? 'Choose 60 frames per second for smoother motion in fast footage.'
+                : '60 frames per second repeats frames when the recording has 30 or fewer.'}
+            </p>
+          </section>
+          <HairlineSlider
+            label="Target bitrate"
+            value={exportSettings.bitrateMbps}
+            min={8}
+            max={28}
+            step={2}
+            fineStep={1}
+            defaultValue={16}
+            display={`${exportSettings.bitrateMbps} Mbps`}
+            onChange={(v) => onExportSettingsChange({ ...exportSettings, bitrateMbps: v })}
+          />
+          <p className="-mt-2 text-pretty">
+            Higher rates save more data each second. They can preserve detail and increase file size.
+          </p>
+          <details className="border-t border-[var(--border-hairline)] pt-2">
+            <summary className="cursor-pointer py-1 font-medium text-[var(--text-primary)]">Diagnostics</summary>
+            <dl className="mt-1 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 [overflow-wrap:anywhere]">
+              <dt>Encoder</dt><dd>{formatEncoderLabel(capabilities?.selectedEncoder)}</dd>
+              <dt>FFmpeg</dt><dd>{capabilities?.lgplVerified ? 'LGPL build verified' : 'Build unverified'}</dd>
+              <dt>Speech</dt><dd>{capabilities?.whisperDeviceName ?? 'No device reported'}</dd>
+            </dl>
+            <button type="button" onClick={() => window.clip2short.openErrorLog().catch(() => {})}
+              className="mt-2 inline-flex h-7 items-center gap-1 hover:underline">
+              <FileText className="size-3.5" strokeWidth={1.5} />
+              Open log
+            </button>
+          </details>
         </div>
       )}
     </aside>

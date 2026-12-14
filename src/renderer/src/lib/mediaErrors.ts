@@ -27,3 +27,18 @@ export function exportProblem(message: string): string {
   if (/EEXIST/i.test(message)) return 'That filename is now taken. Try again to use the next available name.'
   return 'Check that the recording is available and the folder has space. The error log has more details.'
 }
+
+export type DraftStatus = 'saving' | 'saved' | 'failed' | null
+
+export function draftRecovery(status: DraftStatus): string {
+  switch (status) {
+    case 'saved':
+      return 'After reloading, reopen the recording to recover the last saved draft. Later edits may be lost.'
+    case 'saving':
+      return 'A save was in progress. Reopen the recording after reloading to check which edits were saved.'
+    case 'failed':
+      return 'The last save failed. Reloading will lose unsaved changes. Reopen the recording to check for an earlier draft.'
+    default:
+      return 'Reloading may lose unsaved edits. Your original recordings are unchanged.'
+  }
+}

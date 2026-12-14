@@ -66,7 +66,10 @@ export function UpdateButton({ compact, blocked }: { compact: boolean; blocked: 
         className="titlebar-no-drag inline-flex h-7 items-center gap-1.5 rounded px-1.5 text-[12px] text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]"
       >
         <RefreshCw aria-hidden="true" className="size-4" strokeWidth={1.5} />
-        <span className={compact && !available ? 'hidden xl:inline' : 'tabular-nums'}>{label}</span>
+        <span className={compact ? 'hidden xl:inline' : 'tabular-nums'}>{label}</span>
+        {compact && available && (
+          <span className="tabular-nums xl:hidden">{progress !== null ? progress + '%' : 'Update'}</span>
+        )}
       </Popover.Trigger>
       <Popover.Portal>
         <Popover.Positioner align="end" sideOffset={8} className="z-50">
