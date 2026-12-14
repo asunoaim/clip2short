@@ -1,6 +1,12 @@
 import { expect, it, vi } from 'vitest'
 import type { ExportRequest, ExportResult } from '@shared/types'
-import { ShortQueue, type RowStatus } from './short-queue'
+import { exportName, ShortQueue, type RowStatus } from './short-queue'
+
+it('keeps a custom name even with one Short and omits the untouched single default', () => {
+  expect(exportName('Final turn', false)).toBe('Final turn')
+  expect(exportName('Short 1', false)).toBeUndefined()
+  expect(exportName('Short 1', true)).toBe('Short 1')
+})
 
 const request = (shortName: string) => ({ shortName }) as ExportRequest
 const result = { outputPath: 'saved.mp4' } as ExportResult

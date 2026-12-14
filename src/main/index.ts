@@ -1,4 +1,5 @@
 import { checkForUpdates, downloadUpdate } from './updates'
+import { planOutputs } from './short-output'
 import { outputDuration } from '@shared/pauses'
 import { randomUUID } from 'node:crypto'
 import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs'
@@ -742,6 +743,10 @@ function registerIpcHandlers(): void {
     if (picked) rememberDialogDir('lastClipDir', dirname(picked))
     return picked
   })
+
+  ipcMain.handle('engine:plan-outputs', (_ev, ...args: Parameters<typeof planOutputs>) =>
+    planOutputs(...args)
+  )
 
   ipcMain.handle('dialog:pick-output-folder', async (_ev, currentDir?: string) => {
     if (!mainWindow) return null

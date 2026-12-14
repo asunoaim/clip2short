@@ -18,7 +18,7 @@ Press `?` or click the keyboard icon in the title bar to see the editor shortcut
 
 ## Trim a long recording
 
-Scroll over the waveform to zoom around the pointer. Hold Shift and scroll to pan, or drag the bar above the time markers. **Fit selection** fills the timeline with the selected range. **Whole clip** shows the entire recording. Neither changes the export.
+Scroll over the waveform to zoom around the pointer. Hold Shift and scroll to pan, or drag the bar above the time markers. **Zoom to selection** fills the timeline with the selected range. **Zoom out to full clip** shows the entire recording. Neither changes the export.
 
 Type seconds or a time such as `1:02:03.500` into **Start** or **End** and press Enter. Use Up or Down in either field to move one source frame. You can also select a trim handle and press Left or Right. Hold Shift with Left or Right to move one second.
 

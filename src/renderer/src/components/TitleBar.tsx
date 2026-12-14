@@ -1,4 +1,5 @@
 import { memo } from 'react'
+import { ExportDetails, type ExportDetailsProps } from './ExportDetails'
 import { UpdateButton } from './UpdateButton'
 import { Download, FolderOpen, Keyboard, Redo2, Undo2 } from 'lucide-react'
 import appIcon from '../../../../assets/icon.svg'
@@ -16,6 +17,7 @@ interface TitleBarProps {
   draftStatus: 'saving' | 'saved' | 'failed' | null
   canUndo: boolean
   canRedo: boolean
+  details?: ExportDetailsProps
   canExport: boolean
   isExporting: boolean
   onShortcuts: (event: React.MouseEvent<HTMLButtonElement>) => void
@@ -43,11 +45,12 @@ function IconHintButton({
       <Tooltip.Trigger
         type="button"
         aria-label={label}
-        disabled={disabled}
-        onClick={onClick}
+        render={<button disabled={disabled} />}
+        aria-disabled={disabled}
+        onClick={disabled ? undefined : onClick}
         className={cn(
           'titlebar-no-drag pressable inline-flex size-6 items-center justify-center rounded text-[var(--text-secondary)]',
-          'hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)] disabled:pointer-events-none disabled:opacity-35'
+          'hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)] aria-disabled:pointer-events-none aria-disabled:opacity-35'
         )}
       >
         {children}
@@ -75,7 +78,7 @@ export const TitleBar = memo(function TitleBar({
   draftStatus,
   canUndo,
   canRedo,
-  canExport,
+  canExport, details,
   isExporting,
   onShortcuts,
   onOpenClip,
@@ -124,32 +127,35 @@ export const TitleBar = memo(function TitleBar({
       </div>
 
       <div className="flex shrink-0 items-center gap-2">
-        <UpdateButton compact={canExport} blocked={updateBlocked} />
+        <UpdateButton compact={Boolean(fileName)} blocked={updateBlocked} />
         <IconHintButton label="Keyboard shortcuts" shortcut="?" onClick={onShortcuts}>
           <Keyboard className="size-4" strokeWidth={1.5} />
         </IconHintButton>
-        {canExport && (
-          <button type="button" onClick={onShorts} disabled={shortsDisabled}
-            title={shortsDisabled ? 'Wait for the current job to finish' : 'Manage and export Shorts'}
+        {fileName && (
+          <button type="button" onClick={onShorts} disabled={!canExport || shortsDisabled}
+            title={!canExport ? 'Shorts will be available when playback is ready' : shortsDisabled ? 'Wait for the current job to finish' : 'Manage and export Shorts'}
             className="titlebar-no-drag mr-2 flex h-6 items-center gap-2 rounded border border-[var(--border-strong)] px-2 text-[12px] hover:bg-[var(--surface-hover)] disabled:opacity-50">
             Shorts ({shortCount})
             <span className="max-w-32 truncate text-[var(--text-secondary)]">{shortName}</span>
           </button>
         )}
-        {canExport && (
-          <button
-            type="button"
-            disabled={isExporting}
-            onClick={onExport}
-            className={cn(
-              'titlebar-no-drag pressable inline-flex h-6 items-center gap-1.5 rounded px-2.5 text-[12px] font-medium',
-              'bg-[var(--accent)] text-[var(--accent-foreground)] hover:bg-[var(--accent-hover)]',
-              'disabled:pointer-events-none disabled:opacity-50'
-            )}
-          >
-            <Download className="size-3.5" strokeWidth={1.5} />
-            <span>{isExporting ? 'Exporting…' : 'Export Short'}</span>
-          </button>
+        {fileName && (
+          <div className="flex items-center" title={canExport ? undefined : 'Export will be available when playback is ready'}>
+            <button
+              type="button"
+              disabled={!canExport || isExporting}
+              onClick={onExport}
+              className={cn(
+                'titlebar-no-drag pressable inline-flex h-6 items-center gap-1.5 rounded-l px-2.5 text-[12px] font-medium',
+                'bg-[var(--accent)] text-[var(--accent-foreground)] hover:bg-[var(--accent-hover)]',
+                'disabled:pointer-events-none disabled:opacity-50'
+              )}
+            >
+              <Download className="size-3.5" strokeWidth={1.5} />
+              <span>{isExporting ? 'Exporting…' : 'Export Short'}</span>
+            </button>
+            {details && <ExportDetails {...details} />}
+          </div>
         )}
       </div>
     </header>

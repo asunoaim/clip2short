@@ -12,6 +12,9 @@ export function TrimTimeField({ edge, seconds, onChange, onStep }: {
   return (
     <label className="relative flex items-center gap-1.5">
       {edge === 'start' ? 'Start' : 'End'}
+      <kbd className="rounded border border-[var(--border-strong)] px-1 text-[var(--text-secondary)]">
+        {edge === 'start' ? 'I' : 'O'}
+      </kbd>
       <input
         type="text"
         aria-label={`Trim ${edge} time`}
@@ -41,7 +44,7 @@ export function TrimTimeField({ edge, seconds, onChange, onStep }: {
         }}
       />
       {invalid && (
-        <span role="alert" className="absolute bottom-full left-0 z-30 mb-1 whitespace-nowrap rounded bg-[var(--surface-raised)] px-2 py-1 text-[var(--warning)]">
+        <span role="alert" className="absolute top-full left-0 z-30 mt-1 whitespace-nowrap rounded bg-[var(--surface-raised)] px-2 py-1 text-[var(--warning)]">
           Use seconds or h:mm:ss.sss
         </span>
       )}

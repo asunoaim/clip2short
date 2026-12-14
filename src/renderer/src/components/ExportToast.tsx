@@ -1,10 +1,14 @@
 import { useState } from 'react'
-import { Check, Copy, FolderOpen, RotateCcw, X } from 'lucide-react'
+import { Check, Copy, FolderOpen, X } from 'lucide-react'
 import type { ExportResult, JobProgress } from '@shared/types'
-import { formatEncoderLabel } from '@shared/ffmpeg-args'
 import { formatFileSize, middleTruncateFilename } from '@shared/timecode'
 
 interface ExportToastProps {
+  onRetry?: () => void
+  onPickFolder: () => void
+  sourceName?: string
+  length?: string
+  captions?: string
   progress: JobProgress | null
   result: ExportResult | null
   error: string | null
@@ -21,6 +25,7 @@ interface ExportToastProps {
 }
 
 export function ExportToast({
+  sourceName, length, captions, onRetry, onPickFolder,
   progress,
   result,
   error,
@@ -54,6 +59,11 @@ export function ExportToast({
 
   return (
     <div className="pointer-events-auto w-full max-w-80 rounded-lg border border-[var(--border-strong)] bg-[var(--surface-raised)] p-3 shadow-lg">
+      {sourceName && (progress || result || error) && !pendingCaptionsChoice && !pendingStaleCaptionsChoice && (
+        <p title={sourceName} className="mb-1 truncate text-[12px] text-[var(--text-secondary)]">
+          From {middleTruncateFilename(sourceName, 36)}
+        </p>
+      )}
       {pendingStaleCaptionsChoice && !progress && !pendingCaptionsChoice && (
         <div role="group" aria-label="Caption options for export">
           <div className="flex items-start justify-between gap-2">
@@ -174,7 +184,7 @@ export function ExportToast({
       })()}
 
       {result && !progress && !pendingCaptionsChoice && !pendingStaleCaptionsChoice && (
-        <div>
+        <div role="status">
           <div className="flex items-start justify-between gap-2">
             <div className="min-w-0">
               <div className="flex items-center gap-1.5 text-[13px] font-medium text-[var(--text-primary)]">
@@ -190,9 +200,8 @@ export function ExportToast({
                 </div>
               )}
               <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[12px] tabular-nums text-[var(--text-muted)]">
-                <span>{formatFileSize(result.sizeBytes)}</span>
-                <span>{(result.durationMs / 1000).toFixed(1)}s</span>
-                <span>{formatEncoderLabel(result.encoderUsed)}</span>
+                <span>{length} · {formatFileSize(result.sizeBytes)} · {captions}</span>
+                <span>Exported in {(result.durationMs / 1000).toFixed(1)}s</span>
               </div>
             </div>
             <button
@@ -212,7 +221,7 @@ export function ExportToast({
               className="pressable inline-flex h-7 flex-1 items-center justify-center gap-1.5 rounded bg-[var(--surface-base)] px-2 text-[12px] font-medium text-[var(--text-primary)] hover:bg-[var(--surface-hover)]"
             >
               <FolderOpen className="size-3.5" strokeWidth={1.5} />
-              <span>Show</span>
+              <span>Show in folder</span>
             </button>
             <button
               type="button"
@@ -226,25 +235,28 @@ export function ExportToast({
               )}
               <span>{copied ? 'Copied' : 'Copy file'}</span>
             </button>
-            <button
-              type="button"
-              onClick={onMakeAnother}
-              aria-label="Open another clip"
-              className="pressable inline-flex size-7 items-center justify-center rounded bg-[var(--surface-base)] text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]"
-            >
-              <RotateCcw className="size-3.5" strokeWidth={1.5} />
-            </button>
           </div>
+          <button type="button" onClick={onMakeAnother}
+            className="mt-1 h-7 w-full rounded text-[12px] text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]">
+            Open another clip
+          </button>
         </div>
       )}
 
       {error && !progress && !pendingCaptionsChoice && !pendingStaleCaptionsChoice && (
-        <div className="flex items-start justify-between gap-2">
+        <div role="alert" className="flex items-start justify-between gap-2">
           <div className="min-w-0">
             <div className="text-[13px] font-medium text-[var(--danger)]">Export failed</div>
             <p className="mt-0.5 max-h-28 overflow-y-auto text-pretty text-[12px] text-[var(--text-secondary)] [overflow-wrap:anywhere]">
               {error}
             </p>
+            <div className="mt-2 flex flex-wrap gap-3 text-[12px]">
+              {onRetry && <>
+                <button type="button" className="hover:underline" onClick={onRetry}>Try again</button>
+                <button type="button" className="hover:underline" onClick={onPickFolder}>Change folder</button>
+              </>}
+              <button type="button" className="hover:underline" onClick={() => window.clip2short.openErrorLog()}>Open log</button>
+            </div>
           </div>
           <button
             type="button"

@@ -37,6 +37,7 @@ const api: Clip2ShortApi = {
   },
   getCapabilities: () => invoke('engine:capabilities'),
   openFileDialog: () => invoke('dialog:open-clip'),
+  planOutputs: (...args) => invoke('engine:plan-outputs', ...args),
   pickOutputFolder: (currentDir?: string) => invoke('dialog:pick-output-folder', currentDir),
   importClip: (filePath: string, jobId: string) => invoke('engine:import-clip', filePath, jobId),
   exportShort: (request: ExportRequest, jobId: string) =>

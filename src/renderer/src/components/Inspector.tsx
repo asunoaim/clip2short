@@ -17,6 +17,7 @@ import type {
 } from '@shared/types'
 import { formatEncoderLabel } from '@shared/ffmpeg-args'
 import { MAX_HUD_CUTOUTS } from '@shared/hud'
+import { navigateOptions } from '../lib/editorKeys'
 import { cn } from '@renderer/lib/cn'
 import type { PlaybackClock } from '@renderer/lib/playbackClock'
 import { HairlineSlider } from './HairlineSlider'
@@ -184,7 +185,7 @@ export const Inspector = memo(function Inspector({
     audioTracks.length > 0 &&
     Boolean(capabilities?.whisperFound) &&
     (capabilities?.installedModels.length ?? 0) === 0
-  const showCaptionsAttentionDot =
+  const showCaptionStatus =
     !bgCaptionProgress && (needsModelSetup || (trimOutsideTranscript && captionStyle.enabled))
   const captionsAttentionTitle = needsModelSetup
     ? 'Set up local speech model for auto-captions'
@@ -198,11 +199,13 @@ export const Inspector = memo(function Inspector({
       <div
         role="tablist"
         aria-label="Inspector sections"
+        onKeyDown={navigateOptions}
         className="mb-3 grid h-8 shrink-0 grid-cols-2 rounded-md border border-[var(--border-hairline)] bg-[var(--surface-backdrop)] p-0.5"
       >
         <button
           type="button"
           role="tab"
+          tabIndex={activeTab === 'layout' ? 0 : -1}
           aria-selected={activeTab === 'layout'}
           onClick={() => onSelectTab('layout')}
           className={cn(
@@ -217,6 +220,7 @@ export const Inspector = memo(function Inspector({
         <button
           type="button"
           role="tab"
+          tabIndex={activeTab === 'captions' ? 0 : -1}
           aria-selected={activeTab === 'captions'}
           title={captionsAttentionTitle}
           onClick={() => onSelectTab('captions')}
@@ -233,11 +237,10 @@ export const Inspector = memo(function Inspector({
               {Math.max(0, Math.min(100, Math.round(bgCaptionProgress.percent)))}%
             </span>
           )}
-          {showCaptionsAttentionDot && (
-            <span
-              aria-label={captionsAttentionTitle}
-              className="size-1.5 rounded-full bg-[var(--warning)]"
-            />
+          {showCaptionStatus && (
+            <span className={needsModelSetup ? 'text-[var(--text-muted)]' : 'text-[var(--warning)]'}>
+              {needsModelSetup ? 'Set up' : 'Partial'}
+            </span>
           )}
         </button>
       </div>
@@ -301,7 +304,7 @@ export const Inspector = memo(function Inspector({
                   <span className="text-[var(--text-secondary)]">Is this your cam?</span>
                   <span className="flex shrink-0 gap-1">
                     <button type="button" onClick={onApplySuggestedCam} className={smallButton}>
-                      Use cam
+                      {usesFacecam ? 'Use cam' : 'Use in Split'}
                     </button>
                     <button type="button" onClick={onDismissSuggestedCam} className={smallButton}>
                       {usesFacecam ? 'Dismiss' : 'No cam'}
@@ -580,6 +583,7 @@ export const Inspector = memo(function Inspector({
                             aria-label={
                               mix.enabled ? `Mute ${track.title}` : `Unmute ${track.title}`
                             }
+                            title={mix.enabled ? 'Mute in preview and export' : 'Unmute in preview and export'}
                             onClick={() => toggleTrack(track.audioIndex)}
                             className={cn(
                               'pressable inline-flex size-6 items-center justify-center rounded',

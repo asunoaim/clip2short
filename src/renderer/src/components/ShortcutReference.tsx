@@ -38,8 +38,8 @@ const groups = [
     rows: [
       ['Edit focused word', 'Enter'],
       ['Hide or restore focused word', 'Delete'],
-      ['Move focused camera box', 'Arrows'],
-      ['Resize focused camera box', 'Shift + Arrows'],
+      ['Move focused crop or cutout', 'Arrows'],
+      ['Resize focused crop or cutout', 'Shift + Arrows'],
       ['Remove focused cutout', 'Delete']
     ]
   }

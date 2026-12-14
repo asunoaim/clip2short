@@ -1,4 +1,5 @@
-import type { NamedShort } from '@shared/session'
+import { captionExportIssue, type NamedShort, type ShortEdit } from '@shared/session'
+import { insideCut } from '@shared/pauses'
 import type { ClipMetadata, ExportRequest, ExportResult } from '@shared/types'
 
 export type RowStatus =
@@ -7,10 +8,25 @@ export type RowStatus =
   | { state: 'Failed'; message: string }
   | { state: 'Saved'; path: string }
 
-export function exportRequest(clip: ClipMetadata, row: NamedShort, outputDir?: string): ExportRequest {
+export function exportName(name: string, multiple: boolean) {
+  return !multiple && name === 'Short 1' ? undefined : name
+}
+
+export function captionSummary(edit: Pick<ShortEdit, 'captions' | 'captionStyle' | 'trim'>, canTranscribe: boolean) {
+  const issue = captionExportIssue(edit, canTranscribe)
+  if (issue === 'missing') return 'Captions not generated'
+  if (issue === 'partial') return 'Partial captions'
+  if (!edit.captionStyle.enabled || !edit.captions) return 'Captions off'
+  const { trim } = edit
+  const visible = edit.captions.words.some(word => !word.deleted && word.startSec < trim.endSec &&
+    word.endSec > trim.startSec && !insideCut(trim.pauses?.cuts ?? [], word))
+  return visible ? 'Captions on' : 'No caption words in range'
+}
+
+export function exportRequest(clip: ClipMetadata, row: NamedShort, multiple: boolean, outputDir?: string): ExportRequest {
   const { layout, trim, audioMix, fps, bitrateMbps, captions, captionStyle } = row.edit
   return {
-    clip, shortName: row.name, layout, trim, audioMix,
+    clip, shortName: exportName(row.name, multiple), layout, trim, audioMix,
     settings: { fps, bitrateMbps, outputDir },
     captions: captions && captionStyle.enabled ? { doc: captions, style: captionStyle } : undefined
   }
