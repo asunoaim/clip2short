@@ -87,6 +87,7 @@ interface StoredCaptionPrefs {
 }
 
 const AUTO_CAPTIONS_KEY = 'clip2short:auto-caption-new-shorts'
+const PREVIEW_VOLUME_KEY = 'clip2short:preview-volume'
 const LAST_CAPTION_STYLE_KEY = 'clip2short:last-caption-style'
 const EXPORT_OUTPUT_DIR_KEY = 'clip2short:export-output-dir'
 const FRAMING_MEMORY_KEY = 'clip2short:framing-by-resolution'
@@ -112,6 +113,11 @@ const readJson = <T,>(key: string, fallback: T): T => {
 const readAutoCaptions = (): boolean => readStorage(AUTO_CAPTIONS_KEY) !== 'off'
 const loadSavedOutputDir = (): string | undefined => readStorage(EXPORT_OUTPUT_DIR_KEY)?.trim() || undefined
 const saveOutputDir = (dir?: string): void => writeStorage(EXPORT_OUTPUT_DIR_KEY, dir?.trim())
+
+function readPreviewVolume(): number {
+  const saved = readJson<unknown>(PREVIEW_VOLUME_KEY, null)
+  return typeof saved === 'number' && Number.isFinite(saved) ? clampPercent(saved) : 100
+}
 
 function loadRememberedFraming(resolutionKey: string): LayoutConfig | null {
   return recallFraming(parseFramingStore(readStorage(FRAMING_MEMORY_KEY)), resolutionKey)
@@ -422,6 +428,16 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
   const recoveryCountRef = useRef(0)
   const scrubResumeRef = useRef(false)
   const [soloTrack, setSoloTrack] = useState<number | null>(null)
+  const [previewLevel, setPreviewLevel] = useState(readPreviewVolume)
+  const [previewMuted, setPreviewMuted] = useState(false)
+  const previewVolume = previewMuted ? 0 : previewLevel
+  const previewVolumeRef = useLatest(previewVolume)
+  function changePreviewVolume(volume: number) {
+    setPreviewMuted(false)
+    setPreviewLevel(volume)
+    writeStorage(PREVIEW_VOLUME_KEY, String(volume))
+  }
+
   const previewMix = useMemo(() => previewAudioMix(audioMix, soloTrack), [audioMix, soloTrack])
   const audioMixRef = useLatest(previewMix)
 
@@ -448,7 +464,7 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
         const entry = audioMixRef.current.find((m) => m.audioIndex === audioIndex)
         const enabled = entry ? entry.enabled : true
         el.muted = !enabled
-        setPreviewGain(el, entry ? entry.gain : 1)
+        setPreviewGain(el, entry?.gain ?? 1, previewVolumeRef.current)
 
         if (action === 'pause') {
           if (!el.paused) el.pause()
@@ -486,15 +502,12 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
     if (hasMultiTrackPreview) {
       vid.muted = true
       syncMultiTrackAudio('mix')
-    } else if (audioMix.length >= 1) {
-      const first = audioMix[0]
-      vid.muted = !first.enabled
-      setPreviewGain(vid, first.gain)
     } else {
-      vid.muted = false
-      setPreviewGain(vid, 1)
+      const first = audioMix[0]
+      vid.muted = first?.enabled === false
+      setPreviewGain(vid, first?.gain ?? 1, previewVolume)
     }
-  }, [audioMix, previewMix, hasMultiTrackPreview, clip, videoReloadNonce, syncMultiTrackAudio])
+  }, [audioMix, previewMix, previewVolume, hasMultiTrackPreview, clip, videoReloadNonce, syncMultiTrackAudio])
 
   const canTranscribe = Boolean(clip?.metadata.audioTracks.length && capabilities?.whisperFound &&
     capabilities.installedModels.length)
@@ -2609,6 +2622,14 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
               videoEl={videoEl}
               isPlaying={isPlaying}
               playQueued={playQueued}
+              previewVolume={clip.metadata.audioTracks.length ? {
+                volume: previewVolume,
+                onChange: changePreviewVolume,
+                onToggleMute: () => {
+                  if (previewLevel === 0) changePreviewVolume(100)
+                  else setPreviewMuted(!previewMuted)
+                }
+              } : undefined}
               trim={liveSnapshot.trim}
               waveform={displayedWaveform}
               onTogglePlay={handleTogglePlay}

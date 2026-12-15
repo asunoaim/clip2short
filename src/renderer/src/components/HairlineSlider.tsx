@@ -1,9 +1,8 @@
 import { useState } from 'react'
 import { Slider } from '@base-ui/react/slider'
 
-interface HairlineSliderProps {
+interface SliderInputProps {
   label: string
-  ariaLabel?: string
   value: number
   min: number
   max: number
@@ -15,9 +14,22 @@ interface HairlineSliderProps {
   onCommit?: (val: number) => void
 }
 
-export function HairlineSlider({
+export function HairlineSlider({ label, ariaLabel, ...props }: SliderInputProps & { ariaLabel?: string }) {
+  return (
+    <div className="flex min-w-0 flex-col gap-1 py-1">
+      <div className="flex min-w-0 items-center justify-between gap-2 text-[12px]">
+        <span title={label} className="min-w-0 truncate text-[var(--text-secondary)]">
+          {label}
+        </span>
+        <span className="shrink-0 font-mono tabular-nums text-[var(--text-primary)]">{props.display}</span>
+      </div>
+      <SliderInput {...props} label={ariaLabel ?? label} />
+    </div>
+  )
+}
+
+export function SliderInput({
   label,
-  ariaLabel,
   value,
   min,
   max,
@@ -27,42 +39,37 @@ export function HairlineSlider({
   defaultValue,
   onChange,
   onCommit
-}: HairlineSliderProps) {
+}: SliderInputProps) {
   const [fineMode, setFineMode] = useState(false)
 
   return (
-    <div
-      className="flex min-w-0 flex-col gap-1 py-1"
+    <Slider.Root
+      value={value}
+      min={min}
+      max={max}
+      step={fineMode && fineStep ? fineStep : step}
       onPointerDown={(e) => setFineMode(e.shiftKey)}
       onPointerUp={() => setFineMode(false)}
+      onPointerCancel={() => setFineMode(false)}
+      onValueChange={onChange}
+      onValueCommitted={onCommit}
     >
-      <div className="flex min-w-0 items-center justify-between gap-2 text-[12px]">
-        <span title={label} className="min-w-0 truncate text-[var(--text-secondary)]">
-          {label}
-        </span>
-        <span className="shrink-0 font-mono tabular-nums text-[var(--text-primary)]">{display}</span>
-      </div>
-      <Slider.Root
-        value={value}
-        min={min}
-        max={max}
-        step={fineMode && fineStep ? fineStep : step}
-        onValueChange={(v) => onChange(Array.isArray(v) ? v[0] : v)}
-        onValueCommitted={(v) => onCommit?.(Array.isArray(v) ? v[0] : v)}
+      <Slider.Control
+        onDoubleClick={() => {
+          onChange(defaultValue)
+          onCommit?.(defaultValue)
+        }}
+        className="flex h-6 w-full cursor-pointer items-center"
       >
-        <Slider.Control
-          onDoubleClick={() => {
-            onChange(defaultValue)
-            onCommit?.(defaultValue)
-          }}
-          className="flex h-6 w-full cursor-pointer items-center"
-        >
-          <Slider.Track className="relative h-1 w-full rounded-full bg-[var(--surface-raised)]">
-            <Slider.Indicator className="h-full rounded-full bg-[var(--accent)]" />
-            <Slider.Thumb aria-label={ariaLabel ?? label} aria-valuetext={display} className="size-3 rounded-full border border-[var(--border-strong)] bg-[var(--text-primary)]" />
-          </Slider.Track>
-        </Slider.Control>
-      </Slider.Root>
-    </div>
+        <Slider.Track className="relative h-1 w-full rounded-full bg-[var(--surface-raised)]">
+          <Slider.Indicator className="h-full rounded-full bg-[var(--accent)]" />
+          <Slider.Thumb
+            aria-label={label}
+            aria-valuetext={display}
+            className="size-3 rounded-full border border-[var(--border-strong)] bg-[var(--text-primary)] has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-[var(--accent)]"
+          />
+        </Slider.Track>
+      </Slider.Control>
+    </Slider.Root>
   )
 }

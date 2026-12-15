@@ -1,5 +1,5 @@
 import { memo, useEffect, useRef, useState } from 'react'
-import { Pause, Play, Square, SkipBack, SkipForward, ZoomIn, ZoomOut } from 'lucide-react'
+import { Pause, Play, Square, SkipBack, SkipForward, Volume1, Volume2, VolumeX, ZoomIn, ZoomOut } from 'lucide-react'
 import type { SpeechRange, TrimRange } from '@shared/types'
 import { clamp } from '@shared/layout'
 import { outputDuration } from '@shared/pauses'
@@ -8,7 +8,14 @@ import { moveEdge, position, rulerTicks, stepFrame, timelineView, trimTime, visi
 import { cn } from '@renderer/lib/cn'
 import { blurActive } from '@renderer/lib/editorKeys'
 import type { PlaybackClock } from '@renderer/lib/playbackClock'
+import { SliderInput } from './HairlineSlider'
 import { TrimTimeField } from './TrimTimeField'
+
+interface PreviewVolumeProps {
+  volume: number
+  onChange: (volume: number) => void
+  onToggleMute: () => void
+}
 
 interface TrimBarProps {
   fps: number
@@ -19,6 +26,7 @@ interface TrimBarProps {
   videoEl: HTMLVideoElement | null
   isPlaying: boolean
   playQueued: boolean
+  previewVolume?: PreviewVolumeProps
   trim: TrimRange
   waveform: number[]
   onTogglePlay: () => void
@@ -35,9 +43,43 @@ const stepBtnClass =
 const toolBtnClass =
   'inline-flex h-7 min-w-7 items-center justify-center rounded px-1.5 hover:bg-[var(--surface-hover)] disabled:opacity-40'
 
+function PreviewVolume({ volume, onChange, onToggleMute }: PreviewVolumeProps) {
+  const Icon = volume === 0 ? VolumeX : volume <= 50 ? Volume1 : Volume2
+  const action = volume === 0 ? 'Unmute preview' : 'Mute preview'
+  const display = `${volume}%`
+
+  return (
+    <div className="ml-3 flex items-center gap-2 text-[var(--text-secondary)]">
+      <button
+        type="button"
+        aria-label={action}
+        title={action + '. Export volume stays the same.'}
+        className={toolBtnClass}
+        onClick={onToggleMute}
+      >
+        <Icon aria-hidden="true" className="size-4" strokeWidth={1.5} />
+      </button>
+      <div className="mr-1.5 w-20 xl:w-24" title="Preview volume only. Double-click to reset to 100%.">
+        <SliderInput
+          label="Preview volume"
+          value={volume}
+          min={0}
+          max={100}
+          step={5}
+          fineStep={1}
+          defaultValue={100}
+          display={display}
+          onChange={onChange}
+        />
+      </div>
+      <span className="w-[4ch] text-right font-mono text-[12px] tabular-nums">{display}</span>
+    </div>
+  )
+}
+
 export const TrimBar = memo(function TrimBar({
   fps, previewFps, pauseControls, durationSec, playbackClock, videoEl,
-  isPlaying, playQueued, trim, waveform, onTogglePlay, onSeek, onScrubStart, onScrubEnd,
+  isPlaying, playQueued, previewVolume, trim, waveform, onTogglePlay, onSeek, onScrubStart, onScrubEnd,
   onStepFrame, onTrimLiveChange, onTrimCommit
 }: TrimBarProps) {
   const trackRef = useRef<HTMLDivElement | null>(null)
@@ -314,9 +356,10 @@ export const TrimBar = memo(function TrimBar({
           <span className="font-mono text-[12px] tabular-nums text-[var(--text-muted)]">
             / {trimTime(durationSec)}
           </span>
+          {previewVolume && <PreviewVolume {...previewVolume} />}
         </div>
 
-        <div className="flex items-center gap-4 text-[12px]">
+        <div className="flex items-center gap-2 text-[12px] xl:gap-4">
           {pauseControls(setSuggestions)}
           <div role="group" aria-label="Select end of recording" className="flex items-center gap-1">
             <span className="mr-1 text-[var(--text-secondary)]">Last</span>
@@ -344,7 +387,9 @@ export const TrimBar = memo(function TrimBar({
           </div>
           {durationSec > SHORT_MAX_DURATION_SEC && trim.endSec === durationSec &&
             Math.abs(trim.startSec - (durationSec - SHORT_MAX_DURATION_SEC)) < 0.001 && (
-            <span className="text-[var(--text-secondary)]">Last 3 minutes selected</span>
+            <span title="Last 3 minutes selected" className="text-[var(--text-secondary)]">
+              Last 3 min<span className="max-xl:sr-only"> selected</span>
+            </span>
           )}
           <div
             title={
