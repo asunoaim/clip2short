@@ -1,15 +1,8 @@
 import type { FacecamDetection, NormalizedRect } from './types'
-import { clamp } from './layout'
+import { clamp, overlapArea, rectIou } from './layout'
 
-/**
- * Pure facecam-finding logic: decodes the YuNet face model's output, groups faces that stay in one
- * place across frames, rejects static HUD portraits, and looks for the camera overlay's border.
- * No I/O here, so every rule can be unit tested on synthetic frames.
- */
-
-/** YuNet's input is a fixed square. */
 export const FACE_INPUT_SIZE = 640
-export const FACE_SAMPLE_COUNT = 12
+const FACE_SAMPLE_COUNT = 12
 export const FACE_STRIDES = [8, 16, 32] as const
 
 const FACE_SCORE_MIN = 0.45
@@ -17,26 +10,20 @@ const NMS_IOU = 0.3
 const GROUP_MIN_FRAME_SHARE = 0.3
 const FACE_HEIGHT_MIN = 0.05
 const FACE_HEIGHT_MAX = 0.45
-/** A camera overlay sits toward an edge; the player's own character sits in the middle. */
 const EDGE_ZONE = 0.3
-/** Mean gray-level change between samples. Measured: static portraits 0.7-0.8, real webcams 3.5-25. */
 const MOTION_MIN = 2
 const BORDERLESS_FACE_MAX = 0.2
-/** A runner-up this close to the best group means we can't tell which one is the camera. */
 const AMBIGUOUS_RATIO = 0.75
 
 export interface FaceHit {
   score: number
-  /** Normalized to the full frame */
   rect: NormalizedRect
 }
 
-export interface FaceGroup {
-  /** Median face box */
+interface FaceGroup {
   rect: NormalizedRect
   frameShare: number
   meanScore: number
-  /** Standard deviation of the center, in face sizes */
   jitter: number
 }
 
@@ -46,16 +33,12 @@ export interface GrayFrame {
   data: Uint8Array
 }
 
-export type FacecamResult = FacecamDetection
-
-/** Evenly spread sample times that avoid the very first and last moments. */
 export function getSampleTimes(durationSec: number, count = FACE_SAMPLE_COUNT): number[] {
   const safe = Math.max(0.1, durationSec)
   return Array.from({ length: count }, (_, i) => ((i + 0.5) / count) * safe)
 }
 
-/** Whole frame plus four overlapping corners, where small webcam faces get enough pixels. */
-export function getScanRegions(): NormalizedRect[] {
+function getScanRegions(): NormalizedRect[] {
   const s = 0.6
   return [
     { x: 0, y: 0, w: 1, h: 1 },
@@ -66,10 +49,6 @@ export function getScanRegions(): NormalizedRect[] {
   ]
 }
 
-/**
- * Once fewer than 30% of frames remain, a new face cannot qualify by itself.
- * Revisit every corner near a previous hit, including overlapping scan regions.
- */
 export function remainingScanRegions(hits: FaceHit[][], total: number): NormalizedRect[] {
   const regions = getScanRegions()
   if (total - hits.length >= total * GROUP_MIN_FRAME_SHARE) return regions
@@ -83,12 +62,10 @@ export function remainingScanRegions(hits: FaceHit[][], total: number): Normaliz
   )
 }
 
-export function rectIou(a: NormalizedRect, b: NormalizedRect): number {
-  const w = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)
-  const h = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y)
-  if (w <= 0 || h <= 0) return 0
-  const inter = w * h
-  return inter / (a.w * a.h + b.w * b.h - inter)
+function isNearEdge(rect: NormalizedRect): boolean {
+  const cx = rect.x + rect.w / 2
+  const cy = rect.y + rect.h / 2
+  return cx < EDGE_ZONE || cx > 1 - EDGE_ZONE || cy < EDGE_ZONE || cy > 1 - EDGE_ZONE
 }
 
 export function suppressOverlaps(hits: FaceHit[]): FaceHit[] {
@@ -234,8 +211,7 @@ export function groupFaces(hitsByFrame: FaceHit[][]): FaceGroup[] {
   })
 }
 
-/** Average gray-level change inside a box between consecutive sample frames. */
-export function measureMotion(frames: GrayFrame[], rect: NormalizedRect): number {
+function measureMotion(frames: GrayFrame[], rect: NormalizedRect): number {
   if (frames.length < 2) return 0
   const { width, height } = frames[0]
   const x0 = clamp(Math.floor(rect.x * width), 0, width - 1)
@@ -257,27 +233,19 @@ export function measureMotion(frames: GrayFrame[], rect: NormalizedRect): number
   return count ? sum / count : 0
 }
 
-/** Picks the face group that behaves like a webcam, or null when none or several do. */
-export function pickFacecamGroup(groups: FaceGroup[], frames: GrayFrame[]): FaceGroup | null {
+function pickFacecamGroup(groups: FaceGroup[], frames: GrayFrame[]): FaceGroup | null {
   const ranked = groups
-    .filter((g) => {
-      const cx = g.rect.x + g.rect.w / 2
-      const cy = g.rect.y + g.rect.h / 2
-      const nearEdge =
-        cx < EDGE_ZONE || cx > 1 - EDGE_ZONE || cy < EDGE_ZONE || cy > 1 - EDGE_ZONE
-      return (
-        g.frameShare >= GROUP_MIN_FRAME_SHARE &&
-        g.rect.h >= FACE_HEIGHT_MIN &&
-        g.rect.h <= FACE_HEIGHT_MAX &&
-        g.jitter < 0.5 &&
-        nearEdge &&
-        measureMotion(frames, g.rect) >= MOTION_MIN
-      )
-    })
+    .filter((g) =>
+      g.frameShare >= GROUP_MIN_FRAME_SHARE &&
+      g.rect.h >= FACE_HEIGHT_MIN &&
+      g.rect.h <= FACE_HEIGHT_MAX &&
+      g.jitter < 0.5 &&
+      isNearEdge(g.rect) &&
+      measureMotion(frames, g.rect) >= MOTION_MIN
+    )
     .map((group) => ({ group, score: group.frameShare * group.meanScore }))
     .sort((a, b) => b.score - a.score)
-  if (ranked.length === 0) return null
-  if (ranked.length > 1 && ranked[1].score > ranked[0].score * AMBIGUOUS_RATIO) return null
+  if (!ranked.length || (ranked.length > 1 && ranked[1].score > ranked[0].score * AMBIGUOUS_RATIO)) return null
   return ranked[0].group
 }
 
@@ -302,24 +270,19 @@ const BOX_MINIMAP_AREA_MAX = 0.06
 const BOX_ANCHOR_XS = [0.06, 0.14, 0.22, 0.5, 0.78, 0.86, 0.94] as const
 const BOX_ANCHOR_YS = [0.1, 0.25, 0.4, 0.5, 0.6, 0.75, 0.9] as const
 
-export interface EdgeMap {
+interface EdgeMap {
   width: number
   height: number
   vert: (x: number, t: number, b: number) => number
   horz: (y: number, l: number, r: number) => number
 }
 
-export interface CameraBoxCandidate {
+interface CameraBoxCandidate {
   rect: NormalizedRect
   score: number
-  motion: number
 }
 
-/**
- * Computes the temporal-median straight-edge map once per clip so border searches around one face
- * or many fallback anchors reuse the same prefix sums.
- */
-export function buildEdgeMap(frames: GrayFrame[]): EdgeMap | null {
+function buildEdgeMap(frames: GrayFrame[]): EdgeMap | null {
   if (frames.length < 3) return null
   const { width: W, height: H } = frames[0]
   const n = frames.length
@@ -445,36 +408,12 @@ function findBorderAroundAnchor(
   return best
 }
 
-/**
- * Finds the overlay's rectangular border: straight edges around the face that persist while the
- * game changes. Sides on the frame's own edge count as found. Returns null when nothing is clear.
- */
-export function findCameraBorder(
-  frames: GrayFrame[],
-  face: NormalizedRect,
-  edgeMap?: EdgeMap | null
-): NormalizedRect | null {
-  const map = edgeMap ?? buildEdgeMap(frames)
-  if (!map) return null
-  return findBorderAroundAnchor(map, face)?.rect ?? null
-}
-
 function rectOverlapMin(a: NormalizedRect, b: NormalizedRect): number {
-  const w = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)
-  const h = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y)
-  if (w <= 0 || h <= 0) return 0
   const minArea = Math.min(a.w * a.h, b.w * b.h)
-  return minArea > 0 ? (w * h) / minArea : 0
+  return minArea > 0 ? overlapArea(a, b) / minArea : 0
 }
 
-/**
- * Fallback search for cameras without a visible face (such as handcams): looks around the frame
- * edges for one clear moving rectangle whose straight border stays fixed across samples.
- */
-export function findCameraBox(
-  frames: GrayFrame[],
-  edgeMap?: EdgeMap | null
-): CameraBoxCandidate | null {
+export function findCameraBox(frames: GrayFrame[], edgeMap?: EdgeMap | null): CameraBoxCandidate | null {
   const map = edgeMap ?? buildEdgeMap(frames)
   if (!map) return null
 
@@ -484,31 +423,14 @@ export function findCameraBox(
   for (const cx of BOX_ANCHOR_XS) {
     for (const cy of BOX_ANCHOR_YS) {
       if (cx === 0.5 && cy > 0.2 && cy < 0.8) continue
-      const found = findBorderAroundAnchor(map, {
-        x: cx - 0.03,
-        y: cy - 0.04,
-        w: 0.06,
-        h: 0.08
-      })
+      const found = findBorderAroundAnchor(map, { x: cx - 0.03, y: cy - 0.04, w: 0.06, h: 0.08 })
       if (!found || found.score < BOX_SCORE_MIN) continue
       const { rect, score } = found
       const area = rect.w * rect.h
-      if (area < BOX_AREA_MIN) continue
-
-      const rcx = rect.x + rect.w / 2
-      const rcy = rect.y + rect.h / 2
-      const nearEdge =
-        rcx < EDGE_ZONE || rcx > 1 - EDGE_ZONE || rcy < EDGE_ZONE || rcy > 1 - EDGE_ZONE
-      if (!nearEdge) continue
+      if (area < BOX_AREA_MIN || !isNearEdge(rect)) continue
 
       const pixelAspect = (rect.w * map.width) / Math.max(1, rect.h * map.height)
-      if (
-        pixelAspect >= BOX_SQUARE_MIN &&
-        pixelAspect <= BOX_SQUARE_MAX &&
-        area <= BOX_MINIMAP_AREA_MAX
-      ) {
-        continue
-      }
+      if (pixelAspect >= BOX_SQUARE_MIN && pixelAspect <= BOX_SQUARE_MAX && area <= BOX_MINIMAP_AREA_MAX) continue
 
       const key = `${Math.round(rect.x * map.width)},${Math.round(rect.y * map.height)},${Math.round(rect.w * map.width)},${Math.round(rect.h * map.height)}`
       let motion = motionCache.get(key)
@@ -518,42 +440,28 @@ export function findCameraBox(
       }
       if (motion < BOX_MOTION_MIN) continue
 
-      raw.push({ rect, score, motion })
+      raw.push({ rect, score })
     }
   }
 
-  if (raw.length === 0) return null
+  if (!raw.length) return null
 
-  // Merge duplicate hits and nested interior rectangles so one camera never ties with itself
   const sorted = raw.sort((a, b) => b.score - a.score || b.rect.w * b.rect.h - a.rect.w * a.rect.h)
   const kept: CameraBoxCandidate[] = []
   for (const cand of sorted) {
-    if (
-      kept.every((k) => rectIou(k.rect, cand.rect) < 0.3 && rectOverlapMin(k.rect, cand.rect) < 0.5)
-    ) {
+    if (kept.every((k) => rectIou(k.rect, cand.rect) < 0.3 && rectOverlapMin(k.rect, cand.rect) < 0.5)) {
       kept.push(cand)
     }
   }
 
-  if (kept.length === 0) return null
-  if (kept.length > 1 && kept[1].score >= kept[0].score - BOX_CLEAR_MARGIN) return null
+  if (!kept.length || (kept.length > 1 && kept[1].score >= kept[0].score - BOX_CLEAR_MARGIN)) return null
   return kept[0]
 }
 
-/** Head-and-shoulders crop for cameras with no visible border (for example a cut-out background). */
-export function cropAroundFace(
-  face: NormalizedRect,
-  frameW: number,
-  frameH: number
-): NormalizedRect {
+export function cropAroundFace(face: NormalizedRect, frameW: number, frameH: number): NormalizedRect {
   const h = Math.min(1, face.h * 2.4)
   const w = Math.min(1, (h * frameH * (16 / 9)) / frameW)
-  return {
-    x: clamp(face.x + face.w / 2 - w / 2, 0, 1 - w),
-    y: clamp(face.y + face.h * 0.65 - h / 2, 0, 1 - h),
-    w,
-    h
-  }
+  return { x: clamp(face.x + face.w / 2 - w / 2, 0, 1 - w), y: clamp(face.y + face.h * 0.65 - h / 2, 0, 1 - h), w, h }
 }
 
 export function detectFacecam(
@@ -561,25 +469,14 @@ export function detectFacecam(
   frames: GrayFrame[],
   frameW: number,
   frameH: number
-): FacecamResult | null {
+): FacecamDetection | null {
   const edgeMap = buildEdgeMap(frames)
   const group = pickFacecamGroup(groupFaces(hitsByFrame), frames)
   if (group) {
-    const border = findCameraBorder(frames, group.rect, edgeMap)
-    // A large borderless face is ordinary camera footage, not an overlay
+    const border = edgeMap ? (findBorderAroundAnchor(edgeMap, group.rect)?.rect ?? null) : null
     if (!border && group.rect.h > BORDERLESS_FACE_MAX) return null
-    return {
-      rect: border ?? cropAroundFace(group.rect, frameW, frameH),
-      face: group.rect,
-      hasBorder: border !== null,
-      source: 'face'
-    }
+    return { rect: border ?? cropAroundFace(group.rect, frameW, frameH), face: group.rect, hasBorder: border !== null, source: 'face' }
   }
   const box = findCameraBox(frames, edgeMap)
-  if (!box) return null
-  return {
-    rect: box.rect,
-    hasBorder: true,
-    source: 'box'
-  }
+  return box ? { rect: box.rect, hasBorder: true, source: 'box' } : null
 }

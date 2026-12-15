@@ -1,15 +1,11 @@
 import { createHash } from 'node:crypto'
-import {
-  createWriteStream,
-  existsSync,
-  mkdirSync,
-  renameSync,
-  unlinkSync,
-  type WriteStream
-} from 'node:fs'
+import { createWriteStream, existsSync, mkdirSync } from 'node:fs'
 import { statfs } from 'node:fs/promises'
+import { Readable } from 'node:stream'
+import { pipeline } from 'node:stream/promises'
 import { net } from 'electron'
 import type { JobProgress, WhisperModelId } from '@shared/types'
+import { estimateEtaSec, renameWithRetry, safeUnlink } from './fs-utils'
 import {
   SILERO_VAD_MODEL,
   WHISPER_MODELS,
@@ -22,14 +18,6 @@ interface ActiveDownload {
   promise: Promise<void>
   controller: AbortController
   jobIds: Set<string>
-}
-
-function safeUnlink(path: string): void {
-  try {
-    if (existsSync(path)) unlinkSync(path)
-  } catch {
-    // Best-effort cleanup
-  }
 }
 
 function formatMegabytes(bytes: number): string {
@@ -68,34 +56,6 @@ function toFriendlyDownloadError(err: unknown, neededBytes: number): Error {
   return err instanceof Error ? err : new Error(String(err))
 }
 
-function closeQuietly(stream: WriteStream): Promise<void> {
-  if (stream.closed) return Promise.resolve()
-  return new Promise((resolvePromise) => {
-    const timer = setTimeout(resolvePromise, 2000)
-    stream.once('close', () => {
-      clearTimeout(timer)
-      resolvePromise()
-    })
-    stream.destroy()
-  })
-}
-
-async function renameWithWindowsRetry(from: string, to: string, maxAttempts = 6): Promise<void> {
-  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-    try {
-      renameSync(from, to)
-      return
-    } catch (err) {
-      const code = (err as NodeJS.ErrnoException)?.code
-      if ((code === 'EPERM' || code === 'EBUSY' || code === 'EACCES') && attempt < maxAttempts) {
-        await new Promise((r) => setTimeout(r, 120 * attempt))
-        continue
-      }
-      throw err
-    }
-  }
-}
-
 export class ModelManager {
   private readonly modelsDir: string
   private readonly activeDownloads = new Map<string, ActiveDownload>()
@@ -129,12 +89,9 @@ export class ModelManager {
     jobId: string
     onProgress: (progress: JobProgress) => void
   }): Promise<void> {
-    const { key, url, destPath, expectedSha256, expectedSizeBytes, stageLabel, jobId, onProgress } =
-      params
+    const { key, url, destPath, expectedSha256, expectedSizeBytes, stageLabel, jobId, onProgress } = params
 
-    if (existsSync(destPath)) {
-      return
-    }
+    if (existsSync(destPath)) return
 
     const existing = this.activeDownloads.get(key)
     if (existing) {
@@ -142,26 +99,18 @@ export class ModelManager {
       return existing.promise
     }
 
-    if (!existsSync(this.modelsDir)) {
-      mkdirSync(this.modelsDir, { recursive: true })
-    }
+    mkdirSync(this.modelsDir, { recursive: true })
 
     const controller = new AbortController()
     const partPath = `${destPath}.${jobId.slice(0, 8)}.part`
+    const report = (stage: string, percent: number, etaSec: number | null): void =>
+      onProgress({ jobId, kind: 'model-download', stage, percent, etaSec })
 
     const run = (async () => {
       const startedAt = Date.now()
       let lastReportAt = 0
+      report(stageLabel, 1, null)
 
-      onProgress({
-        jobId,
-        kind: 'model-download',
-        stage: stageLabel,
-        percent: 1,
-        etaSec: null
-      })
-
-      let out: WriteStream | null = null
       try {
         await assertFreeSpace(this.modelsDir, expectedSizeBytes)
 
@@ -175,101 +124,28 @@ export class ModelManager {
 
         const totalBytes = Number(response.headers.get('content-length') ?? 0) || expectedSizeBytes
         const hash = createHash('sha256')
-        const writer = createWriteStream(partPath)
-        out = writer
-        // A permanent listener: without it, a write failure (disk full, folder not writable) that
-        // happens while we're waiting on the network is an unhandled 'error' event, which Node
-        // turns into an uncaught exception that takes down the whole app.
-        let writeError: Error | null = null
-        writer.on('error', (err) => {
-          writeError = err
-        })
-        const reader = response.body.getReader()
         let downloaded = 0
 
-        try {
-          while (true) {
-            if (writeError) throw writeError
-            const { done, value } = await reader.read()
-            if (done) break
-            if (!value) continue
-
-            const buf = Buffer.from(value.buffer, value.byteOffset, value.byteLength)
-            hash.update(buf)
-            downloaded += buf.length
-
-            if (writeError) throw writeError
-            if (!writer.write(buf)) {
-              // Wait for the disk to catch up, but give up if the stream fails or closes
-              // (a broken stream never emits 'drain' again).
-              await new Promise<void>((resolveWrite, rejectWrite) => {
-                const closedError = () => writeError ?? new Error('Model file stopped accepting data.')
-                if (writeError || writer.destroyed) {
-                  rejectWrite(closedError())
-                  return
-                }
-                const cleanup = () => {
-                  writer.off('drain', onDrain)
-                  writer.off('error', onError)
-                  writer.off('close', onClose)
-                }
-                const onDrain = () => {
-                  cleanup()
-                  resolveWrite()
-                }
-                const onError = (err: Error) => {
-                  cleanup()
-                  rejectWrite(err)
-                }
-                const onClose = () => {
-                  cleanup()
-                  rejectWrite(closedError())
-                }
-                writer.once('drain', onDrain)
-                writer.once('error', onError)
-                writer.once('close', onClose)
-              })
+        await pipeline(
+          Readable.fromWeb(response.body as import('node:stream/web').ReadableStream<Uint8Array>),
+          async function* (source) {
+            for await (const chunk of source) {
+              hash.update(chunk)
+              downloaded += chunk.length
+              const now = Date.now()
+              if (now - lastReportAt >= 150) {
+                lastReportAt = now
+                const ratio = totalBytes > 0 ? Math.min(0.99, downloaded / totalBytes) : 0.5
+                report(stageLabel, Math.max(1, Math.round(ratio * 100)), estimateEtaSec(startedAt, ratio))
+              }
+              yield chunk
             }
+          },
+          createWriteStream(partPath),
+          { signal: controller.signal }
+        )
 
-            const now = Date.now()
-            if (now - lastReportAt >= 150) {
-              lastReportAt = now
-              const ratio = totalBytes > 0 ? Math.min(0.99, downloaded / totalBytes) : 0.5
-              const elapsedSec = (now - startedAt) / 1000
-              const etaSec =
-                ratio > 0.03 ? Math.max(0, Math.round((elapsedSec / ratio) * (1 - ratio))) : null
-              onProgress({
-                jobId,
-                kind: 'model-download',
-                stage: stageLabel,
-                percent: Math.max(1, Math.round(ratio * 100)),
-                etaSec
-              })
-            }
-          }
-        } catch (err) {
-          // Stop the download right away instead of letting the network keep streaming
-          reader.cancel().catch(() => {})
-          throw err
-        } finally {
-          reader.releaseLock()
-        }
-
-        if (writeError) throw writeError
-        await new Promise<void>((resolveClose, rejectClose) => {
-          writer.once('finish', resolveClose)
-          writer.once('error', rejectClose)
-          writer.end()
-        })
-        out = null
-
-        onProgress({
-          jobId,
-          kind: 'model-download',
-          stage: 'Verifying model integrity…',
-          percent: 99,
-          etaSec: 0
-        })
+        report('Verifying model integrity…', 99, 0)
 
         const actualSha = hash.digest('hex').toLowerCase()
         if (actualSha !== expectedSha256.toLowerCase()) {
@@ -278,31 +154,16 @@ export class ModelManager {
           )
         }
 
-        await renameWithWindowsRetry(partPath, destPath)
-        onProgress({
-          jobId,
-          kind: 'model-download',
-          stage: 'Model ready',
-          percent: 100,
-          etaSec: 0
-        })
+        await renameWithRetry(partPath, destPath, 6, 120)
+        report('Model ready', 100, 0)
       } catch (err) {
-        // Close the file handle before deleting (Windows can't delete a file that's still open)
-        if (out) await closeQuietly(out)
         safeUnlink(partPath)
-        if (controller.signal.aborted) {
-          throw new Error('CANCELLED')
-        }
+        if (controller.signal.aborted) throw new Error('CANCELLED')
         throw toFriendlyDownloadError(err, expectedSizeBytes)
       }
     })()
 
-    this.activeDownloads.set(key, {
-      promise: run,
-      controller,
-      jobIds: new Set([jobId])
-    })
-
+    this.activeDownloads.set(key, { promise: run, controller, jobIds: new Set([jobId]) })
     try {
       await run
     } finally {
@@ -311,41 +172,32 @@ export class ModelManager {
   }
 
   async ensureDetector(jobId: string, onProgress: (progress: JobProgress) => void): Promise<void> {
-    const vadPath = getVadModelFilePath(this.modelsDir, this.resourcesPath)
-    if (!existsSync(vadPath)) {
-      await this.downloadVerifiedFile({
-        key: 'silero-vad',
-        url: SILERO_VAD_MODEL.url,
-        destPath: vadPath,
-        expectedSha256: SILERO_VAD_MODEL.sha256,
-        expectedSizeBytes: SILERO_VAD_MODEL.sizeBytes,
-        stageLabel: 'Downloading speech detector…',
-        jobId,
-        onProgress
-      })
-    }
+    await this.downloadVerifiedFile({
+      key: 'silero-vad',
+      url: SILERO_VAD_MODEL.url,
+      destPath: getVadModelFilePath(this.modelsDir, this.resourcesPath),
+      expectedSha256: SILERO_VAD_MODEL.sha256,
+      expectedSizeBytes: SILERO_VAD_MODEL.sizeBytes,
+      stageLabel: 'Downloading speech detector…',
+      jobId,
+      onProgress
+    })
   }
 
-  /**
-   * Downloads the requested Whisper model (plus Silero VAD if missing) with SHA-256 verification.
-   */
+  /** Downloads the requested Whisper model (plus Silero VAD if missing) with SHA-256 verification. */
   async ensureModel(
     modelId: WhisperModelId,
     jobId: string,
     onProgress: (progress: JobProgress) => void
   ): Promise<void> {
     const spec = WHISPER_MODELS[modelId]
-    if (!spec) {
-      throw new Error(`Unknown Whisper model: ${modelId}`)
-    }
+    if (!spec) throw new Error(`Unknown Whisper model: ${modelId}`)
 
     await this.ensureDetector(jobId, onProgress)
-
-    const modelPath = getModelFilePath(this.modelsDir, modelId)
     await this.downloadVerifiedFile({
       key: modelId,
       url: spec.url,
-      destPath: modelPath,
+      destPath: getModelFilePath(this.modelsDir, modelId),
       expectedSha256: spec.sha256,
       expectedSizeBytes: spec.sizeBytes,
       stageLabel: `Downloading ${spec.label} model…`,

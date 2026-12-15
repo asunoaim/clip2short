@@ -1,16 +1,13 @@
-import { outputDuration } from '@shared/pauses'
 import { memo, useEffect, useRef, useState } from 'react'
 import { Pause, Play, Square, SkipBack, SkipForward, ZoomIn, ZoomOut } from 'lucide-react'
 import type { SpeechRange, TrimRange } from '@shared/types'
-import {
-  SHORT_MAX_DURATION_SEC,
-  lastSeconds,
-  formatCompactDuration
-} from '@shared/timecode'
-import { cn } from '@renderer/lib/cn'
-import type { PlaybackClock } from '@renderer/lib/playbackClock'
-
+import { clamp } from '@shared/layout'
+import { outputDuration } from '@shared/pauses'
+import { SHORT_MAX_DURATION_SEC, lastSeconds, formatCompactDuration } from '@shared/timecode'
 import { moveEdge, position, rulerTicks, stepFrame, timelineView, trimTime, visiblePeaks, zoomAt, type Edge } from '@shared/timeline'
+import { cn } from '@renderer/lib/cn'
+import { blurActive } from '@renderer/lib/editorKeys'
+import type { PlaybackClock } from '@renderer/lib/playbackClock'
 import { TrimTimeField } from './TrimTimeField'
 
 interface TrimBarProps {
@@ -33,38 +30,28 @@ interface TrimBarProps {
   onTrimCommit: (trim: TrimRange) => void
 }
 
+const stepBtnClass =
+  'pressable inline-flex size-7 items-center justify-center rounded text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]'
+const toolBtnClass =
+  'inline-flex h-7 min-w-7 items-center justify-center rounded px-1.5 hover:bg-[var(--surface-hover)] disabled:opacity-40'
+
 export const TrimBar = memo(function TrimBar({
-  fps, previewFps,
-  pauseControls,
-  durationSec,
-  playbackClock,
-  videoEl,
-  isPlaying, playQueued,
-  trim,
-  waveform,
-  onTogglePlay,
-  onSeek,
-  onScrubStart,
-  onScrubEnd,
-  onStepFrame,
-  onTrimLiveChange,
-  onTrimCommit
+  fps, previewFps, pauseControls, durationSec, playbackClock, videoEl,
+  isPlaying, playQueued, trim, waveform, onTogglePlay, onSeek, onScrubStart, onScrubEnd,
+  onStepFrame, onTrimLiveChange, onTrimCommit
 }: TrimBarProps) {
   const trackRef = useRef<HTMLDivElement | null>(null)
   const waveCanvasRef = useRef<HTMLCanvasElement | null>(null)
   const playheadRef = useRef<HTMLDivElement | null>(null)
   const timecodeRef = useRef<HTMLSpanElement | null>(null)
   const lastTimecodeTextRef = useRef<string>('')
-  const dragRef = useRef<{ mode: 'scrub' | 'start' | 'end'; startX: number; edgeTime: number; moved: boolean } | null>(
-    null
-  )
+  const dragRef = useRef<{ mode: 'scrub' | Edge; startX: number; edgeTime: number; moved: boolean } | null>(null)
   const pendingSeekRef = useRef<number | null>(null)
   const seekRafRef = useRef<number | null>(null)
   const latestTrimRef = useRef(trim)
   latestTrimRef.current = trim
 
   const safeDur = Math.max(0.1, durationSec)
-
   const [view, setView] = useState(() => timelineView(safeDur, 0, safeDur))
   const [width, setWidth] = useState(1000)
   const [suggestions, setSuggestions] = useState<SpeechRange[] | null>(null)
@@ -73,7 +60,7 @@ export const TrimBar = memo(function TrimBar({
   const ratesDiffer = previewFps && Math.abs(previewFps - fps) > 0.1
   const stepHint = ratesDiffer ? ' The preview can repeat or skip frames.' : ''
   const percent = (sec: number) => 100 * position(view, sec)
-  const visible = (pct: number) => Math.min(100, Math.max(0, pct))
+  const visible = (pct: number) => clamp(pct, 0, 100)
 
   useEffect(() => {
     const track = trackRef.current
@@ -82,12 +69,14 @@ export const TrimBar = memo(function TrimBar({
       event.preventDefault()
       if (dragRef.current) return
       const rect = track.getBoundingClientRect()
-      const ratio = Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width))
+      const ratio = clamp((event.clientX - rect.left) / rect.width, 0, 1)
       const horizontal = Math.abs(event.deltaX) > Math.abs(event.deltaY)
       const delta = (horizontal ? event.deltaX : event.deltaY) * (event.deltaMode ? 16 : 1)
-      setView((v) => event.shiftKey || horizontal
-        ? timelineView(safeDur, v.start + delta / rect.width * v.span, v.span)
-        : zoomAt(v, safeDur, ratio, Math.pow(2, delta / 240)))
+      setView((v) =>
+        event.shiftKey || horizontal
+          ? timelineView(safeDur, v.start + (delta / rect.width) * v.span, v.span)
+          : zoomAt(v, safeDur, ratio, Math.pow(2, delta / 240))
+      )
     }
     track.addEventListener('wheel', wheel, { passive: false })
     return () => track.removeEventListener('wheel', wheel)
@@ -101,7 +90,7 @@ export const TrimBar = memo(function TrimBar({
       const rect = canvas.getBoundingClientRect()
       const cssW = Math.max(1, rect.width)
       const cssH = Math.max(1, rect.height)
-      const dpr = Math.min(2, Math.max(1, window.devicePixelRatio || 1))
+      const dpr = clamp(window.devicePixelRatio || 1, 1, 2)
       const backingW = Math.round(cssW * dpr)
       const backingH = Math.round(cssH * dpr)
       if (canvas.width !== backingW || canvas.height !== backingH) {
@@ -118,25 +107,18 @@ export const TrimBar = memo(function TrimBar({
       const count = Math.max(1, Math.floor(cssW / 4))
       if (waveform.length) {
         const peaks = visiblePeaks(waveform, safeDur, view, count)
-        const computedColor =
-          getComputedStyle(canvas).getPropertyValue('--text-muted').trim() || '#80848e'
-        ctx.fillStyle = computedColor
+        ctx.fillStyle = getComputedStyle(canvas).getPropertyValue('--text-muted').trim() || '#80848e'
         ctx.globalAlpha = 0.45
         const gap = count > 1 ? 2 : 0
         const barW = Math.max(1, (cssW - gap * (count - 1)) / count)
         const radius = barW / 2
         ctx.beginPath()
         for (let i = 0; i < count; i++) {
-          const peak = peaks[i]
-          const hPct = Math.max(0.1, Math.min(0.82, peak * 0.82))
-          const barH = Math.max(2, cssH * hPct)
+          const barH = Math.max(2, cssH * clamp(peaks[i] * 0.82, 0.1, 0.82))
           const x = i * (barW + gap)
           const y = (cssH - barH) / 2
-          if (barW >= 1.5 && typeof ctx.roundRect === 'function') {
-            ctx.roundRect(x, y, barW, barH, radius)
-          } else {
-            ctx.rect(x, y, barW, barH)
-          }
+          if (barW >= 1.5 && typeof ctx.roundRect === 'function') ctx.roundRect(x, y, barW, barH, radius)
+          else ctx.rect(x, y, barW, barH)
         }
         ctx.fill()
       }
@@ -152,7 +134,7 @@ export const TrimBar = memo(function TrimBar({
   // Drive playhead position and timecode directly in DOM without re-rendering React
   useEffect(() => {
     const applyTime = (sec: number) => {
-      const clamped = Math.max(0, Math.min(safeDur, Number.isFinite(sec) ? sec : 0))
+      const clamped = clamp(Number.isFinite(sec) ? sec : 0, 0, safeDur)
       const pct = position(view, clamped) * 100
       if (playheadRef.current) {
         playheadRef.current.hidden = pct < 0 || pct > 100
@@ -167,43 +149,37 @@ export const TrimBar = memo(function TrimBar({
 
     applyTime(playbackClock.get())
     const unsub = playbackClock.subscribe(applyTime)
-
     let rafId: number | null = null
     if (isPlaying && videoEl) {
       const tick = () => {
-        if (!videoEl.paused && Number.isFinite(videoEl.currentTime)) {
-          applyTime(videoEl.currentTime)
-        }
+        if (!videoEl.paused && Number.isFinite(videoEl.currentTime)) applyTime(videoEl.currentTime)
         rafId = requestAnimationFrame(tick)
       }
       rafId = requestAnimationFrame(tick)
     }
-
     return () => {
       unsub()
       if (rafId !== null) cancelAnimationFrame(rafId)
     }
   }, [playbackClock, safeDur, isPlaying, videoEl, view])
 
-  useEffect(() => {
-    return () => {
-      if (seekRafRef.current !== null) {
-        cancelAnimationFrame(seekRafRef.current)
-        seekRafRef.current = null
-      }
-    }
+  useEffect(() => () => {
+    if (seekRafRef.current !== null) cancelAnimationFrame(seekRafRef.current)
   }, [])
+
+  const deliverPendingSeek = () => {
+    if (pendingSeekRef.current === null) return
+    const target = pendingSeekRef.current
+    pendingSeekRef.current = null
+    onSeek(target)
+  }
 
   const scheduleSeek = (sec: number) => {
     pendingSeekRef.current = sec
     if (seekRafRef.current !== null) return
     seekRafRef.current = requestAnimationFrame(() => {
       seekRafRef.current = null
-      if (pendingSeekRef.current !== null) {
-        const target = pendingSeekRef.current
-        pendingSeekRef.current = null
-        onSeek(target)
-      }
+      deliverPendingSeek()
     })
   }
 
@@ -212,30 +188,22 @@ export const TrimBar = memo(function TrimBar({
       cancelAnimationFrame(seekRafRef.current)
       seekRafRef.current = null
     }
-    if (pendingSeekRef.current !== null) {
-      const target = pendingSeekRef.current
-      pendingSeekRef.current = null
-      onSeek(target)
-    }
+    deliverPendingSeek()
   }
 
   const clipLength = Math.max(0, outputDuration(trim))
   const overShortLimit = clipLength > SHORT_MAX_DURATION_SEC + 0.05
 
   const clientXToSec = (clientX: number): number => {
-    const el = trackRef.current
-    if (!el) return 0
-    const rect = el.getBoundingClientRect()
-    const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / Math.max(1, rect.width)))
-    return view.start + ratio * view.span
+    const rect = trackRef.current?.getBoundingClientRect()
+    if (!rect) return 0
+    return view.start + clamp((clientX - rect.left) / Math.max(1, rect.width), 0, 1) * view.span
   }
 
-  const startDrag = (e: React.PointerEvent, mode: 'scrub' | 'start' | 'end') => {
+  const startDrag = (e: React.PointerEvent, mode: 'scrub' | Edge) => {
     e.preventDefault()
     e.stopPropagation()
-    if (document.activeElement instanceof HTMLElement && document.activeElement !== e.currentTarget) {
-      document.activeElement.blur()
-    }
+    blurActive(e.currentTarget)
     const target = e.currentTarget as HTMLElement
     if (mode !== 'scrub') target.focus({ preventScroll: true })
     target.setPointerCapture(e.pointerId)
@@ -246,17 +214,7 @@ export const TrimBar = memo(function TrimBar({
       moved: mode === 'scrub'
     }
     onScrubStart?.()
-    if (mode === 'scrub') {
-      onSeek(clientXToSec(e.clientX))
-    }
-  }
-
-  const applyTrimMove = (sec: number, mode: Edge) => {
-    const cur = latestTrimRef.current
-    const next = moveEdge(cur, mode, sec, safeDur)
-    latestTrimRef.current = next
-    onTrimLiveChange(next)
-    scheduleSeek(mode === 'start' ? next.startSec : next.endSec)
+    if (mode === 'scrub') onSeek(clientXToSec(e.clientX))
   }
 
   const handlePointerMove = (e: React.PointerEvent) => {
@@ -269,8 +227,11 @@ export const TrimBar = memo(function TrimBar({
     }
     if (!drag.moved && Math.abs(e.clientX - drag.startX) < 2) return
     drag.moved = true
-    const delta = (e.clientX - drag.startX) / width * view.span
-    applyTrimMove(Math.max(view.start, Math.min(view.start + view.span, drag.edgeTime + delta)), drag.mode)
+    const sec = clamp(drag.edgeTime + ((e.clientX - drag.startX) / width) * view.span, view.start, view.start + view.span)
+    const next = moveEdge(latestTrimRef.current, drag.mode, sec, safeDur)
+    latestTrimRef.current = next
+    onTrimLiveChange(next)
+    scheduleSeek(drag.mode === 'start' ? next.startSec : next.endSec)
   }
 
   const handlePointerUp = (e: React.PointerEvent) => {
@@ -279,19 +240,8 @@ export const TrimBar = memo(function TrimBar({
     if (!drag) return
     dragRef.current = null
     flushPendingSeek()
-    if ((drag.mode === 'start' || drag.mode === 'end') && drag.moved) {
-      onTrimCommit(latestTrimRef.current)
-    }
+    if (drag.mode !== 'scrub' && drag.moved) onTrimCommit(latestTrimRef.current)
     onScrubEnd?.()
-  }
-
-  const handleTrimKeyDown = (e: React.KeyboardEvent, which: 'start' | 'end') => {
-    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
-    e.preventDefault()
-    e.stopPropagation()
-    const time = trim[which === 'start' ? 'startSec' : 'endSec']
-    const direction = e.key === 'ArrowRight' ? 1 : -1
-    changeEdge(which, e.shiftKey ? time + direction : stepFrame(time, direction, fps))
   }
 
   const changeEdge = (edge: Edge, time: number) => {
@@ -304,11 +254,19 @@ export const TrimBar = memo(function TrimBar({
     }
   }
 
+  const handleTrimKeyDown = (e: React.KeyboardEvent, which: Edge) => {
+    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
+    e.preventDefault()
+    e.stopPropagation()
+    const time = trim[which === 'start' ? 'startSec' : 'endSec']
+    const direction = e.key === 'ArrowRight' ? 1 : -1
+    changeEdge(which, e.shiftKey ? time + direction : stepFrame(time, direction, fps))
+  }
+
   const startPct = percent(trim.startSec)
   const endPct = percent(trim.endSec)
-  const narrow = (endPct - startPct) * width / 100 < 24
+  const narrow = ((endPct - startPct) * width) / 100 < 24
   const initialPlayheadPct = percent(playbackClock.get())
-  const tool = 'inline-flex h-7 min-w-7 items-center justify-center rounded px-1.5 hover:bg-[var(--surface-hover)] disabled:opacity-40'
   const zoom = (factor: number) => {
     const ratio = position(view, playbackClock.get())
     setView(zoomAt(view, safeDur, ratio >= 0 && ratio <= 1 ? ratio : 0.5, factor))
@@ -323,7 +281,7 @@ export const TrimBar = memo(function TrimBar({
             aria-label="Previous source frame"
             title={'Previous source frame (←).' + stepHint}
             onClick={() => onStepFrame(-1)}
-            className="pressable inline-flex size-7 items-center justify-center rounded text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]"
+            className={stepBtnClass}
           >
             <SkipBack className="size-3.5" strokeWidth={1.5} />
           </button>
@@ -335,13 +293,9 @@ export const TrimBar = memo(function TrimBar({
             onClick={onTogglePlay}
             className="pressable inline-flex size-7 items-center justify-center rounded bg-[var(--surface-raised)] text-[var(--text-primary)] hover:bg-[var(--surface-hover)]"
           >
-            {playQueued ? (
-              <Square className="size-3.5" strokeWidth={1.75} />
-            ) : isPlaying ? (
-              <Pause className="size-3.5" strokeWidth={1.75} />
-            ) : (
-              <Play className="size-3.5" strokeWidth={1.75} />
-            )}
+            {playQueued ? <Square className="size-3.5" strokeWidth={1.75} />
+              : isPlaying ? <Pause className="size-3.5" strokeWidth={1.75} />
+              : <Play className="size-3.5" strokeWidth={1.75} />}
           </button>
 
           <button
@@ -349,7 +303,7 @@ export const TrimBar = memo(function TrimBar({
             aria-label="Next source frame"
             title={'Next source frame (→).' + stepHint}
             onClick={() => onStepFrame(1)}
-            className="pressable inline-flex size-7 items-center justify-center rounded text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]"
+            className={stepBtnClass}
           >
             <SkipForward className="size-3.5" strokeWidth={1.5} />
           </button>
@@ -360,7 +314,6 @@ export const TrimBar = memo(function TrimBar({
           <span className="font-mono text-[12px] tabular-nums text-[var(--text-muted)]">
             / {trimTime(durationSec)}
           </span>
-
         </div>
 
         <div className="flex items-center gap-4 text-[12px]">
@@ -412,20 +365,17 @@ export const TrimBar = memo(function TrimBar({
       </div>
 
       <div className="flex items-center gap-3 text-[12px] text-[var(--text-secondary)]">
-        {(['start', 'end'] as const).map((edge) => {
-          const seconds = edge === 'start' ? trim.startSec : trim.endSec
-          return (
-            <TrimTimeField
-              key={edge}
-              edge={edge}
-              seconds={seconds}
-              onChange={(time) => changeEdge(edge, time)}
-              fps={fps}
-              trim={trim}
-              duration={durationSec}
-            />
-          )
-        })}
+        {(['start', 'end'] as const).map((edge) => (
+          <TrimTimeField
+            key={edge}
+            edge={edge}
+            seconds={edge === 'start' ? trim.startSec : trim.endSec}
+            onChange={(time) => changeEdge(edge, time)}
+            fps={fps}
+            trim={trim}
+            duration={durationSec}
+          />
+        ))}
         {view.span >= safeDur ? (
           <span className="min-w-0 flex-1 truncate text-center text-[var(--text-muted)]" title={'Step by source frame.' + stepHint}>
             {ratesDiffer ? 'Source ' + Math.round(fps) + ' fps · Preview ' + Math.round(previewFps) + ' fps' : ''}
@@ -440,25 +390,25 @@ export const TrimBar = memo(function TrimBar({
             step="any"
             value={view.start}
             className="timeline-pan mx-2 h-7 min-w-0 flex-1"
-            style={{ '--pan-width': `${view.span / safeDur * 100}%` } as React.CSSProperties}
+            style={{ '--pan-width': `${(view.span / safeDur) * 100}%` } as React.CSSProperties}
             title="Pan timeline or hold Shift and scroll over the waveform"
             onChange={(e) => setView(timelineView(safeDur, Number(e.target.value), view.span))}
           />
         )}
         <div className="flex items-center gap-1">
-          <button type="button" className={tool} aria-label="Zoom out" title="Zoom out"
+          <button type="button" className={toolBtnClass} aria-label="Zoom out" title="Zoom out"
             disabled={view.span >= safeDur} onClick={() => zoom(2)}>
             <ZoomOut className="size-4" strokeWidth={1.5} />
           </button>
-          <button type="button" className={tool} aria-label="Zoom in" title="Zoom in"
+          <button type="button" className={toolBtnClass} aria-label="Zoom in" title="Zoom in"
             disabled={view.span <= 0.5} onClick={() => zoom(0.5)}>
             <ZoomIn className="size-4" strokeWidth={1.5} />
           </button>
-          <button type="button" className={tool}
+          <button type="button" className={toolBtnClass}
             onClick={() => setView(timelineView(safeDur, trim.startSec, trim.endSec - trim.startSec))}>
             Zoom to selection
           </button>
-          <button type="button" className={tool} disabled={view.span >= safeDur}
+          <button type="button" className={toolBtnClass} disabled={view.span >= safeDur}
             onClick={() => setView(timelineView(safeDur, 0, safeDur))}>
             Zoom out to full clip
           </button>
@@ -483,87 +433,65 @@ export const TrimBar = memo(function TrimBar({
           ))}
         </div>
         <div className="relative flex h-full w-full items-center overflow-hidden rounded-md bg-[var(--surface-backdrop)]">
-          <canvas
-            ref={waveCanvasRef}
-            aria-hidden="true"
-            className="pointer-events-none block h-full w-full"
-          />
+          <canvas ref={waveCanvasRef} aria-hidden="true" className="pointer-events-none block h-full w-full" />
 
           {(suggestions ?? trim.pauses?.cuts)?.filter((cut) => cut.endSec > view.start && cut.startSec < view.start + view.span).map((cut) => (
             <div
               key={cut.startSec}
               aria-hidden="true"
               data-cut={suggestions ? 'suggested' : 'applied'}
-              className={cn('pointer-events-none absolute inset-y-0 border-x-2', suggestions
-                ? 'border-dashed border-[var(--warning)] bg-[var(--warning)]/20'
-                : 'border-[var(--accent)] bg-[repeating-linear-gradient(135deg,#090b0dee_0_4px,#22415aee_4px_7px)]')}
-              style={{ left: `${percent(cut.startSec)}%`, width: `${(cut.endSec - cut.startSec) / view.span * 100}%` }}
+              className={cn(
+                'pointer-events-none absolute inset-y-0 border-x-2',
+                suggestions
+                  ? 'border-dashed border-[var(--warning)] bg-[var(--warning)]/20'
+                  : 'border-[var(--accent)] bg-[repeating-linear-gradient(135deg,#090b0dee_0_4px,#22415aee_4px_7px)]'
+              )}
+              style={{ left: `${percent(cut.startSec)}%`, width: `${((cut.endSec - cut.startSec) / view.span) * 100}%` }}
             />
           ))}
-          <div
-            style={{ width: `${visible(startPct)}%` }}
-            className="pointer-events-none absolute inset-y-0 left-0 bg-black/55"
-          />
-          <div
-            style={{ width: `${100 - visible(endPct)}%` }}
-            className="pointer-events-none absolute inset-y-0 right-0 bg-black/55"
-          />
-
+          <div style={{ width: `${visible(startPct)}%` }} className="pointer-events-none absolute inset-y-0 left-0 bg-black/55" />
+          <div style={{ width: `${100 - visible(endPct)}%` }} className="pointer-events-none absolute inset-y-0 right-0 bg-black/55" />
           <div
             style={{ left: `${visible(startPct)}%`, width: `${visible(endPct) - visible(startPct)}%` }}
             className="pointer-events-none absolute inset-y-0 border-y-2 border-[var(--accent)]"
           />
         </div>
 
-        {/* In handle: generous 24px hit area around crisp 10px visual grip */}
-        <div
-          role="slider"
-          aria-label="Trim start"
-          title="Left and Right move one source frame. Hold Shift to move one second."
-          hidden={startPct < -1e-7 || startPct > 100 + 1e-7}
-          aria-valuemin={0}
-          aria-valuemax={Math.max(0, trim.endSec - 0.5)}
-          aria-valuenow={trim.startSec}
-          aria-valuetext={trimTime(trim.startSec)}
-          tabIndex={0}
-          onKeyDown={(e) => handleTrimKeyDown(e, 'start')}
-          onPointerDown={(e) => startDrag(e, 'start')}
-          onPointerMove={handlePointerMove}
-          onPointerUp={handlePointerUp}
-          onPointerCancel={handlePointerUp}
-          style={{ left: `${startPct}%`, marginLeft: narrow ? -24 : undefined,
-            justifyContent: narrow ? 'flex-end' : undefined }}
-          className="absolute inset-y-0 z-20 -ml-3 flex w-6 cursor-ew-resize items-center justify-center"
-        >
-          <div className="flex h-full w-2.5 items-center justify-center rounded-l bg-[var(--accent)]">
-            <div className="h-4 w-0.5 rounded bg-white/90" />
-          </div>
-        </div>
-
-        {/* Out handle */}
-        <div
-          role="slider"
-          aria-label="Trim end"
-          title="Left and Right move one source frame. Hold Shift to move one second."
-          hidden={endPct < -1e-7 || endPct > 100 + 1e-7}
-          aria-valuemin={Math.min(durationSec, trim.startSec + 0.5)}
-          aria-valuemax={durationSec}
-          aria-valuenow={trim.endSec}
-          aria-valuetext={trimTime(trim.endSec)}
-          tabIndex={0}
-          onKeyDown={(e) => handleTrimKeyDown(e, 'end')}
-          onPointerDown={(e) => startDrag(e, 'end')}
-          onPointerMove={handlePointerMove}
-          onPointerUp={handlePointerUp}
-          onPointerCancel={handlePointerUp}
-          style={{ left: `${endPct}%`, marginLeft: narrow ? 0 : undefined,
-            justifyContent: narrow ? 'flex-start' : undefined }}
-          className="absolute inset-y-0 z-20 -ml-3 flex w-6 cursor-ew-resize items-center justify-center"
-        >
-          <div className="flex h-full w-2.5 items-center justify-center rounded-r bg-[var(--accent)]">
-            <div className="h-4 w-0.5 rounded bg-white/90" />
-          </div>
-        </div>
+        {/* In & Out handles: generous 24px hit area around crisp 10px visual grip */}
+        {(['start', 'end'] as const).map((edge) => {
+          const isStart = edge === 'start'
+          const pct = isStart ? startPct : endPct
+          const val = isStart ? trim.startSec : trim.endSec
+          return (
+            <div
+              key={edge}
+              role="slider"
+              aria-label={isStart ? 'Trim start' : 'Trim end'}
+              title="Left and Right move one source frame. Hold Shift to move one second."
+              hidden={pct < -1e-7 || pct > 100 + 1e-7}
+              aria-valuemin={isStart ? 0 : Math.min(durationSec, trim.startSec + 0.5)}
+              aria-valuemax={isStart ? Math.max(0, trim.endSec - 0.5) : durationSec}
+              aria-valuenow={val}
+              aria-valuetext={trimTime(val)}
+              tabIndex={0}
+              onKeyDown={(e) => handleTrimKeyDown(e, edge)}
+              onPointerDown={(e) => startDrag(e, edge)}
+              onPointerMove={handlePointerMove}
+              onPointerUp={handlePointerUp}
+              onPointerCancel={handlePointerUp}
+              style={{
+                left: `${pct}%`,
+                marginLeft: narrow ? (isStart ? -24 : 0) : undefined,
+                justifyContent: narrow ? (isStart ? 'flex-end' : 'flex-start') : undefined
+              }}
+              className="absolute inset-y-0 z-20 -ml-3 flex w-6 cursor-ew-resize items-center justify-center"
+            >
+              <div className={cn('flex h-full w-2.5 items-center justify-center bg-[var(--accent)]', isStart ? 'rounded-l' : 'rounded-r')}>
+                <div className="h-4 w-0.5 rounded bg-white/90" />
+              </div>
+            </div>
+          )
+        })}
 
         {/* Playhead */}
         <div

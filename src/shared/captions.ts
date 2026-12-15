@@ -1,3 +1,4 @@
+import { clamp } from './layout'
 import { insideCut } from './pauses'
 import type {
   CaptionDocument,
@@ -17,15 +18,12 @@ export interface CaptionCue {
 
 interface RawWhisperToken {
   text?: string
-  timestamps?: { from?: string; to?: string }
   offsets?: { from?: number; to?: number }
-  id?: number
   p?: number
   t_dtw?: number
 }
 
 interface RawWhisperSegment {
-  timestamps?: { from?: string; to?: string }
   offsets?: { from?: number; to?: number }
   text?: string
   tokens?: RawWhisperToken[]
@@ -46,78 +44,36 @@ const ATTACH_PUNCTUATION_RE = /^(?:[.,!?;:…)\]}"'’]+|'(?:s|t|re|ve|ll|d|m)|n
 const PURE_PUNCTUATION_RE = /^[.,!?;:…)\]}"'’]+$/
 const CJK_CHAR_RE = /[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af]/u
 
-/** Maximum time (seconds) a caption word stays on screen without follow-up speech before timing out. */
-export const CAPTION_WORD_TIMEOUT_SEC = 1.0
-/** Minimum silence gap (seconds) between spoken words that forces a new caption cue. */
-export const CAPTION_PAUSE_SPLIT_SEC = 0.35
+const CAPTION_WORD_TIMEOUT_SEC = 1.0
+const CAPTION_PAUSE_SPLIT_SEC = 0.35
 
 function estimateWordDurationSec(text: string): number {
   const cleanLen = text.replace(/[.,!?;:…)\]}"'’\s]/g, '').length
-  return Math.max(0.24, Math.min(0.75, 0.18 + cleanLen * 0.045))
+  return clamp(0.18 + cleanLen * 0.045, 0.24, 0.75)
 }
 
 function tokenTextToBytes(text: string): number[] {
-  let hasHighCodeUnit = false
   for (let i = 0; i < text.length; i++) {
-    if (text.charCodeAt(i) > 0xff) {
-      hasHighCodeUnit = true
-      break
-    }
+    if (text.charCodeAt(i) > 0xff) return Array.from(utf8Encoder.encode(text))
   }
-  if (hasHighCodeUnit) {
-    return Array.from(utf8Encoder.encode(text))
-  }
-  const bytes = new Array<number>(text.length)
-  for (let i = 0; i < text.length; i++) {
-    bytes[i] = text.charCodeAt(i) & 0xff
-  }
-  return bytes
+  return Array.from({ length: text.length }, (_, i) => text.charCodeAt(i) & 0xff)
 }
 
-function decodeByteArray(bytes: number[]): string {
-  return utf8Decoder.decode(new Uint8Array(bytes))
-}
-
-function isSpecialToken(raw: string): boolean {
-  const trimmed = raw.trim()
-  if (!trimmed) return true
-  return SPECIAL_TOKEN_RE.test(trimmed)
-}
-
-function startsWithAsciiSpace(bytes: number[]): boolean {
-  return bytes.length > 0 && (bytes[0] === 0x20 || bytes[0] === 0x09 || bytes[0] === 0x0a || bytes[0] === 0x0d)
-}
-
-function trimLeadingAsciiSpace(bytes: number[]): number[] {
-  let idx = 0
-  while (idx < bytes.length && (bytes[idx] === 0x20 || bytes[idx] === 0x09 || bytes[idx] === 0x0a || bytes[idx] === 0x0d)) {
-    idx++
-  }
-  return idx === 0 ? bytes : bytes.slice(idx)
-}
+const decodeByteArray = (bytes: number[]): string => utf8Decoder.decode(new Uint8Array(bytes))
+const isSpecialToken = (raw: string): boolean => !raw.trim() || SPECIAL_TOKEN_RE.test(raw.trim())
+const isAsciiSpace = (b: number): boolean => b === 0x20 || b === 0x09 || b === 0x0a || b === 0x0d
+const isLongCjk = (text: string): boolean => Array.from(text).length > 8 && CJK_CHAR_RE.test(text)
 
 function splitLongNonSpacedWord(word: CaptionWord): CaptionWord[] {
-  // Defensive fallback for CJK / non-spaced scripts so captions never overflow 920px
   const chars = Array.from(word.text)
-  if (chars.length <= 8 || !CJK_CHAR_RE.test(word.text)) {
-    return [word]
-  }
-  const chunkSize = 4
+  if (chars.length <= 8 || !CJK_CHAR_RE.test(word.text)) return [word]
   const chunks: string[] = []
-  for (let i = 0; i < chars.length; i += chunkSize) {
-    chunks.push(chars.slice(i, i + chunkSize).join(''))
-  }
+  for (let i = 0; i < chars.length; i += 4) chunks.push(chars.slice(i, i + 4).join(''))
   const totalDur = Math.max(0.08, word.endSec - word.startSec)
   return chunks.map((chunk, idx) => {
     const startSec = word.startSec + (totalDur * idx) / chunks.length
     const endSec = word.startSec + (totalDur * (idx + 1)) / chunks.length
-    return {
-      ...word,
-      id: `${word.id}_${idx}`,
-      text: chunk,
-      startSec,
-      endSec: Math.max(startSec + 0.04, endSec)
-    }
+    return { ...word, id: `${word.id}_${idx}`, text: chunk, startSec, endSec: Math.max(startSec + 0.04, endSec) }
   })
 }
 
@@ -183,38 +139,27 @@ export function parseWhisperJsonBytes(
       current = null
     }
 
-    for (let i = 0; i < tokens.length; i++) {
-      const tok = tokens[i]
+    for (const tok of tokens) {
       const rawText = tok.text ?? ''
       if (!rawText || isSpecialToken(rawText)) continue
 
       const bytes = tokenTextToBytes(rawText)
-      const hasLeadingSpace = startsWithAsciiSpace(bytes)
-      const cleanBytes = trimLeadingAsciiSpace(bytes)
-      if (cleanBytes.length === 0) continue
+      const hasLeadingSpace = bytes.length > 0 && isAsciiSpace(bytes[0])
+      let trimIdx = 0
+      while (trimIdx < bytes.length && isAsciiSpace(bytes[trimIdx])) trimIdx++
+      const cleanBytes = trimIdx === 0 ? bytes : bytes.slice(trimIdx)
+      if (!cleanBytes.length) continue
 
       const dtwSec = typeof tok.t_dtw === 'number' && tok.t_dtw > 0 ? tok.t_dtw / 100 : null
       const offsetFrom = typeof tok.offsets?.from === 'number' ? tok.offsets.from / 1000 : segStart
       const offsetTo = typeof tok.offsets?.to === 'number' ? tok.offsets.to / 1000 : Math.max(offsetFrom + 0.06, segEnd)
-
-      const tokStart = dtwSec !== null ? dtwSec : offsetFrom
+      const tokStart = dtwSec ?? offsetFrom
       const tokEnd = dtwSec !== null ? Math.max(offsetTo, dtwSec + 0.08) : Math.max(offsetTo, tokStart + 0.04)
-      const prob = typeof tok.p === 'number' && Number.isFinite(tok.p) ? Math.max(0, Math.min(1, tok.p)) : 0.85
+      const prob = typeof tok.p === 'number' && Number.isFinite(tok.p) ? clamp(tok.p, 0, 1) : 0.85
 
       const tentativeStr = decodeByteArray(cleanBytes)
       const isAttachPunct = ATTACH_PUNCTUATION_RE.test(tentativeStr)
-      const isPurePunct = PURE_PUNCTUATION_RE.test(tentativeStr)
-
-      if (!current) {
-        current = {
-          bytes: [...cleanBytes],
-          startSec: tokStart,
-          endSec: tokEnd,
-          hasDtw: dtwSec !== null,
-          lastDtwSec: dtwSec,
-          probs: [prob]
-        }
-      } else if (hasLeadingSpace && !isAttachPunct) {
+      if (!current || (hasLeadingSpace && !isAttachPunct)) {
         flushCurrent()
         current = {
           bytes: [...cleanBytes],
@@ -225,19 +170,14 @@ export function parseWhisperJsonBytes(
           probs: [prob]
         }
       } else {
-        // Subword continuation or attached punctuation: append raw bytes so split UTF-8 decodes whole!
+        // Subword continuation or attached punctuation: append raw bytes so split UTF-8 decodes whole.
         current.bytes.push(...cleanBytes)
-        if (!isPurePunct) {
-          // If the leading subword lacked DTW and its coarse offset was pulled early into silence,
-          // snap startSec forward to stay tight against the DTW-anchored continuation.
+        if (!PURE_PUNCTUATION_RE.test(tentativeStr)) {
           if (!current.hasDtw && dtwSec !== null && dtwSec - current.startSec > 0.6) {
             current.startSec = Math.max(current.startSec, dtwSec - 0.12)
             current.hasDtw = true
           }
-          if (dtwSec !== null) {
-            current.lastDtwSec =
-              current.lastDtwSec !== null ? Math.max(current.lastDtwSec, dtwSec) : dtwSec
-          }
+          if (dtwSec !== null) current.lastDtwSec = current.lastDtwSec !== null ? Math.max(current.lastDtwSec, dtwSec) : dtwSec
           current.endSec = Math.max(current.endSec, tokEnd)
         }
         current.probs.push(prob)
@@ -255,33 +195,20 @@ export function parseWhisperJsonBytes(
     const text = sanitizeCaptionWordText(decodeByteArray(item.bytes))
     if (!text || isSpecialToken(text)) continue
 
-    const isLongCjkRun = Array.from(text).length > 8 && CJK_CHAR_RE.test(text)
+    const isLongCjkRun = isLongCjk(text)
     const estimatedDur = estimateWordDurationSec(text)
 
-    let startSec = Math.max(0, Math.min(maxDuration - 0.04, item.startSec + timeOffsetSec))
-    let endSec = Math.max(startSec + 0.04, Math.min(maxDuration, item.endSec + timeOffsetSec))
+    let startSec = clamp(item.startSec + timeOffsetSec, 0, maxDuration - 0.04)
+    let endSec = clamp(item.endSec + timeOffsetSec, startSec + 0.04, maxDuration)
 
     const nextItem = rawWords[i + 1]
-    const nextStart = nextItem
-      ? Math.max(0, Math.min(maxDuration, nextItem.startSec + timeOffsetSec))
-      : null
+    const nextStart = nextItem ? clamp(nextItem.startSec + timeOffsetSec, 0, maxDuration) : null
 
     if (!isLongCjkRun) {
       if (item.hasDtw) {
-        // Whisper's coarse offsets.to frequently stretches 2–5s across trailing silence.
-        // Anchor endSec to the word's acoustic DTW tail so pauses remain intact and cues never linger.
-        const dtwAnchorEnd =
-          (item.lastDtwSec !== null ? item.lastDtwSec + timeOffsetSec : startSec) + estimatedDur
-        const maxAcousticEnd = Math.min(
-          maxDuration,
-          Math.max(dtwAnchorEnd, startSec + estimatedDur)
-        )
-        if (endSec > maxAcousticEnd) {
-          endSec = maxAcousticEnd
-        }
+        const dtwAnchorEnd = (item.lastDtwSec !== null ? item.lastDtwSec + timeOffsetSec : startSec) + estimatedDur
+        endSec = Math.min(endSec, maxDuration, Math.max(dtwAnchorEnd, startSec + estimatedDur))
       } else if (endSec - startSec > CAPTION_WORD_TIMEOUT_SEC) {
-        // Without DTW: detect whether Whisper stretched startSec backward into leading silence
-        // (word ends right next to the following word) vs. stretched endSec into trailing silence.
         if (nextStart !== null && nextStart - endSec < 0.45 && endSec - estimatedDur > startSec) {
           startSec = Math.max(prevEnd, endSec - estimatedDur)
         } else {
@@ -290,37 +217,17 @@ export function parseWhisperJsonBytes(
       }
     }
 
-    // Prevent backwards jumps relative to previous word
-    if (startSec < prevEnd - 0.02) {
-      startSec = Math.min(maxDuration - 0.04, prevEnd)
-    }
-
-    // Clamp against next word's start if DTW/offset overshot
-    if (nextStart !== null && nextStart > startSec + 0.04 && endSec > nextStart) {
-      endSec = nextStart
-    }
-
+    if (startSec < prevEnd - 0.02) startSec = Math.min(maxDuration - 0.04, prevEnd)
+    if (nextStart !== null && nextStart > startSec + 0.04 && endSec > nextStart) endSec = nextStart
     if (!isLongCjkRun && endSec - startSec > CAPTION_WORD_TIMEOUT_SEC) {
       endSec = Math.min(maxDuration, startSec + CAPTION_WORD_TIMEOUT_SEC)
     }
 
-    endSec = Math.max(startSec + 0.04, Math.min(maxDuration, endSec))
+    endSec = clamp(endSec, startSec + 0.04, maxDuration)
     prevEnd = endSec
 
-    const confidence =
-      item.probs.length > 0
-        ? item.probs.reduce((acc, p) => acc + p, 0) / item.probs.length
-        : 0.85
-
-    const baseWord: CaptionWord = {
-      id: `w_${i}`,
-      text,
-      startSec,
-      endSec,
-      confidence: Math.max(0, Math.min(1, confidence))
-    }
-
-    normalized.push(...splitLongNonSpacedWord(baseWord))
+    const confidence = item.probs.length ? item.probs.reduce((acc, p) => acc + p, 0) / item.probs.length : 0.85
+    normalized.push(...splitLongNonSpacedWord({ id: `w_${i}`, text, startSec, endSec, confidence: clamp(confidence, 0, 1) }))
   }
 
   return { words: normalized, detectedLanguage }
@@ -414,84 +321,47 @@ export function groupWordsIntoCues(
   return cues
 }
 
-/**
- * Finds the first non-deleted transcript word covering `timeSec` in O(log N) time.
- * Matches the [-0.02s, +0.04s] tolerance window used by TranscriptEditor highlighting.
- */
-export function findActiveWordId(words: readonly CaptionWord[], timeSec: number): string | null {
-  const n = words.length
-  if (n === 0 || !Number.isFinite(timeSec)) return null
-
-  // Upper bound: first index whose startSec - 0.02 > timeSec
+/** Binary-searches sorted non-overlapping intervals for the earliest entry covering `timeSec`. */
+function findCoveringEntry<T extends { startSec: number; endSec: number }>(
+  items: readonly T[],
+  timeSec: number,
+  startPad: number,
+  endPad: number,
+  skip?: (item: T) => boolean
+): T | null {
+  if (!items.length || !Number.isFinite(timeSec)) return null
   let lo = 0
-  let hi = n
-  const cutoff = timeSec + 0.02
+  let hi = items.length
+  const cutoff = timeSec + startPad
   while (lo < hi) {
     const mid = (lo + hi) >>> 1
-    if (words[mid].startSec <= cutoff) {
-      lo = mid + 1
-    } else {
-      hi = mid
-    }
+    if (items[mid].startSec <= cutoff) lo = mid + 1
+    else hi = mid
   }
-
-  let earliestMatch: string | null = null
+  let earliest: T | null = null
   for (let i = lo - 1; i >= 0; i--) {
-    const w = words[i]
-    if (w.deleted) continue
-    if (timeSec <= w.endSec + 0.04) {
-      if (timeSec >= w.startSec - 0.02) {
-        earliestMatch = w.id
-      }
-    } else {
-      // Words are monotonically non-overlapping, so earlier non-deleted words ended even sooner
-      break
-    }
+    const item = items[i]
+    if (skip?.(item)) continue
+    if (timeSec <= item.endSec + endPad) {
+      if (timeSec >= item.startSec - startPad) earliest = item
+    } else break
   }
-  return earliestMatch
+  return earliest
 }
 
-/**
- * Finds the active cue and active word index for a given playback/export timestamp in O(log N) time.
- */
+export function findActiveWordId(words: readonly CaptionWord[], timeSec: number): string | null {
+  return findCoveringEntry(words, timeSec, 0.02, 0.04, (w) => Boolean(w.deleted))?.id ?? null
+}
+
 export function getActiveCueAtTime(
   cues: CaptionCue[],
   timeSec: number
 ): { cue: CaptionCue; activeWordIndex: number } | null {
-  const n = cues.length
-  if (n === 0 || !Number.isFinite(timeSec)) return null
-
-  // Upper bound: first cue with startSec - 0.01 > timeSec
-  let lo = 0
-  let hi = n
-  const cutoff = timeSec + 0.01
-  while (lo < hi) {
-    const mid = (lo + hi) >>> 1
-    if (cues[mid].startSec <= cutoff) {
-      lo = mid + 1
-    } else {
-      hi = mid
-    }
-  }
-
-  let matched: CaptionCue | null = null
-  for (let i = lo - 1; i >= 0; i--) {
-    const cue = cues[i]
-    if (timeSec <= cue.endSec) {
-      if (timeSec >= cue.startSec - 0.01) {
-        matched = cue
-      }
-    } else {
-      break
-    }
-  }
+  const matched = findCoveringEntry(cues, timeSec, 0.01, 0)
   if (!matched) return null
-
   let activeIdx = 0
   for (let i = 0; i < matched.words.length; i++) {
-    if (timeSec >= matched.words[i].startSec - 0.01) {
-      activeIdx = i
-    }
+    if (timeSec >= matched.words[i].startSec - 0.01) activeIdx = i
   }
   return { cue: matched, activeWordIndex: activeIdx }
 }
@@ -536,14 +406,8 @@ export function sanitizeCaptionStyle(
     enabled:
       opts?.preserveEnabled && typeof raw.enabled === 'boolean' ? raw.enabled : true,
     styleId,
-    positionY:
-      typeof rawPosY === 'number' && Number.isFinite(rawPosY)
-        ? Math.max(0.18, Math.min(0.84, rawPosY))
-        : fallback.positionY,
-    fontScale:
-      typeof raw.fontScale === 'number' && Number.isFinite(raw.fontScale)
-        ? Math.max(0.75, Math.min(1.35, raw.fontScale))
-        : fallback.fontScale,
+    positionY: typeof rawPosY === 'number' && Number.isFinite(rawPosY) ? clamp(rawPosY, 0.18, 0.84) : fallback.positionY,
+    fontScale: typeof raw.fontScale === 'number' && Number.isFinite(raw.fontScale) ? clamp(raw.fontScale, 0.75, 1.35) : fallback.fontScale,
     highlightColor,
     uppercase: typeof raw.uppercase === 'boolean' ? raw.uppercase : fallback.uppercase,
     maxWordsPerCue
@@ -557,7 +421,7 @@ export function collectTranscriptText(doc: CaptionDocument): string {
     .join(' ')
 }
 
-export interface AdjacentMergeCheck {
+interface AdjacentMergeCheck {
   index: number
   nextIndex: number | null
   blockedByDeleted: boolean

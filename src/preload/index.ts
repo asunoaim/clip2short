@@ -1,17 +1,5 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
-import type { ClipSession } from '@shared/session'
-import type {
-  Clip2ShortApi,
-  CloseGuardState,
-  ExportRequest,
-  FacecamDetectRequest,
-  FacecamSearchResult,
-  JobProgress,
-  SavedPreset,
-  SpeechRequest,
-  TranscribeRequest,
-  WhisperModelId
-} from '@shared/types'
+import type { Clip2ShortApi } from '@shared/types'
 
 /**
  * ipcRenderer.invoke wraps main-process errors as
@@ -21,78 +9,58 @@ import type {
 function invoke<T = unknown>(channel: string, ...args: unknown[]): Promise<T> {
   return ipcRenderer.invoke(channel, ...args).catch((err: unknown) => {
     const raw = err instanceof Error ? err.message : String(err)
-    const clean = raw.replace(/^Error invoking remote method '[^']+':\s*(?:Error:\s*)?/, '')
-    throw new Error(clean)
+    throw new Error(raw.replace(/^Error invoking remote method '[^']+':\s*(?:Error:\s*)?/, ''))
   }) as Promise<T>
 }
 
+function on<T>(channel: string, cb: (value: T) => void): () => void {
+  const handler = (_ev: Electron.IpcRendererEvent, value: T) => cb(value)
+  ipcRenderer.on(channel, handler)
+  return () => ipcRenderer.removeListener(channel, handler)
+}
+
 const api: Clip2ShortApi = {
-  getPathForFile: (file: File) => webUtils.getPathForFile(file),
-  openRelease: (version) => invoke('app:open-release', version),
+  getPathForFile: (file) => webUtils.getPathForFile(file),
+  openRelease: (...args) => invoke('app:open-release', ...args),
   checkForUpdates: () => invoke('app:check-updates'),
-  installUpdate: (version) => invoke('app:install-update', version),
-  onUpdateProgress: (cb) => {
-    const handler = (_ev: Electron.IpcRendererEvent, percent: number) => cb(percent)
-    ipcRenderer.on('app:update-progress', handler)
-    return () => ipcRenderer.removeListener('app:update-progress', handler)
-  },
+  installUpdate: (...args) => invoke('app:install-update', ...args),
+  onUpdateProgress: (cb) => on('app:update-progress', cb),
   getCapabilities: () => invoke('engine:capabilities'),
   openFileDialog: () => invoke('dialog:open-clip'),
   planOutputs: (...args) => invoke('engine:plan-outputs', ...args),
-  pickOutputFolder: (currentDir?: string) => invoke('dialog:pick-output-folder', currentDir),
-  importClip: (filePath: string, jobId: string) => invoke('engine:import-clip', filePath, jobId),
-  exportShort: (request: ExportRequest, jobId: string) =>
-    invoke('engine:export-short', request, jobId),
-  downloadWhisperModel: (modelId: WhisperModelId, jobId: string) =>
-    invoke('engine:download-model', modelId, jobId),
-  detectFacecam: (searchId: string, request: FacecamDetectRequest) =>
-    invoke<FacecamSearchResult>('facecam:detect', searchId, request),
-  cancelFacecam: (searchId: string) => invoke<void>('facecam:cancel', searchId),
-  detectSpeech: (request: SpeechRequest, jobId: string) => invoke('engine:detect-speech', request, jobId),
-  transcribeClip: (request: TranscribeRequest, jobId: string) =>
-    invoke('engine:transcribe-clip', request, jobId),
-  setOpenClip: (clipId: string | null) => ipcRenderer.send('engine:open-clip', clipId),
+  pickOutputFolder: (...args) => invoke('dialog:pick-output-folder', ...args),
+  importClip: (...args) => invoke('engine:import-clip', ...args),
+  exportShort: (...args) => invoke('engine:export-short', ...args),
+  downloadWhisperModel: (...args) => invoke('engine:download-model', ...args),
+  detectFacecam: (...args) => invoke('facecam:detect', ...args),
+  cancelFacecam: (...args) => invoke('facecam:cancel', ...args),
+  detectSpeech: (...args) => invoke('engine:detect-speech', ...args),
+  transcribeClip: (...args) => invoke('engine:transcribe-clip', ...args),
+  setOpenClip: (clipId) => ipcRenderer.send('engine:open-clip', clipId),
   pickLibraryFolder: () => invoke('library:pick-folder'),
-  listLibrary: (subpath, showExports, onFocus, page) =>
-    invoke('library:list', subpath, showExports, onFocus, page),
+  listLibrary: (...args) => invoke('library:list', ...args),
   getLibraryFolder: () => invoke('library:folder'),
-  cancelLibraryThumb: (jobId: string) => invoke('library:cancel-thumb', jobId),
-  checkLibraryClip: (path: string) => invoke('library:check', path),
-  getLibraryThumb: (key: string, jobId: string) => invoke('library:thumb', key, jobId),
+  cancelLibraryThumb: (...args) => invoke('library:cancel-thumb', ...args),
+  checkLibraryClip: (...args) => invoke('library:check', ...args),
+  getLibraryThumb: (...args) => invoke('library:thumb', ...args),
   recentDrafts: () => invoke('library:drafts'),
-  draftSource: (key: string) => invoke('library:draft-source', key),
-  removeDraft: (key: string) => invoke('library:remove-draft', key),
-  openLibraryClip: (path, durationSec, draftKey) => invoke('library:open', path, durationSec, draftKey),
-  saveClipSession: (key: string, session: ClipSession, edited: boolean) =>
-    invoke('library:save-session', key, session, edited),
-  markClipExported: (key: string, rev: number) => invoke('library:mark-exported', key, rev),
-  cancelJob: (jobId: string) => invoke('engine:cancel-job', jobId),
+  draftSource: (...args) => invoke('library:draft-source', ...args),
+  removeDraft: (...args) => invoke('library:remove-draft', ...args),
+  openLibraryClip: (...args) => invoke('library:open', ...args),
+  saveClipSession: (...args) => invoke('library:save-session', ...args),
+  markClipExported: (...args) => invoke('library:mark-exported', ...args),
+  cancelJob: (...args) => invoke('engine:cancel-job', ...args),
   listPresets: () => invoke('presets:list'),
-  savePreset: (preset: SavedPreset) => invoke('presets:save', preset),
-  deletePreset: (id: string) => invoke('presets:delete', id),
-  showInFolder: (filePath: string) => invoke('shell:show-in-folder', filePath),
-  copyFileToClipboard: (filePath: string) => invoke('shell:copy-file', filePath),
-  logError: (source: string, message: string, stack?: string) =>
-    invoke('app:log-error', source, message, stack),
+  savePreset: (...args) => invoke('presets:save', ...args),
+  deletePreset: (...args) => invoke('presets:delete', ...args),
+  showInFolder: (...args) => invoke('shell:show-in-folder', ...args),
+  copyFileToClipboard: (...args) => invoke('shell:copy-file', ...args),
+  logError: (...args) => invoke('app:log-error', ...args),
   openErrorLog: () => invoke('app:open-error-log'),
-  onProgress: (cb: (progress: JobProgress) => void) => {
-    const handler = (_ev: Electron.IpcRendererEvent, progress: JobProgress) => cb(progress)
-    ipcRenderer.on('job:progress', handler)
-    return () => ipcRenderer.removeListener('job:progress', handler)
-  },
-  onOpenClipPath: (cb: (filePath: string) => void) => {
-    const handler = (_ev: Electron.IpcRendererEvent, filePath: string) => cb(filePath)
-    ipcRenderer.on('app:open-clip-path', handler)
-    return () => ipcRenderer.removeListener('app:open-clip-path', handler)
-  },
-  setCloseGuard: (state: CloseGuardState) => {
-    ipcRenderer.send('app:set-close-guard', {
-      updateBlocked: state.updateBlocked,
-      hasUnexportedEdits: state.hasUnexportedEdits,
-      isExporting: state.isExporting,
-      fileName: state.fileName
-    })
-  }
+  onProgress: (cb) => on('job:progress', cb),
+  onOpenClipPath: (cb) => on('app:open-clip-path', cb),
+  setCloseGuard: ({ updateBlocked, hasUnexportedEdits, isExporting, fileName }) =>
+    ipcRenderer.send('app:set-close-guard', { updateBlocked, hasUnexportedEdits, isExporting, fileName })
 }
 
 contextBridge.exposeInMainWorld('clip2short', api)

@@ -1,57 +1,30 @@
 import type { HudCutout, NormalizedRect, PixelRect } from './types'
-import { OUTPUT_HEIGHT, OUTPUT_WIDTH, clamp, rectToEvenPixels, toEven } from './layout'
-
-/** HUD cutouts: copies of part of the source (killfeed, minimap) placed anywhere on the Short. */
+import { OUTPUT_HEIGHT, OUTPUT_WIDTH, clamp, isNum, isObj, overlapArea, placeInFrame, rectToEvenPixels, toEven } from './layout'
 
 export const MAX_HUD_CUTOUTS = 3
-export const HUD_MIN_SOURCE = 0.03
+const HUD_MIN_SOURCE = 0.03
 export const HUD_MIN_WIDTH = 0.12
 
 const START_W = 0.26
 const START_H = 0.24
-/** Upper right first (most killfeeds), then upper left (most minimaps), then the rest */
 const START_SPOTS: [number, number][] = [
-  [0.72, 0.06],
-  [0.02, 0.06],
-  [0.72, 0.7],
-  [0.02, 0.7],
-  [0.72, 0.38],
-  [0.02, 0.38],
-  [0.37, 0.06],
-  [0.37, 0.7]
+  [0.72, 0.06], [0.02, 0.06], [0.72, 0.7], [0.02, 0.7],
+  [0.72, 0.38], [0.02, 0.38], [0.37, 0.06], [0.37, 0.7]
 ]
-
-function overlapArea(a: NormalizedRect, b: NormalizedRect): number {
-  const w = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)
-  const h = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y)
-  return w > 0 && h > 0 ? w * h : 0
-}
 
 /** A new cutout whose source box starts clear of `avoid` (the facecam and other cutouts). */
 export function createHudCutout(id: string, index = 0, avoid: NormalizedRect[] = []): HudCutout {
-  const spots = START_SPOTS.map(([x, y]) => {
+  const best = START_SPOTS.map(([x, y]) => {
     const rect = { x, y, w: START_W, h: START_H }
     return { rect, overlap: avoid.reduce((sum, a) => sum + overlapArea(a, rect), 0) }
-  })
-  const best = spots.reduce((a, b) => (b.overlap < a.overlap - 1e-9 ? b : a))
-  return {
-    id,
-    source: best.rect,
-    cx: 0.5,
-    cy: clamp(0.42 + index * 0.2, 0, 1),
-    width: 0.6
-  }
+  }).reduce((a, b) => (b.overlap < a.overlap - 1e-9 ? b : a))
+  return { id, source: best.rect, cx: 0.5, cy: clamp(0.42 + index * 0.2, 0, 1), width: 0.6 }
 }
 
-/** Source pixels of a cutout. Shared by preview and export. */
 export function getHudSourceRect(cutout: HudCutout, sourceW: number, sourceH: number): PixelRect {
   return rectToEvenPixels(cutout.source, sourceW, sourceH)
 }
 
-/**
- * Where a cutout lands on the 1080x1920 Short: same shape as its source (never stretched) and
- * always fully inside the frame. Shared by preview and export.
- */
 export function getHudDestRect(cutout: HudCutout, sourceW: number, sourceH: number): PixelRect {
   const src = getHudSourceRect(cutout, sourceW, sourceH)
   const ratio = src.h / src.w
@@ -60,14 +33,12 @@ export function getHudDestRect(cutout: HudCutout, sourceW: number, sourceH: numb
   const outW = Math.min(OUTPUT_WIDTH, toEven(w, 16))
   const outH = Math.min(OUTPUT_HEIGHT, toEven(outW * ratio, 16))
   return {
-    x: toEven(clamp(cutout.cx * OUTPUT_WIDTH - outW / 2, 0, OUTPUT_WIDTH - outW), 0),
-    y: toEven(clamp(cutout.cy * OUTPUT_HEIGHT - outH / 2, 0, OUTPUT_HEIGHT - outH), 0),
+    ...placeInFrame(outW, outH, cutout.cx * OUTPUT_WIDTH - outW / 2, cutout.cy * OUTPUT_HEIGHT - outH / 2),
     w: outW,
     h: outH
   }
 }
 
-/** Moves the stored center to where the cutout is really drawn, so dragging back responds at once. */
 export function clampHudPlacement(cutout: HudCutout, sourceW: number, sourceH: number): HudCutout {
   const dest = getHudDestRect(cutout, sourceW, sourceH)
   return {
@@ -78,7 +49,6 @@ export function clampHudPlacement(cutout: HudCutout, sourceW: number, sourceH: n
   }
 }
 
-/** Free-aspect corner resize of a source box; the opposite corner stays put. */
 export function resizeFreeRect(
   start: NormalizedRect,
   corner: 'nw' | 'ne' | 'sw' | 'se',
@@ -99,14 +69,13 @@ export function resizeFreeRect(
 
 export function sanitizeHudCutouts(raw: unknown): HudCutout[] | undefined {
   if (!Array.isArray(raw)) return undefined
-  const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v)
   const list: HudCutout[] = []
   for (const item of raw) {
-    if (!item || typeof item !== 'object') continue
-    const { id, source, cx, cy, width } = item as Record<string, unknown>
+    if (!isObj(item)) continue
+    const { id, source, cx, cy, width } = item
     if (typeof id !== 'string' || !id || list.some((c) => c.id === id)) continue
-    if (!isNum(cx) || !isNum(cy) || !isNum(width) || !source || typeof source !== 'object') continue
-    const { x, y, w, h } = source as Record<string, unknown>
+    if (!isNum(cx) || !isNum(cy) || !isNum(width) || !isObj(source)) continue
+    const { x, y, w, h } = source
     if (!isNum(x) || !isNum(y) || !isNum(w) || !isNum(h)) continue
     if (w < HUD_MIN_SOURCE / 2 || h < HUD_MIN_SOURCE / 2 || w > 1 || h > 1) continue
     list.push({

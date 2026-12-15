@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Maximize2, Minimize2 } from 'lucide-react'
-import type { CaptionDocument, CaptionStyleConfig, LayoutConfig, TrimRange } from '@shared/types'
+import type { CaptionDocument, CaptionStyleConfig, LayoutConfig, PixelRect, TrimRange } from '@shared/types'
 import {
   OUTPUT_HEIGHT,
   OUTPUT_WIDTH,
@@ -16,7 +16,9 @@ import { groupWordsIntoCues } from '@shared/captions'
 import { getCaptionBandRect, getCaptionFrameKey, renderCaptions } from '@shared/caption-renderer'
 import { ensureCaptionFontLoaded, isCaptionFontLoaded } from '@renderer/lib/captionFonts'
 import { cn } from '@renderer/lib/cn'
+import { blurActive } from '@renderer/lib/editorKeys'
 import { observePreviewWidth } from '@renderer/lib/previewSize'
+import { subscribeVideoFrames } from '@renderer/lib/videoFrames'
 import type { PlaybackClock } from '@renderer/lib/playbackClock'
 
 // Approximate percentages of the picture. App controls vary by device and caption length.
@@ -68,11 +70,52 @@ interface VerticalPreviewProps {
 
 const MIN_PREVIEW_W = 360
 
+function drawPaddedBlur(
+  ctx: CanvasRenderingContext2D,
+  scratch: HTMLCanvasElement,
+  videoEl: HTMLVideoElement | HTMLImageElement,
+  vidW: number,
+  vidH: number,
+  previewW: number,
+  previewH: number,
+  blurStrength: number
+): void {
+  const sigma = getPreviewBlurSigma(blurStrength, previewW)
+  const pad = Math.ceil(sigma * 3)
+  const padW = previewW + pad * 2
+  const padH = previewH + pad * 2
+  if (scratch.width !== padW || scratch.height !== padH) {
+    scratch.width = padW
+    scratch.height = padH
+  }
+  const s = scratch.getContext('2d')
+  if (!s) return
+
+  // Cover-crop the source into the center (same math as scale=increase + crop)
+  const coverScale = Math.max(previewW / vidW, previewH / vidH)
+  const cropW = previewW / coverScale
+  const cropH = previewH / coverScale
+  s.imageSmoothingEnabled = true
+  s.clearRect(0, 0, padW, padH)
+  s.drawImage(videoEl, (vidW - cropW) / 2, (vidH - cropH) / 2, cropW, cropH, pad, pad, previewW, previewH)
+
+  if (pad > 0) {
+    // Repeat edge rows/columns outward (clamp-to-edge), like FFmpeg's gblur boundary handling
+    s.imageSmoothingEnabled = false
+    s.drawImage(scratch, pad, pad, previewW, 1, pad, 0, previewW, pad)
+    s.drawImage(scratch, pad, pad + previewH - 1, previewW, 1, pad, pad + previewH, previewW, pad)
+    s.drawImage(scratch, pad, 0, 1, padH, 0, 0, pad, padH)
+    s.drawImage(scratch, pad + previewW - 1, 0, 1, padH, pad + previewW, 0, pad, padH)
+  }
+
+  ctx.save()
+  ctx.filter = `blur(${sigma}px)`
+  ctx.drawImage(scratch, -pad, -pad)
+  ctx.restore()
+}
+
 /**
- * Draws the blurred full-bleed background exactly the way the export builds it:
- * For SDR, FFmpeg scales the frame to cover 540×960, crops, then runs `gblur`, which repeats edge pixels
- * past the border. A plain canvas blur would instead fade the edges into transparency (a dark
- * vignette the export doesn't have), so the cropped frame is first padded with its own edge pixels.
+ * Draws the blurred full-bleed background matching export: scales to 540×960, crops, pads edges, then blurs.
  */
 function drawBlurredCoverBackground(
   ctx: CanvasRenderingContext2D,
@@ -102,69 +145,10 @@ function drawBlurredCoverBackground(
   ctx.drawImage(working, 0, 0, previewW, previewH)
 }
 
-function drawPaddedBlur(
-  ctx: CanvasRenderingContext2D,
-  scratch: HTMLCanvasElement,
-  videoEl: HTMLVideoElement | HTMLImageElement,
-  vidW: number,
-  vidH: number,
-  previewW: number,
-  previewH: number,
-  blurStrength: number
-): void {
-  const sigma = getPreviewBlurSigma(blurStrength, previewW)
-  const pad = Math.ceil(sigma * 3)
-  const padW = previewW + pad * 2
-  const padH = previewH + pad * 2
-  if (scratch.width !== padW || scratch.height !== padH) {
-    scratch.width = padW
-    scratch.height = padH
-  }
-  const s = scratch.getContext('2d')
-  if (!s) return
-
-  // Cover-crop the source into the center (same math as scale=increase + crop)
-  const coverScale = Math.max(previewW / vidW, previewH / vidH)
-  const cropW = previewW / coverScale
-  const cropH = previewH / coverScale
-  const sx = (vidW - cropW) / 2
-  const sy = (vidH - cropH) / 2
-  s.imageSmoothingEnabled = true
-  s.clearRect(0, 0, padW, padH)
-  s.drawImage(videoEl, sx, sy, cropW, cropH, pad, pad, previewW, previewH)
-
-  if (pad > 0) {
-    // Repeat edge rows/columns outward (clamp-to-edge), like FFmpeg's gblur boundary handling
-    s.imageSmoothingEnabled = false
-    s.drawImage(scratch, pad, pad, previewW, 1, pad, 0, previewW, pad)
-    s.drawImage(scratch, pad, pad + previewH - 1, previewW, 1, pad, pad + previewH, previewW, pad)
-    s.drawImage(scratch, pad, 0, 1, padH, 0, 0, pad, padH)
-    s.drawImage(scratch, pad + previewW - 1, 0, 1, padH, pad + previewW, 0, pad, padH)
-  }
-
-  ctx.save()
-  ctx.filter = `blur(${sigma}px)`
-  ctx.drawImage(scratch, -pad, -pad)
-  ctx.restore()
-}
-
 export const VerticalPreview = memo(function VerticalPreview({
-  expanded, soloName, onHearMix,
-  onToggleExpanded,
-  overlay,
-  onBackgroundPointerDown,
-  clipId,
-  poster,
-  videoEl,
-  sourceWidth,
-  sourceHeight,
-  layout,
-  trim,
-  playbackClock,
-  captionDoc,
-  captionStyle,
-  onCaptionPositionLive,
-  onCaptionPositionCommit
+  expanded, soloName, onHearMix, onToggleExpanded, overlay, onBackgroundPointerDown,
+  clipId, poster, videoEl, sourceWidth, sourceHeight, layout, trim, playbackClock,
+  captionDoc, captionStyle, onCaptionPositionLive, onCaptionPositionCommit
 }: VerticalPreviewProps) {
   const [guide, setGuide] = useState<Guide>('Off')
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
@@ -178,15 +162,10 @@ export const VerticalPreview = memo(function VerticalPreview({
   const previewWidthRef = useRef(MIN_PREVIEW_W)
   const [draggingCaptionY, setDraggingCaptionY] = useState(false)
   const [hoveringCaptionBand, setHoveringCaptionBand] = useState(false)
-  const dragStartRef = useRef<{ startClientY: number; startPosY: number; latestPosY: number } | null>(
-    null
-  )
+  const dragStartRef = useRef<{ startClientY: number; startPosY: number; latestPosY: number } | null>(null)
 
   const precomputedCues = useMemo(
-    () =>
-      captionDoc
-        ? groupWordsIntoCues(captionDoc.words, captionStyle.maxWordsPerCue, trim)
-        : undefined,
+    () => (captionDoc ? groupWordsIntoCues(captionDoc.words, captionStyle.maxWordsPerCue, trim) : undefined),
     [captionDoc, captionStyle.maxWordsPerCue, trim]
   )
 
@@ -199,27 +178,11 @@ export const VerticalPreview = memo(function VerticalPreview({
       captionCacheKeyRef.current = ''
       setFontReadyVersion((v) => v + 1)
     })
-    return () => {
-      cancelled = true
-    }
+    return () => { cancelled = true }
   }, [captionStyle.enabled, captionStyle.styleId, captionDoc])
 
-  const stateRef = useRef({
-    layout,
-    trim,
-    captionDoc,
-    captionStyle,
-    precomputedCues,
-    fontReadyVersion
-  })
-  stateRef.current = {
-    layout,
-    trim,
-    captionDoc,
-    captionStyle,
-    precomputedCues,
-    fontReadyVersion
-  }
+  const stateRef = useRef({ layout, trim, captionDoc, captionStyle, precomputedCues, fontReadyVersion })
+  stateRef.current = { layout, trim, captionDoc, captionStyle, precomputedCues, fontReadyVersion }
 
   const drawFrame = useCallback(() => {
     const canvas = canvasRef.current
@@ -228,33 +191,32 @@ export const VerticalPreview = memo(function VerticalPreview({
     if (!frame) return
     const ctx = canvas.getContext('2d')
     if (!ctx) return
-    const getBlurScratch = (): HTMLCanvasElement => {
-      if (!blurScratchRef.current) blurScratchRef.current = document.createElement('canvas')
-      return blurScratchRef.current
-    }
 
-    const {
-      layout: cur,
-      trim: curTrim,
-      captionDoc: curDoc,
-      captionStyle: curStyle,
-      precomputedCues: curCues,
-      fontReadyVersion: curFontVersion
-    } = stateRef.current
-
+    const { layout: cur, trim: curTrim, captionDoc: curDoc, captionStyle: curStyle, precomputedCues: curCues, fontReadyVersion: curFontVersion } = stateRef.current
     const previewW = previewWidthRef.current
-    const previewH = Math.round(previewW * OUTPUT_HEIGHT / OUTPUT_WIDTH)
+    const previewH = Math.round((previewW * OUTPUT_HEIGHT) / OUTPUT_WIDTH)
     if (canvas.width !== previewW || canvas.height !== previewH) {
       canvas.width = previewW
       canvas.height = previewH
     }
     const scaleX = previewW / OUTPUT_WIDTH
     const scaleY = previewH / OUTPUT_HEIGHT
-
     const vidW = 'videoWidth' in frame ? frame.videoWidth : frame.naturalWidth
     const vidH = 'videoHeight' in frame ? frame.videoHeight : frame.naturalHeight
     const ratioX = vidW / Math.max(1, sourceWidth)
     const ratioY = vidH / Math.max(1, sourceHeight)
+
+    const drawCrop = (src: PixelRect, dx: number, dy: number, dw: number, dh: number) =>
+      ctx.drawImage(frame, src.x * ratioX, src.y * ratioY, src.w * ratioX, src.h * ratioY, dx, dy, dw, dh)
+    const drawDest = (src: PixelRect, dst: PixelRect) =>
+      drawCrop(src, dst.x * scaleX, dst.y * scaleY, dst.w * scaleX, dst.h * scaleY)
+    const drawBlurBg = () =>
+      drawBlurredCoverBackground(
+        ctx,
+        (blurScratchRef.current ??= document.createElement('canvas')),
+        (blurWorkingRef.current ??= document.createElement('canvas')),
+        frame, vidW, vidH, previewW, previewH, cur.blurStrength
+      )
 
     ctx.save()
     ctx.clearRect(0, 0, previewW, previewH)
@@ -262,193 +224,57 @@ export const VerticalPreview = memo(function VerticalPreview({
     ctx.fillRect(0, 0, previewW, previewH)
 
     if (cur.mode === 'split') {
-      const { topHeight } = getSplitDimensions(cur.splitRatio)
-      const cam = rectToEvenPixels(cur.facecamRect, sourceWidth, sourceHeight)
-      const game = rectToEvenPixels(cur.gameplayRect, sourceWidth, sourceHeight)
-
-      const topH = Math.round(topHeight * scaleY)
-      const botH = previewH - topH
-
-      ctx.drawImage(
-        frame,
-        cam.x * ratioX,
-        cam.y * ratioY,
-        cam.w * ratioX,
-        cam.h * ratioY,
-        0,
-        0,
-        previewW,
-        topH
-      )
-      ctx.drawImage(
-        frame,
-        game.x * ratioX,
-        game.y * ratioY,
-        game.w * ratioX,
-        game.h * ratioY,
-        0,
-        topH,
-        previewW,
-        botH
-      )
+      const topH = Math.round(getSplitDimensions(cur.splitRatio).topHeight * scaleY)
+      drawCrop(rectToEvenPixels(cur.facecamRect, sourceWidth, sourceHeight), 0, 0, previewW, topH)
+      drawCrop(rectToEvenPixels(cur.gameplayRect, sourceWidth, sourceHeight), 0, topH, previewW, previewH - topH)
     } else if (cur.mode === 'pip') {
-      const game = rectToEvenPixels(cur.gameplayRect, sourceWidth, sourceHeight)
-      const cam = rectToEvenPixels(cur.facecamRect, sourceWidth, sourceHeight)
-      const pip = getPipDestRect(cur)
-
-      ctx.drawImage(
-        frame,
-        game.x * ratioX,
-        game.y * ratioY,
-        game.w * ratioX,
-        game.h * ratioY,
-        0,
-        0,
-        previewW,
-        previewH
-      )
-
-      ctx.drawImage(
-        frame,
-        cam.x * ratioX,
-        cam.y * ratioY,
-        cam.w * ratioX,
-        cam.h * ratioY,
-        pip.x * scaleX,
-        pip.y * scaleY,
-        pip.w * scaleX,
-        pip.h * scaleY
-      )
+      drawCrop(rectToEvenPixels(cur.gameplayRect, sourceWidth, sourceHeight), 0, 0, previewW, previewH)
+      drawDest(rectToEvenPixels(cur.facecamRect, sourceWidth, sourceHeight), getPipDestRect(cur))
     } else if (cur.mode === 'wide-blur') {
-      drawBlurredCoverBackground(
-        ctx,
-        getBlurScratch(),
-        (blurWorkingRef.current ??= document.createElement('canvas')),
-        frame,
-        vidW,
-        vidH,
-        previewW,
-        previewH,
-        cur.blurStrength
-      )
-
-      const game = rectToEvenPixels(cur.gameplayRect, sourceWidth, sourceHeight)
+      drawBlurBg()
       const { gameplay: fgRect, cam: camDest } = getWideBlurLayoutRects(cur)
-      ctx.drawImage(
-        frame,
-        game.x * ratioX,
-        game.y * ratioY,
-        game.w * ratioX,
-        game.h * ratioY,
-        fgRect.x * scaleX,
-        fgRect.y * scaleY,
-        fgRect.w * scaleX,
-        fgRect.h * scaleY
-      )
-
-      if (camDest) {
-        const cam = rectToEvenPixels(cur.facecamRect, sourceWidth, sourceHeight)
-        ctx.drawImage(
-          frame,
-          cam.x * ratioX,
-          cam.y * ratioY,
-          cam.w * ratioX,
-          cam.h * ratioY,
-          camDest.x * scaleX,
-          camDest.y * scaleY,
-          camDest.w * scaleX,
-          camDest.h * scaleY
-        )
-      }
+      drawDest(rectToEvenPixels(cur.gameplayRect, sourceWidth, sourceHeight), fgRect)
+      if (camDest) drawDest(rectToEvenPixels(cur.facecamRect, sourceWidth, sourceHeight), camDest)
     } else if (cur.mode === 'blur') {
-      drawBlurredCoverBackground(
-        ctx,
-        getBlurScratch(),
-        (blurWorkingRef.current ??= document.createElement('canvas')),
-        frame,
-        vidW,
-        vidH,
-        previewW,
-        previewH,
-        cur.blurStrength
-      )
-
+      drawBlurBg()
       const fit = Math.min(previewW / vidW, previewH / vidH)
       const fgW = vidW * fit
       const fgH = vidH * fit
       ctx.drawImage(frame, (previewW - fgW) / 2, (previewH - fgH) / 2, fgW, fgH)
     } else {
-      const game = rectToEvenPixels(cur.gameplayRect, sourceWidth, sourceHeight)
-      ctx.drawImage(
-        frame,
-        game.x * ratioX,
-        game.y * ratioY,
-        game.w * ratioX,
-        game.h * ratioY,
-        0,
-        0,
-        previewW,
-        previewH
-      )
+      drawCrop(rectToEvenPixels(cur.gameplayRect, sourceWidth, sourceHeight), 0, 0, previewW, previewH)
     }
 
     for (const cutout of cur.hudCutouts ?? []) {
-      const src = getHudSourceRect(cutout, sourceWidth, sourceHeight)
-      const dest = getHudDestRect(cutout, sourceWidth, sourceHeight)
-      ctx.drawImage(
-        frame,
-        src.x * ratioX,
-        src.y * ratioY,
-        src.w * ratioX,
-        src.h * ratioY,
-        dest.x * scaleX,
-        dest.y * scaleY,
-        dest.w * scaleX,
-        dest.h * scaleY
-      )
+      drawDest(getHudSourceRect(cutout, sourceWidth, sourceHeight), getHudDestRect(cutout, sourceWidth, sourceHeight))
     }
 
     // 1:1 shared pure-TS caption renderer cached per quantized frame key so ~90% of frames blit in one drawImage
     if (curStyle.enabled && curDoc && curDoc.words.length > 0 && isCaptionFontLoaded(curStyle.styleId)) {
-      const mediaTime = Number.isFinite(videoEl.currentTime)
-        ? videoEl.currentTime
-        : playbackClock.get()
+      const mediaTime = Number.isFinite(videoEl.currentTime) ? videoEl.currentTime : playbackClock.get()
       const frameKey = getCaptionFrameKey(mediaTime, curDoc, curStyle, curTrim, curCues)
       if (frameKey) {
         const bandRect = getCaptionBandRect(curStyle)
-        const cacheW = previewW
         const cacheH = Math.max(1, Math.ceil(bandRect.h * scaleY))
-        const cacheKey = `${frameKey}@${cacheW}x${cacheH}@${curDoc.language ?? ''}@f${curFontVersion}`
-        if (!captionCacheCanvasRef.current) {
-          captionCacheCanvasRef.current = document.createElement('canvas')
-        }
-        const cacheCanvas = captionCacheCanvasRef.current
+        const cacheKey = `${frameKey}@${previewW}x${cacheH}@${curDoc.language ?? ''}@f${curFontVersion}`
+        const cacheCanvas = (captionCacheCanvasRef.current ??= document.createElement('canvas'))
         if (captionCacheKeyRef.current !== cacheKey) {
-          if (cacheCanvas.width !== cacheW || cacheCanvas.height !== cacheH) {
-            cacheCanvas.width = cacheW
+          if (cacheCanvas.width !== previewW || cacheCanvas.height !== cacheH) {
+            cacheCanvas.width = previewW
             cacheCanvas.height = cacheH
           }
           const cctx = cacheCanvas.getContext('2d')
           if (cctx) {
-            cctx.clearRect(0, 0, cacheW, cacheH)
+            cctx.clearRect(0, 0, previewW, cacheH)
             cctx.save()
             cctx.scale(scaleX, scaleY)
             cctx.translate(0, -bandRect.y)
-            captionCacheHasPixelsRef.current = renderCaptions(
-              cctx,
-              mediaTime,
-              curDoc,
-              curStyle,
-              curTrim,
-              curCues
-            )
+            captionCacheHasPixelsRef.current = renderCaptions(cctx, mediaTime, curDoc, curStyle, curTrim, curCues)
             cctx.restore()
             captionCacheKeyRef.current = cacheKey
           }
         }
-        if (captionCacheHasPixelsRef.current) {
-          ctx.drawImage(cacheCanvas, 0, bandRect.y * scaleY)
-        }
+        if (captionCacheHasPixelsRef.current) ctx.drawImage(cacheCanvas, 0, bandRect.y * scaleY)
       }
     }
 
@@ -472,52 +298,11 @@ export const VerticalPreview = memo(function VerticalPreview({
 
   useEffect(() => {
     const canvas = canvasRef.current
-    if (canvas) {
-      canvas.getContext('2d')?.clearRect(0, 0, canvas.width, canvas.height)
-    }
+    if (canvas) canvas.getContext('2d')?.clearRect(0, 0, canvas.width, canvas.height)
     captionCacheKeyRef.current = ''
     if (!videoEl) return
-
-    let active = true
-    let vfcHandle: number | null = null
-    const hasRvfc = typeof videoEl.requestVideoFrameCallback === 'function'
-
-    const ensureRvfc = () => {
-      if (!active || !hasRvfc || vfcHandle !== null) return
-      vfcHandle = videoEl.requestVideoFrameCallback(() => {
-        vfcHandle = null
-        drawFrame()
-        ensureRvfc()
-      })
-    }
-
-    const onEvent = () => drawFrame()
-    const onPlayEvent = () => ensureRvfc()
-    videoEl.addEventListener('loadeddata', onEvent)
-    videoEl.addEventListener('canplay', onEvent)
-    videoEl.addEventListener('seeked', onEvent)
-    if (!hasRvfc) {
-      videoEl.addEventListener('timeupdate', onEvent)
-    }
-    videoEl.addEventListener('play', onPlayEvent)
-    videoEl.addEventListener('playing', onPlayEvent)
     drawFrame()
-    ensureRvfc()
-
-    return () => {
-      active = false
-      videoEl.removeEventListener('loadeddata', onEvent)
-      videoEl.removeEventListener('canplay', onEvent)
-      videoEl.removeEventListener('seeked', onEvent)
-      if (!hasRvfc) {
-        videoEl.removeEventListener('timeupdate', onEvent)
-      }
-      videoEl.removeEventListener('play', onPlayEvent)
-      videoEl.removeEventListener('playing', onPlayEvent)
-      if (vfcHandle !== null && 'cancelVideoFrameCallback' in videoEl) {
-        videoEl.cancelVideoFrameCallback(vfcHandle)
-      }
-    }
+    return subscribeVideoFrames(videoEl, drawFrame)
   }, [clipId, videoEl, drawFrame])
 
   const canDragCaptions =
@@ -527,22 +312,15 @@ export const VerticalPreview = memo(function VerticalPreview({
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     onBackgroundPointerDown?.()
-    if (document.activeElement instanceof HTMLElement && document.activeElement !== e.currentTarget) {
-      document.activeElement.blur()
-    }
+    blurActive(e.currentTarget)
     if (!canDragCaptions || !containerRef.current) return
     const rect = containerRef.current.getBoundingClientRect()
     const clickFracY = (e.clientY - rect.top) / Math.max(1, rect.height)
     // Only capture pointer if grabbing near the caption band (+/- 16% of frame height)
     if (Math.abs(clickFracY - captionStyle.positionY) > 0.16) return
-
     e.preventDefault()
     e.currentTarget.setPointerCapture(e.pointerId)
-    dragStartRef.current = {
-      startClientY: e.clientY,
-      startPosY: captionStyle.positionY,
-      latestPosY: captionStyle.positionY
-    }
+    dragStartRef.current = { startClientY: e.clientY, startPosY: captionStyle.positionY, latestPosY: captionStyle.positionY }
     setDraggingCaptionY(true)
   }
 
@@ -552,17 +330,11 @@ export const VerticalPreview = memo(function VerticalPreview({
     const rect = container.getBoundingClientRect()
     const drag = dragStartRef.current
     if (!drag) {
-      if (!canDragCaptions) {
-        if (hoveringCaptionBand) setHoveringCaptionBand(false)
-        return
-      }
-      const hoverFracY = (e.clientY - rect.top) / Math.max(1, rect.height)
-      const nearBand = Math.abs(hoverFracY - captionStyle.positionY) <= 0.16
+      const nearBand = canDragCaptions && Math.abs((e.clientY - rect.top) / Math.max(1, rect.height) - captionStyle.positionY) <= 0.16
       if (nearBand !== hoveringCaptionBand) setHoveringCaptionBand(nearBand)
       return
     }
-    const deltaFrac = (e.clientY - drag.startClientY) / Math.max(1, rect.height)
-    let nextY = Math.max(0.18, Math.min(0.84, drag.startPosY + deltaFrac))
+    let nextY = clamp(drag.startPosY + (e.clientY - drag.startClientY) / Math.max(1, rect.height), 0.18, 0.84)
     // Gentle snap to 50% center or 62% split-seam comfort line
     if (Math.abs(nextY - 0.5) < 0.012) nextY = 0.5
     else if (Math.abs(nextY - 0.62) < 0.012) nextY = 0.62
@@ -575,12 +347,8 @@ export const VerticalPreview = memo(function VerticalPreview({
     if (!drag) return
     dragStartRef.current = null
     setDraggingCaptionY(false)
-    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
-      e.currentTarget.releasePointerCapture(e.pointerId)
-    }
-    if (Math.abs(drag.latestPosY - drag.startPosY) > 0.001) {
-      onCaptionPositionCommit?.(drag.latestPosY)
-    }
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId)
+    if (Math.abs(drag.latestPosY - drag.startPosY) > 0.001) onCaptionPositionCommit?.(drag.latestPosY)
   }
 
   return (
@@ -630,9 +398,7 @@ export const VerticalPreview = memo(function VerticalPreview({
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
         onPointerCancel={handlePointerUp}
-        onPointerLeave={() => {
-          if (!dragStartRef.current) setHoveringCaptionBand(false)
-        }}
+        onPointerLeave={() => { if (!dragStartRef.current) setHoveringCaptionBand(false) }}
         title={canDragCaptions ? 'Drag captions vertically to reposition' : undefined}
         className={cn(
           'group/preview relative aspect-[9/16] w-full',

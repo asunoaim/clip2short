@@ -58,32 +58,6 @@ export function useLibrary(params: {
   const readDoneRef = useRef(0)
   /** Pictures that can't be made yet; asked for again after the next read */
   const laterRef = useRef(new Set<string>())
-  const pumpRef = useRef<() => void>(() => {})
-
-  const read = useCallback(async (subpath: string[], onFocus = false,
-    page = (listingRef.current.offset ?? 0) / MAX_LISTED_CLIPS) => {
-    const id = ++readIdRef.current
-    setNotice(null)
-    if (!onFocus) setLoading(true)
-    const started = performance.now()
-    try {
-      const next = await window.clip2short.listLibrary(subpath, showExportsRef.current, onFocus, page)
-      if (id !== readIdRef.current) return
-      setListing(next)
-    } catch {
-      if (id === readIdRef.current) setNotice('The folder could not be read')
-    } finally {
-      if (id === readIdRef.current) {
-        readDoneRef.current = performance.now()
-        lastReadMsRef.current = readDoneRef.current - started
-        setLoading(false)
-        laterRef.current.clear()
-        pumpRef.current()
-      }
-    }
-  }, [])
-
-  const refresh = useCallback(() => void read(listingRef.current.subpath), [read])
 
   const pump = useCallback(() => {
     if (paramsRef.current.busy || !paramsRef.current.engineReady) return
@@ -97,8 +71,7 @@ export function useLibrary(params: {
         .getLibraryThumb(key, jobId)
         .catch(() => null)
         .then((thumb) => {
-          const stopped = runningRef.current.get(key) !== jobId
-          if (stopped) return
+          if (runningRef.current.get(key) !== jobId) return
           runningRef.current.delete(key)
           if (thumb === 'later') {
             laterRef.current.add(key)
@@ -121,7 +94,30 @@ export function useLibrary(params: {
     }
   }, [])
 
-  pumpRef.current = pump
+  const read = useCallback(async (subpath: string[], onFocus = false,
+    page = (listingRef.current.offset ?? 0) / MAX_LISTED_CLIPS) => {
+    const id = ++readIdRef.current
+    setNotice(null)
+    if (!onFocus) setLoading(true)
+    const started = performance.now()
+    try {
+      const next = await window.clip2short.listLibrary(subpath, showExportsRef.current, onFocus, page)
+      if (id !== readIdRef.current) return
+      setListing(next)
+    } catch {
+      if (id === readIdRef.current) setNotice('The folder could not be read')
+    } finally {
+      if (id === readIdRef.current) {
+        readDoneRef.current = performance.now()
+        lastReadMsRef.current = readDoneRef.current - started
+        setLoading(false)
+        laterRef.current.clear()
+        pump()
+      }
+    }
+  }, [pump])
+
+  const refresh = useCallback(() => void read(listingRef.current.subpath), [read])
 
   const stopThumb = useCallback((key: string) => {
     const jobId = runningRef.current.get(key)

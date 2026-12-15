@@ -86,23 +86,22 @@ export function PauseControls({
   }
   const installed = capabilities?.vadModelInstalled || detectorReady
 
-  useEffect(
-    () => () => {
-      if (job.current) void window.clip2short.cancelJob(job.current)
-      job.current = null
-    },
-    []
-  )
-
-  useEffect(() => {
+  const cancelJob = () => {
+    if (job.current) void window.clip2short.cancelJob(job.current)
+    job.current = null
+  }
+  const resetToApplied = (resetRestored = false) => {
     setReview(false)
     setKept(pauses?.restored ?? [])
     if (pauses) {
-      setRestored(false)
+      if (resetRestored) setRestored(false)
       setPadding(pauses.paddingSec)
       setTrack(pauses.audioIndex)
     }
-  }, [pauses])
+  }
+
+  useEffect(() => cancelJob, [])
+  useEffect(() => resetToApplied(true), [pauses])
 
   // A new microphone choice sets the default for future scans without changing applied cuts.
   useEffect(() => {
@@ -195,12 +194,7 @@ export function PauseControls({
     <Popover.Root open={open} onOpenChange={(next) => {
       if (!next) {
         stop()
-        if (pauses) {
-          setReview(false)
-          setPadding(pauses.paddingSec)
-          setKept(pauses.restored ?? [])
-          setTrack(pauses.audioIndex)
-        }
+        if (pauses) resetToApplied()
       }
       setOpen(next)
     }}>
@@ -318,8 +312,7 @@ export function PauseControls({
                 <button
                   className={button}
                   onClick={() => {
-                    if (job.current) void window.clip2short.cancelJob(job.current)
-                    job.current = null
+                    cancelJob()
                     setBusy(false)
                     setStatus('')
                   }}

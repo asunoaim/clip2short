@@ -3,6 +3,7 @@ import { ArrowLeft, Folder, FolderOpen, RotateCw } from 'lucide-react'
 import { MAX_LISTED_CLIPS, type LibraryClip, type LibraryThumb } from '@shared/library'
 import { formatCompactDuration, formatFileSize } from '@shared/timecode'
 import { cn } from '@renderer/lib/cn'
+import { basename } from '@renderer/lib/editorKeys'
 import type { LibraryController } from '@renderer/lib/useLibrary'
 
 interface LibraryPanelProps {
@@ -136,7 +137,7 @@ export function LibraryPanel({ library, openPath, variant, disabled = false }: L
   const last = offset + clips.length
   const count = last + moreClips
   const paged = count > MAX_LISTED_CLIPS
-  const rootName = listing.folder.split(/[\\/]/).filter(Boolean).pop() ?? listing.folder
+  const rootName = basename(listing.folder)
   const here = subpath[subpath.length - 1] ?? rootName
   const message =
     notice ??
@@ -185,37 +186,23 @@ export function LibraryPanel({ library, openPath, variant, disabled = false }: L
           </button>
         )}
         <span className="ml-auto flex shrink-0 gap-1">
-          {start ? (
-            <>
-              <button type="button" onClick={library.refresh} className={textButton}>
-                Refresh
-              </button>
-              <button type="button" onClick={library.pickFolder} className={textButton}>
-                Change folder
-              </button>
-            </>
-          ) : (
-            <>
-              <button
-                type="button"
-                aria-label="Refresh"
-                title="Refresh"
-                onClick={library.refresh}
-                className={iconButton}
-              >
-                <RotateCw className="size-3.5" strokeWidth={1.5} />
-              </button>
-              <button
-                type="button"
-                aria-label="Change folder"
-                title="Change folder"
-                onClick={library.pickFolder}
-                className={cn(iconButton, '-mr-1')}
-              >
-                <FolderOpen className="size-3.5" strokeWidth={1.5} />
-              </button>
-            </>
-          )}
+          {(
+            [
+              ['Refresh', library.refresh, RotateCw, ''],
+              ['Change folder', library.pickFolder, FolderOpen, '-mr-1']
+            ] as const
+          ).map(([label, onClick, Icon, extra]) => (
+            <button
+              key={label}
+              type="button"
+              aria-label={start ? undefined : label}
+              title={start ? undefined : label}
+              onClick={onClick}
+              className={start ? textButton : cn(iconButton, extra)}
+            >
+              {start ? label : <Icon className="size-3.5" strokeWidth={1.5} />}
+            </button>
+          ))}
         </span>
       </div>
 

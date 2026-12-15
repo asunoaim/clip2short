@@ -1,4 +1,4 @@
-export type ByteRangeResult =
+type ByteRangeResult =
   | { kind: 'full' }
   | { kind: 'partial'; start: number; end: number }
   | { kind: 'unsatisfiable' }

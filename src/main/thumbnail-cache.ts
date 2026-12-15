@@ -1,8 +1,10 @@
-import { lstat, mkdir, readFile, readdir, rename, unlink, utimes, writeFile } from 'node:fs/promises'
+import { lstat, readFile, readdir, unlink, utimes } from 'node:fs/promises'
 import { join } from 'node:path'
 import { isClipKey, type LibraryThumb } from '@shared/library'
+import { writeAtomic } from './fs-utils'
 
 const MAX_THUMBS = 500
+const MAX_THUMB_BYTES = 2_000_000
 
 export function parsePictureDuration(stderr: string): number {
   const match = /^\s*Duration: (\d+):([0-5]\d):([0-5]\d(?:\.\d+)?)(?:,|\s|$)/m.exec(stderr)
@@ -30,6 +32,10 @@ export class ThumbnailCache {
     this.index = join(dir, 'durations.json')
   }
 
+  private thumbPath(key: string): string {
+    return join(this.dir, `${key}.jpg`)
+  }
+
   private async load(): Promise<void> {
     try {
       const entries = JSON.parse(await readFile(this.index, 'utf8'))
@@ -48,7 +54,7 @@ export class ThumbnailCache {
     await (this.loading ??= this.load())
     const duration = this.durations.get(key)
     if (duration === undefined) return this.migrate(key)
-    const path = join(this.dir, `${key}.jpg`)
+    const path = this.thumbPath(key)
     const file = await lstat(path).catch(() => null)
     if (!file?.isFile() || !file.size) return null
     const now = new Date()
@@ -62,8 +68,7 @@ export class ThumbnailCache {
       const old = JSON.parse(await readFile(path, 'utf8'))
       const prefix = 'data:image/jpeg;base64,'
       if (typeof old?.image !== 'string' || !old.image.startsWith(prefix)) return null
-      const jpeg = Buffer.from(old.image.slice(prefix.length), 'base64')
-      const result = await this.store(key, old.durationSec, jpeg)
+      const result = await this.store(key, old.durationSec, Buffer.from(old.image.slice(prefix.length), 'base64'))
       await unlink(path).catch(() => {})
       return result
     } catch {
@@ -73,10 +78,10 @@ export class ThumbnailCache {
 
   async read(key: string): Promise<Uint8Array | null> {
     if (!isClipKey(key) || !this.durations.has(key)) return null
-    const path = join(this.dir, `${key}.jpg`)
+    const path = this.thumbPath(key)
     try {
       const file = await lstat(path)
-      if (!file.isFile() || file.size > 2_000_000) return null
+      if (!file.isFile() || file.size > MAX_THUMB_BYTES) return null
       return await readFile(path)
     } catch {
       return null
@@ -84,19 +89,15 @@ export class ThumbnailCache {
   }
 
   async store(key: string, durationSec: number, jpeg: Uint8Array): Promise<LibraryThumb> {
-    if (!isClipKey(key) || !Number.isFinite(durationSec) || durationSec < 0 || !jpeg.length || jpeg.length > 2_000_000) {
+    if (!isClipKey(key) || !Number.isFinite(durationSec) || durationSec < 0 || !jpeg.length || jpeg.length > MAX_THUMB_BYTES) {
       throw new Error('Invalid thumbnail')
     }
     await (this.loading ??= this.load())
     const save = this.writes.then(async () => {
-      await mkdir(this.dir, { recursive: true })
-      const path = join(this.dir, `${key}.jpg`)
-      await writeFile(path + '.tmp', jpeg)
-      await rename(path + '.tmp', path)
+      await writeAtomic(this.thumbPath(key), jpeg)
       this.durations.set(key, durationSec)
       if (this.durations.size > MAX_THUMBS + 50) await this.pruneThumbs()
-      await writeFile(this.index + '.tmp', JSON.stringify(Object.fromEntries(this.durations)))
-      await rename(this.index + '.tmp', this.index)
+      await writeAtomic(this.index, JSON.stringify(Object.fromEntries(this.durations)))
     })
     this.writes = save.catch(() => {})
     await save
@@ -105,9 +106,9 @@ export class ThumbnailCache {
 
   private async pruneThumbs(): Promise<void> {
     const names = await readdir(this.dir)
-    const keys = names.filter((name) => /^[0-9a-f]{14}\.jpg$/.test(name)).map((name) => name.slice(0, -4))
+    const keys = names.filter((n) => n.endsWith('.jpg') && isClipKey(n.slice(0, -4))).map((n) => n.slice(0, -4))
     const files = await Promise.all(keys.map(async (key) => {
-      const path = join(this.dir, `${key}.jpg`)
+      const path = this.thumbPath(key)
       return { key, path, time: (await lstat(path).catch(() => null))?.mtimeMs ?? 0 }
     }))
     files.sort((a, b) => b.time - a.time)

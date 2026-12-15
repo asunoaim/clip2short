@@ -1,8 +1,9 @@
-import { RecentDrafts, type LocateDraft } from './RecentDrafts'
 import { useState } from 'react'
 import { AlertTriangle, Film, FolderOpen, Info } from 'lucide-react'
 import type { EngineCapabilities, JobProgress } from '@shared/types'
 import { cn } from '@renderer/lib/cn'
+import { RecentDrafts, type LocateDraft } from './RecentDrafts'
+import { JobProgressBar } from './StatusPrimitives'
 
 interface DropZoneProps {
   capabilities: EngineCapabilities | null
@@ -21,16 +22,9 @@ interface DropZoneProps {
 }
 
 export function DropZone({
-  capabilities,
-  importProgress,
-  errorMessage, onRetry,
-  onPickFile, onLocate,
-  onDropFile,
-  onCancelImport,
-  onRetryEngineCheck,
-  isRetryingEngineCheck = false,
-  libraryPanel,
-  hasLibrary = false
+  capabilities, importProgress, errorMessage, onRetry, onPickFile, onLocate,
+  onDropFile, onCancelImport, onRetryEngineCheck, isRetryingEngineCheck = false,
+  libraryPanel, hasLibrary = false
 }: DropZoneProps) {
   const [dragging, setDragging] = useState(false)
   const importBlocked = !capabilities || !capabilities.ffmpegFound || !capabilities.lgplVerified
@@ -47,29 +41,25 @@ export function DropZone({
 
   const progressBlock = importProgress && (
     <div className="mt-6 w-full max-w-xs">
-      <div className="flex min-w-0 items-center justify-between gap-2 text-[12px]">
-        <span className="min-w-0 truncate text-[var(--text-secondary)]">
-          {importProgress.stage}
-        </span>
-        <span className="shrink-0 tabular-nums text-[var(--text-primary)]">
-          {Math.max(0, Math.min(100, Math.round(importProgress.percent)))}%
-        </span>
-      </div>
-      <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-[var(--surface-raised)]">
-        <div
-          className="h-full bg-[var(--accent)]"
-          style={{ width: `${Math.max(4, Math.min(100, importProgress.percent))}%` }}
-        />
-      </div>
-      <button
-        type="button"
-        onClick={() => onCancelImport(importProgress.jobId)}
-        className="mt-3 text-[12px] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-      >
-        Stop opening
-      </button>
+      <JobProgressBar
+        progress={importProgress}
+        onCancel={onCancelImport}
+        cancelLabel="Stop opening"
+        stageClassName="text-[var(--text-secondary)]"
+        pctClassName="text-[var(--text-primary)]"
+        trackClassName="mt-2 h-1.5 bg-[var(--surface-raised)]"
+        cancelWrapClassName={null}
+        cancelButtonClassName="mt-3 text-[12px] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+      />
     </div>
   )
+
+  const engineWarning =
+    capabilities && !capabilities.ffmpegFound
+      ? 'Media engine (FFmpeg) is not installed yet. Reinstall Clip2Short or install the local LGPL media engine to import clips.'
+      : capabilities?.ffmpegFound && capabilities.lgplStatus === 'gpl'
+        ? "The installed FFmpeg build includes GPL or non-free components, which Clip2Short can't use. Reinstall Clip2Short to restore the bundled LGPL build."
+        : null
 
   const alerts = (
     <>
@@ -88,21 +78,10 @@ export function DropZone({
         </div>
       )}
 
-      {capabilities && !capabilities.ffmpegFound && (
+      {engineWarning && (
         <div className="mt-5 flex w-full items-start gap-2 rounded-md border border-[var(--warning)]/40 bg-[var(--warning)]/10 px-3 py-2 text-left text-[12px] text-[var(--text-secondary)]">
           <AlertTriangle className="mt-0.5 size-4 shrink-0 text-[var(--warning)]" strokeWidth={1.5} />
-          <span className="text-pretty">
-            Media engine (FFmpeg) is not installed yet. Reinstall Clip2Short or install the local LGPL media engine to import clips.
-          </span>
-        </div>
-      )}
-
-      {capabilities?.ffmpegFound && capabilities.lgplStatus === 'gpl' && (
-        <div className="mt-5 flex w-full items-start gap-2 rounded-md border border-[var(--warning)]/40 bg-[var(--warning)]/10 px-3 py-2 text-left text-[12px] text-[var(--text-secondary)]">
-          <AlertTriangle className="mt-0.5 size-4 shrink-0 text-[var(--warning)]" strokeWidth={1.5} />
-          <span className="text-pretty">
-            The installed FFmpeg build includes GPL or non-free components, which Clip2Short can't use. Reinstall Clip2Short to restore the bundled LGPL build.
-          </span>
+          <span className="text-pretty">{engineWarning}</span>
         </div>
       )}
 
@@ -129,15 +108,29 @@ export function DropZone({
     </>
   )
 
+  const openButton = (compact: boolean) => (
+    <button
+      type="button"
+      disabled={importBlocked}
+      onClick={onPickFile}
+      className={cn(
+        'pressable inline-flex items-center gap-2 rounded-md bg-[var(--accent)] text-[13px] font-medium text-[var(--accent-foreground)] hover:bg-[var(--accent-hover)] disabled:cursor-not-allowed disabled:opacity-45',
+        compact ? 'h-8 shrink-0 px-3' : 'mt-6 h-9 px-4'
+      )}
+    >
+      <FolderOpen className="size-4" strokeWidth={1.5} />
+      <span>Open recording</span>
+      <kbd className={cn('rounded bg-black/10 px-1.5 py-0.5 text-[12px] font-normal', !compact && 'ml-1')}>Ctrl+O</kbd>
+    </button>
+  )
+
   const dropHandlers = {
     onDragOver: (e: React.DragEvent) => {
       e.preventDefault()
       if (!importBlocked && !dragging) setDragging(true)
     },
     onDragLeave: (e: React.DragEvent) => {
-      if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
-        setDragging(false)
-      }
+      if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragging(false)
     },
     onDrop: handleDrop
   }
@@ -146,16 +139,11 @@ export function DropZone({
 
   if (hasLibrary) {
     return (
-      <main
-        {...dropHandlers}
-        className="flex min-h-0 flex-1 flex-col bg-[var(--surface-backdrop)] px-4 pb-2 pt-4"
-      >
+      <main {...dropHandlers} className="flex min-h-0 flex-1 flex-col bg-[var(--surface-backdrop)] px-4 pb-2 pt-4">
         <div
           className={cn(
             'mb-4 flex min-h-14 shrink-0 items-center justify-between gap-4 rounded-lg border border-dashed px-4 py-2',
-            dragging
-              ? 'border-[var(--accent)] bg-[var(--surface-raised)]'
-              : 'border-[var(--border-strong)]'
+            dragging ? 'border-[var(--accent)] bg-[var(--surface-raised)]' : 'border-[var(--border-strong)]'
           )}
         >
           {importProgress ? (
@@ -165,16 +153,7 @@ export function DropZone({
               <p className="min-w-0 text-pretty text-[13px] text-[var(--text-secondary)]">
                 Drop one recording here or open a clip from the library.
               </p>
-              <button
-                type="button"
-                disabled={importBlocked}
-                onClick={onPickFile}
-                className="pressable inline-flex h-8 shrink-0 items-center gap-2 rounded-md bg-[var(--accent)] px-3 text-[13px] font-medium text-[var(--accent-foreground)] hover:bg-[var(--accent-hover)] disabled:cursor-not-allowed disabled:opacity-45"
-              >
-                <FolderOpen className="size-4" strokeWidth={1.5} />
-                <span>Open recording</span>
-                <kbd className="rounded bg-black/10 px-1.5 py-0.5 text-[12px] font-normal">Ctrl+O</kbd>
-              </button>
+              {openButton(true)}
             </>
           )}
         </div>
@@ -186,47 +165,25 @@ export function DropZone({
   }
 
   return (
-    <main
-      {...dropHandlers}
-      className="flex min-h-0 flex-1 flex-col items-center justify-center-safe overflow-y-auto bg-[var(--surface-backdrop)] p-6 *:shrink-0"
-    >
+    <main {...dropHandlers} className="flex min-h-0 flex-1 flex-col items-center justify-center-safe overflow-y-auto bg-[var(--surface-backdrop)] p-6 *:shrink-0">
       <div
         className={cn(
           'flex w-full max-w-lg flex-col items-center rounded-xl border border-dashed px-8 py-10 text-center',
-          dragging
-            ? 'border-[var(--accent)] bg-[var(--surface-raised)]'
-            : 'border-[var(--border-strong)] bg-[var(--surface-base)]'
+          dragging ? 'border-[var(--accent)] bg-[var(--surface-raised)]' : 'border-[var(--border-strong)] bg-[var(--surface-base)]'
         )}
       >
         <div className="mb-4 flex size-11 items-center justify-center rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-raised)]">
           <Film className="size-5 text-[var(--text-secondary)]" strokeWidth={1.5} />
         </div>
-
         <h1 className="text-balance text-[15px] font-semibold text-[var(--text-primary)]">
           Drop a gameplay or stream clip
         </h1>
         <p className="mt-1.5 max-w-sm text-pretty text-[13px] text-[var(--text-secondary)]">
           Works with OBS .mkv, ShadowPlay, AMD ReLive, and Twitch clips. Your source file is never modified.
         </p>
-
-        {importProgress ? (
-          progressBlock
-        ) : (
-          <button
-            type="button"
-            disabled={importBlocked}
-            onClick={onPickFile}
-            className="pressable mt-6 inline-flex h-9 items-center gap-2 rounded-md bg-[var(--accent)] px-4 text-[13px] font-medium text-[var(--accent-foreground)] hover:bg-[var(--accent-hover)] disabled:cursor-not-allowed disabled:opacity-45"
-          >
-            <FolderOpen className="size-4" strokeWidth={1.5} />
-            <span>Open recording</span>
-            <kbd className="ml-1 rounded bg-black/10 px-1.5 py-0.5 text-[12px] font-normal">Ctrl+O</kbd>
-          </button>
-        )}
-
+        {importProgress ? progressBlock : openButton(false)}
         {alerts}
       </div>
-
       {drafts}
       {libraryPanel && (
         <div className="mt-3 w-full max-w-lg rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-base)] px-4 py-3">

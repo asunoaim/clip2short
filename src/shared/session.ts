@@ -11,6 +11,7 @@ import type {
   WhisperModelId
 } from './types'
 import { exportFrameRates, isCaptionLanguage, SPEECH_MODELS } from './types'
+import { clamp, isNum, isObj } from './layout'
 import { sanitizeStoredLayout } from './framing-memory'
 import { validPauseEdit } from './pauses'
 import { sanitizeCaptionStyle } from './captions'
@@ -59,10 +60,7 @@ export interface ShortEdit {
 }
 
 const MODELS = new Set(Object.keys(SPEECH_MODELS))
-
 type Raw = Record<string, unknown>
-const isObj = (v: unknown): v is Raw => Boolean(v) && typeof v === 'object' && !Array.isArray(v)
-const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v)
 
 function sanitizeRange(raw: unknown): TrimRange | null {
   if (!isObj(raw) || !isNum(raw.startSec) || !isNum(raw.endSec)) return null
@@ -171,7 +169,7 @@ function sanitizeEdit(raw: Raw, metadata: ClipMetadata, onLoss?: () => void): Sh
     captionSourceIndex: isNum(raw.captionSourceIndex) ? raw.captionSourceIndex : 0,
     captionLanguage: isCaptionLanguage(raw.captionLanguage) ? raw.captionLanguage : 'auto',
     fps: exportFrameRates(metadata.fps).find(rate => rate === raw.fps) ?? 60,
-    bitrateMbps: isNum(raw.bitrateMbps) ? Math.max(4, Math.min(40, raw.bitrateMbps)) : 16
+    bitrateMbps: isNum(raw.bitrateMbps) ? clamp(raw.bitrateMbps, 4, 40) : 16
   }
 }
 

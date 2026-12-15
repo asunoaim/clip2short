@@ -4,12 +4,14 @@ import { captionExportIssue, type NamedShort, type ShortEdit } from '@shared/ses
 import type { ClipMetadata } from '@shared/types'
 import { exportProblem } from '../lib/mediaErrors'
 import { outputDuration } from '@shared/pauses'
+import { basename } from '../lib/editorKeys'
 import { layoutNames } from '../lib/layoutLabels'
 import { useOutputPlan } from './ExportDetails'
 import { formatCompactDuration, formatTimecode } from '@shared/timecode'
 import { batchProgress, captionSummary, exportName, exportRequest, ShortQueue, type RowStatus } from '../short-queue'
 
 const button = 'inline-flex h-8 shrink-0 items-center justify-center gap-1 rounded px-2 hover:bg-[var(--surface-hover)] disabled:opacity-40'
+const dialogShell = 'm-auto rounded-lg border border-[var(--border-strong)] bg-[var(--surface-raised)] text-[var(--text-primary)] backdrop:bg-black/50'
 
 interface Props {
   clip: ClipMetadata
@@ -95,7 +97,7 @@ export function ShortsDialog({
   return (
     <dialog ref={dialog} aria-labelledby="shorts-title"
       onCancel={e => { e.preventDefault(); if (!busy) onClose() }}
-      className="m-auto w-[720px] max-w-[94vw] max-h-[92dvh] open:flex open:flex-col rounded-lg border border-[var(--border-strong)] bg-[var(--surface-raised)] text-[13px] text-[var(--text-primary)] shadow-xl backdrop:bg-black/50">
+      className={dialogShell + ' w-[720px] max-w-[94vw] max-h-[92dvh] open:flex open:flex-col text-[13px] shadow-xl'}>
       <div className="flex shrink-0 items-center justify-between gap-3 px-5 py-3">
         <div className="min-w-0">
           <h2 id="shorts-title" className="text-[15px] font-semibold">Manage Shorts</h2>
@@ -168,7 +170,7 @@ export function ShortsDialog({
                   {Math.round(result.percent)}%
                 </> : result.state}
                 {result.state === 'Saved' && <button type="button" title={result.path} className="h-7 min-w-0 truncate text-[var(--accent)] hover:underline"
-                  onClick={() => window.clip2short.showInFolder(result.path)}>Show in folder ({result.path.split(/[\\/]/).pop()})</button>}
+                  onClick={() => window.clip2short.showInFolder(result.path)}>Show in folder ({basename(result.path)})</button>}
                 {result.state === 'Failed' && <span className="min-w-0 [overflow-wrap:anywhere] text-[var(--warning)]">{exportProblem(result.message)}</span>}
                 {(result.state === 'Waiting' || result.state === 'Encoding') &&
                   <button type="button" className={button} aria-label={'Cancel ' + name} onClick={() => queue.cancel(id)}>Cancel</button>}
@@ -219,7 +221,7 @@ export function ShortsDialog({
       </div>
       <dialog ref={review} role="alertdialog" aria-labelledby="review-title" aria-describedby="review-detail"
         onClose={() => setPending([])}
-        className="m-auto w-96 rounded-lg border border-[var(--border-strong)] bg-[var(--surface-raised)] p-4 text-[var(--text-primary)] backdrop:bg-black/50">
+        className={dialogShell + ' w-96 p-4'}>
         <h3 id="review-title" className="text-[15px] font-semibold">Check captions before exporting</h3>
         <p id="review-detail" className="mt-2 text-pretty leading-5 text-[var(--text-secondary)]">
           Review each Short to generate captions, or export with only the captions already available.
@@ -250,7 +252,7 @@ export function ShortsDialog({
         </div>
       </dialog>
       <dialog ref={confirm} role="alertdialog" aria-labelledby="remove-title" aria-describedby="remove-detail"
-        className="m-auto w-80 rounded-lg border border-[var(--border-strong)] bg-[var(--surface-raised)] p-5 text-[var(--text-primary)] backdrop:bg-black/50">
+        className={dialogShell + ' w-80 p-5'}>
         <h3 id="remove-title" className="break-words font-semibold">Remove "{rows[removing ?? 0]?.name}"?</h3>
         <p id="remove-detail" className="my-3 text-[var(--text-secondary)]">This deletes its edits. The recording and exported files stay on disk.</p>
         <div className="flex justify-end gap-2">

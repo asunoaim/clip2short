@@ -1,18 +1,22 @@
-import { existsSync, mkdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
+import { readFileSync, statSync } from 'node:fs'
 import { release } from 'node:os'
 import { dirname, join } from 'node:path'
 import type { EngineCapabilities } from '@shared/types'
+import { safeUnlink, writeAtomicSync } from './fs-utils'
 
-export const CAPABILITIES_CACHE_VERSION = 1
+const CAPABILITIES_CACHE_VERSION = 1
 const CACHE_FILE_NAME = 'capabilities-cache.json'
+const STAMP_KEYS = ['ffmpeg', 'ffprobe', 'whisper', 'vadCli', 'vulkanDll'] as const
 
-export interface FileStamp {
+type BinaryPaths = Pick<EngineCapabilities, 'ffmpegPath' | 'ffprobePath' | 'whisperPath' | 'vadCliPath'>
+
+interface FileStamp {
   path: string
   size: number
   mtimeMs: number
 }
 
-export interface CapabilitiesFingerprint {
+interface CapabilitiesFingerprint {
   version: number
   platform: NodeJS.Platform
   arch: string
@@ -34,16 +38,15 @@ function statFile(filePath: string | null | undefined): FileStamp | null {
   if (!filePath) return null
   try {
     const st = statSync(filePath)
-    if (!st.isFile()) return null
-    return { path: filePath, size: st.size, mtimeMs: st.mtimeMs }
+    return st.isFile() ? { path: filePath, size: st.size, mtimeMs: st.mtimeMs } : null
   } catch {
     return null
   }
 }
 
 function sameStamp(a: FileStamp | null, b: FileStamp | null): boolean {
-  if (a === null && b === null) return true
-  if (a === null || b === null) return false
+  if (a === b) return true
+  if (!a || !b) return false
   return a.path === b.path && a.size === b.size && a.mtimeMs === b.mtimeMs
 }
 
@@ -59,13 +62,7 @@ export function isCacheableCapabilities(caps: EngineCapabilities): boolean {
   )
 }
 
-export function buildCapabilitiesFingerprint(paths: {
-  ffmpegPath: string | null
-  ffprobePath: string | null
-  whisperPath: string | null
-  vadCliPath: string | null
-}): CapabilitiesFingerprint {
-  const vulkanPath = paths.whisperPath ? join(dirname(paths.whisperPath), 'ggml-vulkan.dll') : null
+function buildFingerprint(paths: BinaryPaths): CapabilitiesFingerprint {
   return {
     version: CAPABILITIES_CACHE_VERSION,
     platform: process.platform,
@@ -75,21 +72,17 @@ export function buildCapabilitiesFingerprint(paths: {
     ffprobe: statFile(paths.ffprobePath),
     whisper: statFile(paths.whisperPath),
     vadCli: statFile(paths.vadCliPath),
-    vulkanDll: vulkanPath && existsSync(vulkanPath) ? statFile(vulkanPath) : null
+    vulkanDll: statFile(paths.whisperPath ? join(dirname(paths.whisperPath), 'ggml-vulkan.dll') : null)
   }
 }
 
-export function fingerprintsMatch(a: CapabilitiesFingerprint, b: CapabilitiesFingerprint): boolean {
+function fingerprintsMatch(a: CapabilitiesFingerprint, b: CapabilitiesFingerprint): boolean {
   return (
     a.version === b.version &&
     a.platform === b.platform &&
     a.arch === b.arch &&
     a.osRelease === b.osRelease &&
-    sameStamp(a.ffmpeg, b.ffmpeg) &&
-    sameStamp(a.ffprobe, b.ffprobe) &&
-    sameStamp(a.whisper, b.whisper) &&
-    sameStamp(a.vadCli, b.vadCli) &&
-    sameStamp(a.vulkanDll, b.vulkanDll)
+    STAMP_KEYS.every((k) => sameStamp(a[k], b[k]))
   )
 }
 
@@ -103,80 +96,50 @@ export function getCapabilitiesCachePath(userDataPath: string): string {
  */
 export function readCachedCapabilities(
   userDataPath: string | undefined,
-  bundledPaths: {
-    ffmpegPath: string | null
-    ffprobePath: string | null
-    whisperPath: string | null
-    vadCliPath: string | null
-  }
+  bundledPaths: BinaryPaths
 ): EngineCapabilities | null {
   if (!userDataPath) return null
-  const cachePath = getCapabilitiesCachePath(userDataPath)
-  if (!existsSync(cachePath)) return null
   try {
-    const parsed = JSON.parse(readFileSync(cachePath, 'utf8')) as Partial<CapabilitiesCacheFile>
+    const parsed = JSON.parse(readFileSync(getCapabilitiesCachePath(userDataPath), 'utf8')) as Partial<CapabilitiesCacheFile>
+    const caps = parsed?.capabilities
     if (
-      !parsed ||
-      parsed.version !== CAPABILITIES_CACHE_VERSION ||
+      parsed?.version !== CAPABILITIES_CACHE_VERSION ||
       !parsed.fingerprint ||
-      !parsed.capabilities ||
-      !isCacheableCapabilities(parsed.capabilities)
+      !caps ||
+      !isCacheableCapabilities(caps)
     ) {
       return null
     }
-    const caps = parsed.capabilities
     // If a bundled binary exists now, the cache must point to that exact bundled path
     if (bundledPaths.ffmpegPath && caps.ffmpegPath !== bundledPaths.ffmpegPath) return null
     if (bundledPaths.ffprobePath && caps.ffprobePath !== bundledPaths.ffprobePath) return null
     if (bundledPaths.whisperPath !== caps.whisperPath) return null
     if (bundledPaths.vadCliPath !== caps.vadCliPath) return null
 
-    const currentFp = buildCapabilitiesFingerprint({
-      ffmpegPath: caps.ffmpegPath,
-      ffprobePath: caps.ffprobePath,
-      whisperPath: caps.whisperPath,
-      vadCliPath: caps.vadCliPath
-    })
-    if (!currentFp.ffmpeg || !currentFp.ffprobe) return null
-    if (!fingerprintsMatch(parsed.fingerprint, currentFp)) return null
+    const currentFp = buildFingerprint(caps)
+    if (!currentFp.ffmpeg || !currentFp.ffprobe || !fingerprintsMatch(parsed.fingerprint, currentFp)) {
+      return null
+    }
     return caps
   } catch {
     return null
   }
 }
 
-export function writeCachedCapabilities(
-  userDataPath: string | undefined,
-  caps: EngineCapabilities
-): void {
+export function writeCachedCapabilities(userDataPath: string | undefined, caps: EngineCapabilities): void {
   if (!userDataPath || !isCacheableCapabilities(caps)) return
   try {
-    mkdirSync(userDataPath, { recursive: true })
-    const cachePath = getCapabilitiesCachePath(userDataPath)
-    const tmpPath = `${cachePath}.tmp`
     const payload: CapabilitiesCacheFile = {
       version: CAPABILITIES_CACHE_VERSION,
-      fingerprint: buildCapabilitiesFingerprint({
-        ffmpegPath: caps.ffmpegPath,
-        ffprobePath: caps.ffprobePath,
-        whisperPath: caps.whisperPath,
-        vadCliPath: caps.vadCliPath
-      }),
+      fingerprint: buildFingerprint(caps),
       capabilities: caps
     }
-    writeFileSync(tmpPath, JSON.stringify(payload), 'utf8')
-    renameSync(tmpPath, cachePath)
+    writeAtomicSync(getCapabilitiesCachePath(userDataPath), JSON.stringify(payload))
   } catch {
     // Best-effort cache write
   }
 }
 
 export function invalidateCapabilitiesCache(userDataPath?: string): void {
-  if (!userDataPath) return
-  try {
-    const cachePath = getCapabilitiesCachePath(userDataPath)
-    if (existsSync(cachePath)) unlinkSync(cachePath)
-  } catch {
-    // Best-effort invalidation
-  }
+  if (userDataPath) safeUnlink(getCapabilitiesCachePath(userDataPath))
 }

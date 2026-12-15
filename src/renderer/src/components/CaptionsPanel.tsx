@@ -21,14 +21,16 @@ import { formatCompactDuration } from '@shared/timecode'
 import { cn } from '@renderer/lib/cn'
 import type { PlaybackClock } from '@renderer/lib/playbackClock'
 import { HairlineSlider } from './HairlineSlider'
+import { JobProgressBar, optionPill } from './StatusPrimitives'
 import { TranscriptEditor } from './TranscriptEditor'
 
-const LANGUAGE_OPTIONS: ReadonlyArray<{ value: CaptionLanguage; label: string }> =
-  CAPTION_LANGUAGE_OPTIONS
-
-const models = Object.values(SPEECH_MODELS).map(model => ({
-  ...model, size: Math.round(model.sizeBytes / 1_000_000)
+const models = Object.values(SPEECH_MODELS).map((model) => ({
+  ...model,
+  size: Math.round(model.sizeBytes / 1_000_000)
 }))
+
+const selectClass =
+  'h-7 w-full min-w-0 max-w-full rounded border border-[var(--border-hairline)] bg-[var(--surface-raised)] px-2 text-[12px] text-[var(--text-primary)] outline-none focus:border-[var(--accent)]'
 
 interface CaptionsPanelProps {
   capabilities: EngineCapabilities | null
@@ -69,51 +71,19 @@ interface CaptionsPanelProps {
 }
 
 export const CaptionsPanel = memo(function CaptionsPanel({
-  capabilities,
-  layoutMode,
-  audioTracks,
-  audioAnalysis,
-  captionSourceIndex,
-  captionLanguage,
-  activeModelId,
-  captionDoc,
-  autoCaptions,
-  onAutoCaptionsChange,
-  captionStyle,
-  replacedEditsNote,
-  trimOutsideTranscript,
-  trim,
-  playbackClock,
-  isPlaying,
-  modelDownloadProgress,
-  modelDownloadError,
-  transcribeProgress,
-  transcribeError,
-  onDownloadModel,
-  onCancelJob,
-  onSelectModel,
-  onSelectLanguage,
-  onSelectCaptionSource,
-  preparing,
-  onRetranscribe,
-  onStyleLiveChange,
-  onStyleCommit,
-  onSeek,
-  onPauseForEdit,
-  onEditWord,
-  onToggleDeleteWord,
-  onMergeWordWithNext,
-  onSplitWord
+  capabilities, layoutMode, audioTracks, audioAnalysis, captionSourceIndex, captionLanguage,
+  activeModelId, captionDoc, autoCaptions, onAutoCaptionsChange, captionStyle, replacedEditsNote,
+  trimOutsideTranscript, trim, playbackClock, isPlaying, modelDownloadProgress, modelDownloadError,
+  transcribeProgress, transcribeError, onDownloadModel, onCancelJob, onSelectModel, onSelectLanguage,
+  onSelectCaptionSource, preparing, onRetranscribe, onStyleLiveChange, onStyleCommit,
+  onSeek, onPauseForEdit, onEditWord, onToggleDeleteWord, onMergeWordWithNext, onSplitWord
 }: CaptionsPanelProps) {
   const [view, setView] = useState<'Transcript' | 'Style' | 'Speech'>('Transcript')
 
   const installedModels = capabilities?.installedModels ?? []
-  const hasAnyModel = installedModels.length > 0
-  const whisperFound = capabilities?.whisperFound ?? false
-  const hasAudio = audioTracks.length > 0
   const defaultPositionY = layoutMode === 'split' ? 0.62 : 0.72
 
-  if (!hasAudio) {
+  if (audioTracks.length === 0) {
     return (
       <div className="flex flex-1 flex-col items-center justify-center p-4 text-center">
         <Subtitles className="size-5 text-[var(--text-muted)]" strokeWidth={1.5} />
@@ -124,12 +94,10 @@ export const CaptionsPanel = memo(function CaptionsPanel({
     )
   }
 
-  if (!whisperFound) {
+  if (!capabilities?.whisperFound) {
     return (
       <div className="flex flex-col gap-2 rounded-md border border-[var(--border-hairline)] bg-[var(--surface-backdrop)] p-3">
-        <div className="text-[13px] font-medium text-[var(--text-primary)]">
-          Speech engine not available
-        </div>
+        <div className="text-[13px] font-medium text-[var(--text-primary)]">Speech engine not available</div>
         <p className="text-pretty text-[12px] text-[var(--text-secondary)]">
           Local speech engine files are missing from this installation. Reinstall Clip2Short to enable offline auto-captions.
         </p>
@@ -137,13 +105,11 @@ export const CaptionsPanel = memo(function CaptionsPanel({
     )
   }
 
-  if (!hasAnyModel) {
+  if (installedModels.length === 0) {
     return (
       <div className="flex min-h-0 flex-col gap-3 overflow-y-auto rounded-md border border-[var(--border-hairline)] bg-[var(--surface-backdrop)] p-3">
         <div>
-          <div className="text-[13px] font-medium text-[var(--text-primary)]">
-            Optional captions
-          </div>
+          <div className="text-[13px] font-medium text-[var(--text-primary)]">Optional captions</div>
           <p className="mt-1 text-pretty text-[12px] text-[var(--text-secondary)]">
             Start with Small for a shorter download. Try Turbo if Small misses words.
             Either model transcribes this selection on your PC. Your recording stays here.
@@ -152,40 +118,27 @@ export const CaptionsPanel = memo(function CaptionsPanel({
 
         {modelDownloadProgress ? (
           <div className="flex flex-col gap-1.5">
-            <div className="flex min-w-0 items-center justify-between gap-2 text-[12px]">
-              <span className="min-w-0 truncate text-[var(--text-primary)]">
-                {modelDownloadProgress.stage}
-              </span>
-              <span className="shrink-0 tabular-nums text-[var(--text-secondary)]">
-                {Math.max(0, Math.min(100, Math.round(modelDownloadProgress.percent)))}%
-              </span>
-            </div>
-            <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--surface-base)]">
-              <div
-                className="h-full bg-[var(--accent)]"
-                style={{
-                  width: `${Math.max(4, Math.min(100, modelDownloadProgress.percent))}%`
-                }}
-              />
-            </div>
-            <div className="flex justify-end">
-              <button
-                type="button"
-                onClick={() => onCancelJob(modelDownloadProgress.jobId)}
-                className="text-[12px] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-              >
-                Cancel
-              </button>
-            </div>
+            <JobProgressBar
+              progress={modelDownloadProgress}
+              onCancel={onCancelJob}
+              trackClassName="h-1.5 bg-[var(--surface-base)]"
+              cancelWrapClassName="flex justify-end"
+            />
           </div>
         ) : (
           <div className="flex flex-col gap-1.5">
-            {models.map(model => (
-              <button key={model.id} type="button" onClick={() => onDownloadModel(model.id)}
-                className={cn('pressable inline-flex h-8 w-full items-center justify-center gap-1.5 rounded border px-3 text-[12px]',
+            {models.map((model) => (
+              <button
+                key={model.id}
+                type="button"
+                onClick={() => onDownloadModel(model.id)}
+                className={cn(
+                  'pressable inline-flex h-8 w-full items-center justify-center gap-1.5 rounded border px-3 text-[12px]',
                   model.id === 'small-q5_1'
                     ? 'border-[var(--border-strong)] bg-[var(--surface-raised)] font-medium text-[var(--text-primary)] hover:bg-[var(--surface-hover)]'
-                    : 'border-[var(--border-hairline)] text-[var(--text-secondary)] hover:bg-[var(--surface-raised)] hover:text-[var(--text-primary)]')}>
+                    : 'border-[var(--border-hairline)] text-[var(--text-secondary)] hover:bg-[var(--surface-raised)] hover:text-[var(--text-primary)]'
+                )}
+              >
                 <Download className="size-3.5" strokeWidth={1.5} />
                 <span>Download {model.label} ({model.size} MB)</span>
               </button>
@@ -202,50 +155,81 @@ export const CaptionsPanel = memo(function CaptionsPanel({
     )
   }
 
+  const activeJob = modelDownloadProgress ?? transcribeProgress
   const isDownloading = modelDownloadProgress !== null
   const isTranscribing = transcribeProgress !== null
+  const busy = preparing || isDownloading || isTranscribing
+  const trackLabel = (t: AudioTrackInfo) => {
+    const role = audioAnalysis?.find((a) => a.audioIndex === t.audioIndex)?.role
+    return t.title + (role === 'mic' ? ' (Mic)' : role === 'master' ? ' (Master)' : '')
+  }
+  const activeTrack = audioTracks.find((t) => t.audioIndex === captionSourceIndex)
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto overflow-x-hidden">
       <div className="shrink-0 text-[12px] text-[var(--text-primary)]">
         <div className="flex min-h-7 items-center justify-between gap-1">
           <label className="flex min-h-7 items-center gap-2">
-            <input type="checkbox" className="size-4 accent-[var(--accent)]" checked={captionStyle.enabled}
-              onChange={e => onStyleCommit({ ...captionStyle, enabled: e.target.checked })} />
+            <input
+              type="checkbox"
+              className="size-4 accent-[var(--accent)]"
+              checked={captionStyle.enabled}
+              onChange={(e) => onStyleCommit({ ...captionStyle, enabled: e.target.checked })}
+            />
             Include in this Short
           </label>
-          <button type="button" disabled={preparing || isTranscribing || isDownloading}
-            onClick={onRetranscribe} title="Transcribe the current selection"
-            className="inline-flex h-7 items-center gap-1 rounded border border-[var(--border-hairline)] px-2 text-[var(--text-secondary)] hover:bg-[var(--surface-raised)] disabled:opacity-45">
+          <button
+            type="button"
+            disabled={busy}
+            onClick={onRetranscribe}
+            title="Transcribe the current selection"
+            className="inline-flex h-7 items-center gap-1 rounded border border-[var(--border-hairline)] px-2 text-[var(--text-secondary)] hover:bg-[var(--surface-raised)] disabled:opacity-45"
+          >
             <RefreshCw className="size-3" strokeWidth={1.5} />
             {captionDoc ? 'Re-run' : 'Transcribe'}
           </button>
         </div>
-        <label className="flex min-h-7 items-center gap-2 text-[var(--text-secondary)]"
-          title="Generate and include captions for new recordings and Add Short. Drafts and duplicates keep their own settings.">
-          <input type="checkbox" className="size-4 accent-[var(--accent)]" checked={autoCaptions}
-            onChange={e => onAutoCaptionsChange(e.target.checked)} />
+        <label
+          className="flex min-h-7 items-center gap-2 text-[var(--text-secondary)]"
+          title="Generate and include captions for new recordings and Add Short. Drafts and duplicates keep their own settings."
+        >
+          <input
+            type="checkbox"
+            className="size-4 accent-[var(--accent)]"
+            checked={autoCaptions}
+            onChange={(e) => onAutoCaptionsChange(e.target.checked)}
+          />
           Auto-caption new clips and Shorts
         </label>
       </div>
-      <div role="tablist" aria-label="Caption tools" onKeyDown={navigateOptions}
-        className="grid h-8 shrink-0 grid-cols-3 rounded border border-[var(--border-hairline)] bg-[var(--surface-backdrop)] p-0.5">
-        {(['Transcript', 'Style', 'Speech'] as const).map(tool => (
-          <button key={tool} type="button" role="tab" aria-selected={view === tool} tabIndex={view === tool ? 0 : -1}
+      <div
+        role="tablist"
+        aria-label="Caption tools"
+        onKeyDown={navigateOptions}
+        className="grid h-8 shrink-0 grid-cols-3 rounded border border-[var(--border-hairline)] bg-[var(--surface-backdrop)] p-0.5"
+      >
+        {(['Transcript', 'Style', 'Speech'] as const).map((tool) => (
+          <button
+            key={tool}
+            type="button"
+            role="tab"
+            aria-selected={view === tool}
+            tabIndex={view === tool ? 0 : -1}
             onClick={() => setView(tool)}
-            className={cn('rounded text-[12px]', view === tool
-              ? 'bg-[var(--surface-raised)] text-[var(--text-primary)]'
-              : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]')}>
+            className={cn(
+              'rounded text-[12px]',
+              view === tool
+                ? 'bg-[var(--surface-raised)] text-[var(--text-primary)]'
+                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+            )}
+          >
             {tool}
           </button>
         ))}
       </div>
 
       {replacedEditsNote && (
-        <p
-          role="status"
-          className="shrink-0 rounded border border-[var(--border-hairline)] bg-[var(--surface-backdrop)] px-2 py-1.5 text-pretty text-[12px] text-[var(--text-secondary)]"
-        >
+        <p role="status" className="shrink-0 rounded border border-[var(--border-hairline)] bg-[var(--surface-backdrop)] px-2 py-1.5 text-pretty text-[12px] text-[var(--text-secondary)]">
           New captions replaced your text edits. Press Ctrl+Z to get them back.
         </p>
       )}
@@ -263,46 +247,22 @@ export const CaptionsPanel = memo(function CaptionsPanel({
             type="button"
             disabled={preparing}
             onClick={onRetranscribe}
-            className="pressable shrink-0 rounded disabled:opacity-45 bg-[var(--surface-raised)] px-2 py-0.5 font-medium text-[var(--text-primary)] hover:bg-[var(--surface-hover)]"
+            className="pressable shrink-0 rounded bg-[var(--surface-raised)] px-2 py-0.5 font-medium text-[var(--text-primary)] hover:bg-[var(--surface-hover)] disabled:opacity-45"
           >
             Transcribe trim
           </button>
         </div>
       )}
 
-      {/* Active download or transcription progress */}
-      {(modelDownloadProgress || transcribeProgress) && (
+      {activeJob && (
         <div className="rounded-md border border-[var(--border-hairline)] bg-[var(--surface-backdrop)] p-2.5">
-          {(() => {
-            const active = modelDownloadProgress ?? transcribeProgress!
-            const pct = Math.max(0, Math.min(100, Math.round(active.percent)))
-            return (
-              <>
-                <div className="flex min-w-0 items-center justify-between gap-2 text-[12px]">
-                  <span className="min-w-0 truncate text-[var(--text-primary)]">{active.stage}</span>
-                  <span className="shrink-0 tabular-nums text-[var(--text-secondary)]">
-                    {pct}%
-                    {active.etaSec !== null && active.etaSec > 0 ? ` (${active.etaSec}s)` : ''}
-                  </span>
-                </div>
-                <div className="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-[var(--surface-base)]">
-                  <div
-                    className="h-full bg-[var(--accent)]"
-                    style={{ width: `${Math.max(4, pct)}%` }}
-                  />
-                </div>
-                <div className="mt-1.5 flex justify-end">
-                  <button
-                    type="button"
-                    onClick={() => onCancelJob(active.jobId)}
-                    className="text-[12px] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-                  >
-                    Cancel
-                  </button>
-                </div>
-              </>
-            )
-          })()}
+          <JobProgressBar
+            progress={activeJob}
+            onCancel={onCancelJob}
+            etaSuffix="s"
+            trackClassName="mt-1.5 h-1 bg-[var(--surface-base)]"
+            cancelWrapClassName="mt-1.5 flex justify-end"
+          />
         </div>
       )}
 
@@ -320,14 +280,12 @@ export const CaptionsPanel = memo(function CaptionsPanel({
             <label className="flex min-w-0 flex-col gap-1">
               <span className="text-[12px] text-[var(--text-muted)]">Language</span>
               <select
-                disabled={preparing || isDownloading || isTranscribing}
+                disabled={busy}
                 value={captionLanguage}
-                onChange={(e) => {
-                  onSelectLanguage(e.target.value as CaptionLanguage)
-                }}
-                className="h-7 w-full min-w-0 rounded border border-[var(--border-hairline)] bg-[var(--surface-raised)] px-2 text-[12px] text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
+                onChange={(e) => onSelectLanguage(e.target.value as CaptionLanguage)}
+                className={selectClass}
               >
-                {LANGUAGE_OPTIONS.map((opt) => (
+                {CAPTION_LANGUAGE_OPTIONS.map((opt) => (
                   <option key={opt.value} value={opt.value}>
                     {opt.value === 'auto' ? 'Detect language' : opt.label}
                   </option>
@@ -338,16 +296,23 @@ export const CaptionsPanel = memo(function CaptionsPanel({
             <div className="flex flex-col gap-1 text-[12px] text-[var(--text-muted)]">
               <span>Speech model</span>
               <div className="grid grid-cols-2 gap-1.5">
-                {models.map(model => {
+                {models.map((model) => {
                   const installed = installedModels.includes(model.id)
                   const active = activeModelId === model.id && installed
                   return (
-                    <button type="button" key={model.id} aria-pressed={active}
-                      disabled={preparing || isDownloading || isTranscribing}
+                    <button
+                      type="button"
+                      key={model.id}
+                      aria-pressed={active}
+                      disabled={busy}
                       onClick={() => onSelectModel(model.id)}
-                      className={cn('flex min-h-8 items-center justify-center gap-1 rounded border tabular-nums disabled:opacity-45',
-                        active ? 'border-[var(--accent)] bg-[var(--surface-raised)] text-[var(--text-primary)]'
-                          : 'border-[var(--border-hairline)] text-[var(--text-secondary)] hover:bg-[var(--surface-hover)]')}>
+                      className={cn(
+                        'flex min-h-8 items-center justify-center gap-1 rounded border tabular-nums disabled:opacity-45',
+                        active
+                          ? 'border-[var(--accent)] bg-[var(--surface-raised)] text-[var(--text-primary)]'
+                          : 'border-[var(--border-hairline)] text-[var(--text-secondary)] hover:bg-[var(--surface-hover)]'
+                      )}
+                    >
                       {!installed && <Download className="size-3.5" strokeWidth={1.5} />}
                       {model.label}{!installed && ' ' + model.size + ' MB'}
                     </button>
@@ -356,37 +321,24 @@ export const CaptionsPanel = memo(function CaptionsPanel({
               </div>
             </div>
           </div>
-          {audioTracks.length >= 2 && (() => {
-            const activeTrack = audioTracks.find((t) => t.audioIndex === captionSourceIndex)
-            const activeRole = audioAnalysis?.find((a) => a.audioIndex === captionSourceIndex)?.role
-            const activeTag = activeRole === 'mic' ? ' (Mic)' : activeRole === 'master' ? ' (Master)' : ''
-            const activeTitle = activeTrack ? `${activeTrack.title}${activeTag}` : undefined
-            return (
-              <label className="flex min-w-0 flex-col gap-1">
-                <span className="text-[12px] text-[var(--text-muted)]">Speech track</span>
-                <select
-                  disabled={preparing || isDownloading || isTranscribing}
-                  value={captionSourceIndex}
-                  title={activeTitle}
-                  onChange={(e) => {
-                    onSelectCaptionSource(Number(e.target.value))
-                  }}
-                  className="h-7 w-full min-w-0 max-w-full rounded border border-[var(--border-hairline)] bg-[var(--surface-raised)] px-2 text-[12px] text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
-                >
-                  {audioTracks.map((t) => {
-                    const role = audioAnalysis?.find((a) => a.audioIndex === t.audioIndex)?.role
-                    const tag = role === 'mic' ? ' (Mic)' : role === 'master' ? ' (Master)' : ''
-                    return (
-                      <option key={t.audioIndex} value={t.audioIndex}>
-                        {t.title}
-                        {tag}
-                      </option>
-                    )
-                  })}
-                </select>
-              </label>
-            )
-          })()}
+          {audioTracks.length >= 2 && (
+            <label className="flex min-w-0 flex-col gap-1">
+              <span className="text-[12px] text-[var(--text-muted)]">Speech track</span>
+              <select
+                disabled={busy}
+                value={captionSourceIndex}
+                title={activeTrack ? trackLabel(activeTrack) : undefined}
+                onChange={(e) => onSelectCaptionSource(Number(e.target.value))}
+                className={selectClass}
+              >
+                {audioTracks.map((t) => (
+                  <option key={t.audioIndex} value={t.audioIndex}>
+                    {trackLabel(t)}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
           <p className="text-pretty text-[12px] text-[var(--text-secondary)]">
             Clip2Short listens for the language unless you pick one. Changing the language or model
             transcribes this selection again on your PC. A download starts only if the button shows a size.
@@ -405,25 +357,20 @@ export const CaptionsPanel = memo(function CaptionsPanel({
                   key={id}
                   aria-pressed={active}
                   type="button"
-                  onClick={() =>
-                    onStyleCommit({
-                      ...captionStyle,
-                      styleId: id,
-                      highlightColor: meta.defaultHighlight
-                    })
-                  }
-                  className={cn(
-                    'h-8 rounded border text-[15px]',
-                    active
-                      ? 'border-[var(--accent)] bg-[var(--surface-raised)] text-[var(--text-primary)]'
-                      : 'border-[var(--border-hairline)] text-[var(--text-secondary)] hover:bg-[var(--surface-raised)]'
-                  )}
+                  onClick={() => onStyleCommit({ ...captionStyle, styleId: id, highlightColor: meta.defaultHighlight })}
+                  className={cn('h-8 rounded border text-[15px]', optionPill(active))}
                 >
-                  <span style={{
-                    fontFamily: meta.fontFamily, fontWeight: meta.fontWeight,
-                    color: id === 'pill' ? undefined : meta.defaultHighlight,
-                    backgroundColor: id === 'pill' ? meta.defaultHighlight : undefined
-                  }} className="rounded px-1 text-[var(--text-primary)]">{meta.label}</span>
+                  <span
+                    style={{
+                      fontFamily: meta.fontFamily,
+                      fontWeight: meta.fontWeight,
+                      color: id === 'pill' ? undefined : meta.defaultHighlight,
+                      backgroundColor: id === 'pill' ? meta.defaultHighlight : undefined
+                    }}
+                    className="rounded px-1 text-[var(--text-primary)]"
+                  >
+                    {meta.label}
+                  </span>
                 </button>
               )
             })}
@@ -433,8 +380,7 @@ export const CaptionsPanel = memo(function CaptionsPanel({
             <span className="text-[12px] text-[var(--text-secondary)]">Highlight</span>
             <div className="flex items-center gap-1.5">
               {CAPTION_HIGHLIGHT_PRESETS.map((swatch) => {
-                const selected =
-                  captionStyle.highlightColor.toLowerCase() === swatch.color.toLowerCase()
+                const selected = captionStyle.highlightColor.toLowerCase() === swatch.color.toLowerCase()
                 return (
                   <button
                     key={swatch.color}
@@ -490,12 +436,7 @@ export const CaptionsPanel = memo(function CaptionsPanel({
                   aria-pressed={captionStyle.maxWordsPerCue === count}
                   type="button"
                   onClick={() => onStyleCommit({ ...captionStyle, maxWordsPerCue: count })}
-                  className={cn(
-                    'pressable h-6 w-7 rounded border text-[12px] tabular-nums',
-                    captionStyle.maxWordsPerCue === count
-                      ? 'border-[var(--accent)] bg-[var(--surface-raised)] text-[var(--text-primary)]'
-                      : 'border-[var(--border-hairline)] text-[var(--text-secondary)] hover:bg-[var(--surface-raised)]'
-                  )}
+                  className={cn('pressable h-6 w-7 rounded border text-[12px] tabular-nums', optionPill(captionStyle.maxWordsPerCue === count))}
                 >
                   {count}
                 </button>
@@ -508,12 +449,7 @@ export const CaptionsPanel = memo(function CaptionsPanel({
               aria-pressed={captionStyle.uppercase}
               title="All caps"
               onClick={() => onStyleCommit({ ...captionStyle, uppercase: !captionStyle.uppercase })}
-              className={cn(
-                'pressable h-6 rounded border px-2 text-[12px] font-medium',
-                captionStyle.uppercase
-                  ? 'border-[var(--accent)] bg-[var(--surface-raised)] text-[var(--text-primary)]'
-                  : 'border-[var(--border-hairline)] text-[var(--text-secondary)] hover:bg-[var(--surface-raised)]'
-              )}
+              className={cn('pressable h-6 rounded border px-2 text-[12px] font-medium', optionPill(captionStyle.uppercase))}
             >
               All caps
             </button>

@@ -1,5 +1,5 @@
-export const PROXY_CACHE_MAX_BYTES = 2 * 1024 * 1024 * 1024 // 2 GB
-export const STALE_PART_AGE_MS = 30 * 60 * 1000 // 30 minutes
+export const PROXY_CACHE_MAX_BYTES = 2 * 1024 * 1024 * 1024
+const STALE_PART_AGE_MS = 30 * 60 * 1000
 
 export interface CachedFileEntry {
   path: string
@@ -24,8 +24,7 @@ export function selectProxyFilesToEvict(
   const kept: CachedFileEntry[] = []
 
   for (const entry of entries) {
-    const isProtected = normalizedProtected.has(entry.path.toLowerCase())
-    if (!isProtected && entry.isPartFile && nowMs - entry.mtimeMs >= stalePartAgeMs) {
+    if (entry.isPartFile && !normalizedProtected.has(entry.path.toLowerCase()) && nowMs - entry.mtimeMs >= stalePartAgeMs) {
       toEvict.push(entry.path)
     } else {
       kept.push(entry)

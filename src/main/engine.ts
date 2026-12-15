@@ -1,5 +1,3 @@
-import { SpeechCache, audioKey, transcriptKey } from './speech-cache'
-import { outputDuration, parseSpeechSegments } from '@shared/pauses'
 import { createHash, randomUUID } from 'node:crypto'
 import {
   accessSync,
@@ -16,7 +14,6 @@ import {
   writeFileSync
 } from 'node:fs'
 import { constants as osConstants, setPriority, tmpdir } from 'node:os'
-import { publishShort, outputCandidates } from './short-output'
 import { basename, dirname, join } from 'node:path'
 import { spawn, execFile, type ChildProcess } from 'node:child_process'
 import {
@@ -48,19 +45,11 @@ import {
 } from '@shared/ffmpeg-args'
 import {
   PROXY_CACHE_MAX_BYTES,
-  isTransientRenameError,
   selectProxyFilesToEvict,
   type CachedFileEntry
 } from '@shared/proxy-cache'
-import {
-  COPY_BYTE_LIMIT,
-  hasSeekableCadence,
-  previewCopyTiming,
-  type CopyTiming,
-  type PreviewStream
-} from './preview-copy'
-import { parsePictureDuration } from './thumbnail-cache'
-import { OUTPUT_WIDTH } from '@shared/layout'
+import { OUTPUT_WIDTH, clamp } from '@shared/layout'
+import { outputDuration, parseSpeechSegments } from '@shared/pauses'
 import {
   classifyObsAudioTracks,
   computeCrossCorrelationSnr,
@@ -69,6 +58,16 @@ import {
 } from '@shared/audio-analysis'
 import { parseWhisperJsonBytes } from '@shared/captions'
 import { isGpuRelatedWhisperError } from '@shared/whisper-devices'
+import {
+  COPY_BYTE_LIMIT,
+  hasSeekableCadence,
+  previewCopyTiming,
+  type CopyTiming,
+  type PreviewStream
+} from './preview-copy'
+import { parsePictureDuration } from './thumbnail-cache'
+import { SpeechCache, audioKey, transcriptKey } from './speech-cache'
+import { publishShort, outputCandidates } from './short-output'
 import { detectEngineCapabilities, resolveBundledFfmpegBinary } from './ffmpeg-locator'
 import {
   WHISPER_MODELS,
@@ -83,63 +82,30 @@ import {
   readCachedCapabilities,
   writeCachedCapabilities
 } from './capabilities-cache'
+import { errorMessage, estimateEtaSec, renameWithRetry, safeUnlink } from './fs-utils'
 
-type EngineRequest =
-  | {
-      id: string
-      type: 'capabilities'
-      refresh?: boolean | 'models'
-      resourcesPath?: string
-      userDataPath?: string
-    }
-  | {
-      id: string
-      type: 'import'
-      jobId: string
-      filePath: string
-      resourcesPath?: string
-      userDataPath?: string
-    }
-  | {
-      id: string
-      type: 'detect-speech'
-      jobId: string
-      request: SpeechRequest
-      resourcesPath?: string
-      userDataPath?: string
-    }
-  | {
-      id: string
-      type: 'transcribe'
-      jobId: string
-      request: TranscribeRequest
-      resourcesPath?: string
-      userDataPath?: string
-    }
-  | {
-      id: string
-      type: 'export'
-      jobId: string
-      request: ExportRequest
-      captionOverlay?: CaptionOverlaySpec
-      captionTotalFrames?: number
-      encoderOverride?: VideoEncoderId
-      resourcesPath?: string
-      userDataPath?: string
-    }
-  | {
-      id: string
-      type: 'thumb'
-      jobId: string
-      filePath: string
-      resourcesPath?: string
-      userDataPath?: string
-    }
-  | { id: string; type: 'open-clip'; clipId: string | null }
-  | { id: string; type: 'invalidate-capabilities'; userDataPath?: string }
-  | { id: string; type: 'cancel'; jobId: string }
-  | { id: string; type: 'fail-job'; jobId: string; reason: string }
-  | { id: string; type: 'shutdown' }
+type RequestBase = { id: string; resourcesPath?: string; userDataPath?: string }
+
+type EngineRequest = RequestBase &
+  (
+    | { type: 'capabilities'; refresh?: 'models' }
+    | { type: 'import'; jobId: string; filePath: string }
+    | { type: 'thumb'; jobId: string; filePath: string }
+    | { type: 'detect-speech'; jobId: string; request: SpeechRequest }
+    | { type: 'transcribe'; jobId: string; request: TranscribeRequest }
+    | {
+        type: 'export'
+        jobId: string
+        request: ExportRequest
+        captionOverlay?: CaptionOverlaySpec
+        encoderOverride?: VideoEncoderId
+      }
+    | { type: 'open-clip'; clipId: string | null }
+    | { type: 'invalidate-capabilities' }
+    | { type: 'cancel'; jobId: string }
+    | { type: 'fail-job'; jobId: string; reason: string }
+    | { type: 'shutdown' }
+  )
 
 interface ProbedClip extends ClipMetadata {
   copyTiming?: CopyTiming
@@ -150,7 +116,7 @@ interface FfprobeStream extends PreviewStream {
   codec_type?: string
   channels?: number
   sample_rate?: string
-  tags?: { title?: string; language?: string }
+  tags?: { title?: string }
 }
 
 interface FfprobeOutput {
@@ -166,6 +132,12 @@ interface UtilityPortLike {
   on(event: 'close', listener: () => void): void
 }
 
+interface CaptionMsg {
+  type: string
+  bytes?: Uint8Array
+  message?: string
+}
+
 let cachedCaps: EngineCapabilities | null = null
 let activeImportJobId: string | null = null
 const activeChildren = new Map<string, ChildProcess>()
@@ -175,14 +147,53 @@ const cancelledJobs = new Set<string>()
 const stoppedJobs = new Set<string>()
 /** Library pictures: run below normal priority so they never slow down the clip being edited */
 const lowPriorityJobs = new Set<string>()
+/** Jobs stopped because something broke (not by the user), with the message to show instead of "cancelled" */
+const jobFailureReasons = new Map<string, string>()
+/** Partial export files being written, by job (deleted on shutdown, and reserved as output names) */
+const activeExportParts = new Map<string, string>()
 /** Cache file prefix (clip id) of the clip open in the editor, whose files must not be evicted */
 let openClipId: string | null = null
+
+const speechCache = new SpeechCache()
+
+function killProc(proc: ChildProcess): void {
+  try {
+    proc.kill('SIGKILL')
+  } catch {
+    // Already exited
+  }
+}
+
+function appendTail(buf: string, text: string, max = 8000): string {
+  const next = buf + text
+  return next.length > max ? next.slice(-max) : next
+}
+
+function formatStderrTail(buf: string): string {
+  return buf.trim().split(/\r?\n/).slice(-4).join(' | ')
+}
+
+function throwIfCancelled(jobId: string): void {
+  if (cancelledJobs.has(jobId)) throw new Error('CANCELLED')
+}
+
+function closeCaptionPort(jobId: string): void {
+  const port = activeCaptionPorts.get(jobId)
+  if (!port) return
+  activeCaptionPorts.delete(jobId)
+  try {
+    port.postMessage({ type: 'abort' })
+    port.close()
+  } catch {
+    // Already closed
+  }
+}
 
 function trackChild(key: string, child: ChildProcess): void {
   activeChildren.set(key, child)
   const rootId = key.split(':')[0]
   if (cancelledJobs.has(rootId)) {
-    child.kill('SIGKILL')
+    killProc(child)
     return
   }
   if (lowPriorityJobs.has(rootId) && child.pid) {
@@ -210,11 +221,6 @@ function execFileTracked(
     trackChild(key, child)
   })
 }
-/** Jobs stopped because something broke (not by the user), with the message to show instead of "cancelled" */
-const jobFailureReasons = new Map<string, string>()
-
-/** Partial export files being written, by job (deleted on shutdown, and reserved as output names) */
-const activeExportParts = new Map<string, string>()
 
 async function unlinkWithRetry(filePath: string, attempts = 5): Promise<void> {
   for (let i = 0; i < attempts; i++) {
@@ -245,23 +251,13 @@ async function shutdownGracefully(): Promise<void> {
     Promise.all(children.map(waitForChildExit)),
     new Promise((r) => setTimeout(r, 2500))
   ])
-  for (const part of activeExportParts.values()) {
-    await unlinkWithRetry(part)
-  }
+  for (const part of activeExportParts.values()) await unlinkWithRetry(part)
   activeExportParts.clear()
 }
 
 function failJob(jobId: string, reason: string): void {
   jobFailureReasons.set(jobId, reason)
   killJobProcesses(jobId)
-}
-
-function safeUnlink(filePath: string): void {
-  try {
-    if (existsSync(filePath)) unlinkSync(filePath)
-  } catch {
-    // Best-effort cleanup
-  }
 }
 
 function touchFileMtime(filePath: string): void {
@@ -271,29 +267,6 @@ function touchFileMtime(filePath: string): void {
   } catch {
     // Best-effort LRU timestamp bump
   }
-}
-
-async function renameWithRetry(
-  src: string,
-  dst: string,
-  maxAttempts = 6,
-  baseDelayMs = 80
-): Promise<void> {
-  let lastErr: unknown
-  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-    try {
-      renameSync(src, dst)
-      return
-    } catch (err) {
-      lastErr = err
-      if (!isTransientRenameError(err) || attempt === maxAttempts) {
-        throw err
-      }
-      const delay = Math.min(800, baseDelayMs * Math.pow(2, attempt - 1))
-      await new Promise((r) => setTimeout(r, delay))
-    }
-  }
-  throw lastErr
 }
 
 function pruneProxyCache(proxyDir: string, protectPaths: Set<string>): void {
@@ -307,18 +280,12 @@ function pruneProxyCache(proxyDir: string, protectPaths: Set<string>): void {
         if (!st.isFile()) continue
         // The open clip's proxy and audio stems all start with its id
         if (openClipId && name.startsWith(openClipId)) protectPaths.add(full)
-        entries.push({
-          path: full,
-          sizeBytes: st.size,
-          mtimeMs: st.mtimeMs,
-          isPartFile: name.includes('.part.')
-        })
+        entries.push({ path: full, sizeBytes: st.size, mtimeMs: st.mtimeMs, isPartFile: name.includes('.part.') })
       } catch {
         // Ignore files disappearing concurrently
       }
     }
-    const victims = selectProxyFilesToEvict(entries, PROXY_CACHE_MAX_BYTES, protectPaths)
-    for (const victim of victims) {
+    for (const victim of selectProxyFilesToEvict(entries, PROXY_CACHE_MAX_BYTES, protectPaths)) {
       safeUnlink(victim)
     }
   } catch {
@@ -328,58 +295,35 @@ function pruneProxyCache(proxyDir: string, protectPaths: Set<string>): void {
 
 function killJobProcesses(jobId: string): void {
   cancelledJobs.add(jobId)
-  const port = activeCaptionPorts.get(jobId)
-  if (port) {
-    try {
-      port.postMessage({ type: 'abort' })
-      port.close()
-    } catch {
-      // Ignore
-    }
-    activeCaptionPorts.delete(jobId)
-  }
-
+  closeCaptionPort(jobId)
   for (const [key, child] of activeChildren) {
     if (key === jobId || key.startsWith(`${jobId}:`)) {
-      try {
-        child.kill('SIGKILL')
-      } catch {
-        // Ignore already exited
-      }
+      killProc(child)
       activeChildren.delete(key)
     }
   }
 }
 
 function killAllChildren(): void {
-  for (const [jobId] of activeCaptionPorts) {
-    killJobProcesses(jobId)
-  }
+  for (const jobId of Array.from(activeCaptionPorts.keys())) killJobProcesses(jobId)
   for (const [key, child] of activeChildren) {
-    const rootId = key.split(':')[0]
-    cancelledJobs.add(rootId)
-    try {
-      child.kill('SIGKILL')
-    } catch {
-      // Ignore already exited
-    }
+    cancelledJobs.add(key.split(':')[0])
+    killProc(child)
     activeChildren.delete(key)
   }
 }
 
-process.on('SIGTERM', () => {
+const stopAndExit = (): void => {
   killAllChildren()
   process.exit(0)
-})
-process.on('SIGINT', () => {
-  killAllChildren()
-  process.exit(0)
-})
+}
+process.on('SIGTERM', stopAndExit)
+process.on('SIGINT', stopAndExit)
+process.on('disconnect', stopAndExit)
+process.on('exit', killAllChildren)
 
 function post(msg: unknown): void {
-  if (process.parentPort) {
-    process.parentPort.postMessage(msg)
-  }
+  process.parentPort?.postMessage(msg)
 }
 
 function sendProgress(progress: JobProgress): void {
@@ -412,24 +356,14 @@ function capsNeedRedetect(caps: EngineCapabilities | null): boolean {
 
 function withFreshModelList(caps: EngineCapabilities, userDataPath?: string, resourcesPath?: string): EngineCapabilities {
   const modelsDir = userDataPath ? getWhisperModelsDir(userDataPath) : undefined
-  const { installedModels, vadModelInstalled } = listInstalledModels(modelsDir, resourcesPath)
-  return {
-    ...caps,
-    installedModels,
-    vadModelInstalled
-  }
+  return { ...caps, ...listInstalledModels(modelsDir, resourcesPath) }
 }
 
 async function ensureCapabilities(
   resourcesPath?: string,
   userDataPath?: string,
-  refresh: boolean | 'models' = false
+  refresh?: 'models'
 ): Promise<EngineCapabilities> {
-  if (refresh === true) {
-    cachedCaps = null
-    invalidateCapabilitiesCache(userDataPath)
-    return detectCapabilitiesOnce(resourcesPath, userDataPath)
-  }
   if (!cachedCaps && userDataPath) {
     const whisperPaths = resolveBundledWhisperPaths(resourcesPath)
     const diskCached = readCachedCapabilities(userDataPath, {
@@ -443,13 +377,9 @@ async function ensureCapabilities(
       return cachedCaps
     }
   }
-  if (capsNeedRedetect(cachedCaps)) {
-    return detectCapabilitiesOnce(resourcesPath, userDataPath)
-  }
+  if (capsNeedRedetect(cachedCaps)) return detectCapabilitiesOnce(resourcesPath, userDataPath)
   if (refresh === 'models') {
-    if (!cachedCaps!.whisperFound) {
-      return detectCapabilitiesOnce(resourcesPath, userDataPath)
-    }
+    if (!cachedCaps!.whisperFound) return detectCapabilitiesOnce(resourcesPath, userDataPath)
     cachedCaps = withFreshModelList(cachedCaps!, userDataPath, resourcesPath)
   }
   return cachedCaps!
@@ -489,7 +419,7 @@ function parseFrameRate(rate?: string): number {
   const num = Number(numStr)
   const den = Number(denStr ?? '1')
   if (!Number.isFinite(num) || !Number.isFinite(den) || den <= 0 || num <= 0) return 30
-  return Math.max(10, Math.min(240, num / den))
+  return clamp(num / den, 10, 240)
 }
 
 function parseOptionalNumber(val?: string): number | undefined {
@@ -498,12 +428,7 @@ function parseOptionalNumber(val?: string): number | undefined {
   return Number.isFinite(num) ? num : undefined
 }
 
-async function probeClip(
-  ffprobePath: string,
-  filePath: string,
-  jobId: string,
-  bytes = 0
-): Promise<ProbedClip> {
+async function probeClip(ffprobePath: string, filePath: string, jobId: string, bytes = 0): Promise<ProbedClip> {
   const { stdout } = await execFileTracked(
     `${jobId}:probe`,
     ffprobePath,
@@ -529,19 +454,15 @@ async function probeClip(
       startTimeSec: parseOptionalNumber(s.start_time)
     }))
 
-  const durationSec = Number(data.format?.duration ?? '0') || 0
-  const fps = parseFrameRate(video.avg_frame_rate !== '0/0' ? video.avg_frame_rate : video.r_frame_rate)
-  const isHdr = video.color_transfer === 'smpte2084' || video.color_transfer === 'arib-std-b67'
-
   return {
     filePath,
     fileName: basename(filePath),
     width: video.width,
     height: video.height,
-    fps,
-    durationSec,
+    fps: parseFrameRate(video.avg_frame_rate !== '0/0' ? video.avg_frame_rate : video.r_frame_rate),
+    durationSec: Number(data.format?.duration ?? '0') || 0,
     videoCodec: video.codec_name ?? 'unknown',
-    isHdr,
+    isHdr: video.color_transfer === 'smpte2084' || video.color_transfer === 'arib-std-b67',
     audioTracks,
     copyTiming: previewCopyTiming(video, bytes),
     videoStartTimeSec: parseOptionalNumber(video.start_time)
@@ -561,20 +482,19 @@ async function readWaveform(path: string, durationSec: number): Promise<number[]
   for await (const chunk of createReadStream(path, { highWaterMark: 65536 })) {
     if (offset >= samples) break
     for (let i = 0; i + 1 < chunk.length && offset < samples; i += 2, offset++) {
-      const bucket = Math.floor(offset * buckets / samples)
+      const bucket = Math.floor((offset * buckets) / samples)
       const value = Math.abs(chunk.readInt16LE(i)) / 32768
       if (value > peaks[bucket]) peaks[bucket] = value
       if (value > max) max = value
     }
   }
-  return peaks.map((value) => Math.max(0.06, Math.round(value / max * 1000) / 1000))
+  return peaks.map((value) => Math.max(0.06, Math.round((value / max) * 1000) / 1000))
 }
 
 function runAudioPass(jobId: string, ffmpeg: string, input: string, outputs: string[]): Promise<void> {
   const key = jobId + ':prevaudio'
   return new Promise((resolve, reject) => {
-    const proc = spawn(ffmpeg, ['-y', '-hide_banner', '-loglevel', 'error', '-i', input, ...outputs],
-      { stdio: 'ignore' })
+    const proc = spawn(ffmpeg, ['-y', '-hide_banner', '-loglevel', 'error', '-i', input, ...outputs], { stdio: 'ignore' })
     trackChild(key, proc)
     proc.on('error', reject)
     proc.on('close', (code) => {
@@ -591,7 +511,7 @@ async function prepareImportAudio(
 ) {
   const tracks = metadata.audioTracks
   const multi = tracks.length > 1
-  const duration = Math.min(45, Math.max(2, metadata.durationSec || 30))
+  const duration = clamp(metadata.durationSec || 30, 2, 45)
   const waveformsByTrack: Record<number, number[]> = cached?.waveformsByTrack ?? {}
   if (!tracks.length) waveformsByTrack[0] = Array.from({ length: 240 }, () => 0.08)
   const wavs = new Map<number, string>()
@@ -607,21 +527,18 @@ async function prepareImportAudio(
     return { track, stem, part: temp + '.m4a', missing, wave, wav }
   })
   const paths = multi ? plan.map((item) => item.stem) : []
-  function outputsFor(item: typeof plan[number], allowCopy: boolean): string[] {
+
+  const outputsFor = (item: (typeof plan)[number], allowCopy: boolean): string[] => {
     const { track, part, missing, wave, wav } = item
     const map = ['-map', `0:a:${track.audioIndex}`]
     const args: string[] = []
     if (missing) args.push(...map, ...previewStemFlags(track, allowCopy), '-movflags', '+faststart', part)
-    if (wave) args.push(...map, '-af', 'aresample=async=1:first_pts=0',
-      '-ac', '1', '-ar', '4000', '-f', 's16le', wave)
-    if (wav) {
-      args.push(...map, '-t', duration.toFixed(3), '-af', 'aresample=async=1:first_pts=0',
-        '-ac', '1', '-ar', '16000', '-c:a', 'pcm_s16le', wav)
-    }
+    if (wave) args.push(...map, '-af', 'aresample=async=1:first_pts=0', '-ac', '1', '-ar', '4000', '-f', 's16le', wave)
+    if (wav) args.push(...map, '-t', duration.toFixed(3), '-af', 'aresample=async=1:first_pts=0', '-ac', '1', '-ar', '16000', '-c:a', 'pcm_s16le', wav)
     return args
   }
 
-  function cleanup(item: typeof plan[number]): void {
+  const cleanup = (item: (typeof plan)[number]): void => {
     if (item.wave) safeUnlink(item.wave)
     if (item.wav) safeUnlink(item.wav)
     if (item.missing) safeUnlink(item.part)
@@ -639,16 +556,15 @@ async function prepareImportAudio(
           cleanup(item)
           const retry = outputsFor(item, false)
           if (retry.length) {
-            await runAudioPass(jobId, caps.ffmpegPath!, metadata.filePath, retry)
-              .catch(() => cleanup(item))
+            await runAudioPass(jobId, caps.ffmpegPath!, metadata.filePath, retry).catch(() => cleanup(item))
           }
         }
       }
     }
-    if (cancelledJobs.has(jobId)) throw new Error('CANCELLED')
+    throwIfCancelled(jobId)
     await Promise.all(plan.map(async ({ track, wave, missing, part, stem }) => {
       if (missing && existsSync(part) && statSync(part).size > 0) {
-        await renameWithRetry(part, stem).catch(() => safeUnlink(part))
+        await renameWithRetry(part, stem, 6, 80).catch(() => safeUnlink(part))
       }
       if (wave) waveformsByTrack[track.audioIndex] = await readWaveform(wave, metadata.durationSec).catch(() => [])
     }))
@@ -669,8 +585,6 @@ async function prepareImportAudio(
   }
 }
 
-const speechCache = new SpeechCache()
-
 async function extractTrackMonoWav(params: {
   jobKey: string
   ffmpegPath: string
@@ -682,27 +596,11 @@ async function extractTrackMonoWav(params: {
 }): Promise<void> {
   const { jobKey, ffmpegPath, filePath, audioIndex, outWavPath, startSec, durationSec } = params
   const args: string[] = ['-y', '-hide_banner', '-loglevel', 'error']
-  if (typeof startSec === 'number' && startSec > 0) {
-    args.push('-ss', startSec.toFixed(3))
-  }
-  if (typeof durationSec === 'number' && durationSec > 0) {
-    args.push('-t', durationSec.toFixed(3))
-  }
+  if (typeof startSec === 'number' && startSec > 0) args.push('-ss', startSec.toFixed(3))
+  if (typeof durationSec === 'number' && durationSec > 0) args.push('-t', durationSec.toFixed(3))
   args.push(
-    '-i',
-    filePath,
-    '-vn',
-    '-map',
-    `0:a:${audioIndex}`,
-    '-af',
-    'aresample=async=1:first_pts=0',
-    '-ac',
-    '1',
-    '-ar',
-    '16000',
-    '-c:a',
-    'pcm_s16le',
-    outWavPath
+    '-i', filePath, '-vn', '-map', `0:a:${audioIndex}`,
+    '-af', 'aresample=async=1:first_pts=0', '-ac', '1', '-ar', '16000', '-c:a', 'pcm_s16le', outWavPath
   )
 
   return new Promise((resolve, reject) => {
@@ -710,8 +608,7 @@ async function extractTrackMonoWav(params: {
     trackChild(jobKey, proc)
     let stderr = ''
     proc.stderr.on('data', (d: Buffer) => {
-      stderr += d.toString('utf8')
-      if (stderr.length > 2000) stderr = stderr.slice(-2000)
+      stderr = appendTail(stderr, d.toString('utf8'), 2000)
     })
     proc.on('error', (err) => {
       activeChildren.delete(jobKey)
@@ -755,8 +652,9 @@ async function handleDetectSpeech(
   assertUsableFfmpeg(caps, 'analyze speech', resourcesPath)
   const { startSec, endSec, filePath, audioIndex } = request
   const durationSec = endSec - startSec
-  if (!Number.isFinite(durationSec) || startSec < 0 || durationSec <= 0 ||
-      !Number.isInteger(audioIndex) || audioIndex < 0) throw new Error('Invalid speech selection.')
+  if (!Number.isFinite(durationSec) || startSec < 0 || durationSec <= 0 || !Number.isInteger(audioIndex) || audioIndex < 0) {
+    throw new Error('Invalid speech selection.')
+  }
   const vadModelPath = getVadModelFilePath(getWhisperModelsDir(userDataPath), resourcesPath)
   if (!caps.vadCliPath || !existsSync(vadModelPath)) throw new Error('Speech detector unavailable.')
   sendProgress({ jobId, kind: 'speech', stage: 'Reading audio…', percent: 5, etaSec: null })
@@ -764,14 +662,13 @@ async function handleDetectSpeech(
   try {
     // Audio extraction already pads delayed tracks to the start of the selection.
     const key = audioKey(filePath, audioIndex, startSec, durationSec)
-    const ffmpegPath = caps.ffmpegPath
     await speechCache.prepareAudio(key, wavPath, () =>
       extractTrackMonoWav({
-        jobKey: jobId + ':wav', ffmpegPath, filePath, audioIndex,
+        jobKey: jobId + ':wav', ffmpegPath: caps.ffmpegPath, filePath, audioIndex,
         outWavPath: wavPath, startSec, durationSec
       })
     )
-    if (cancelledJobs.has(jobId)) throw new Error('CANCELLED')
+    throwIfCancelled(jobId)
     sendProgress({ jobId, kind: 'speech', stage: 'Finding speech…', percent: 50, etaSec: null })
     return await detectSpeechSegments({
       jobKey: jobId + ':vad', vadCliPath: caps.vadCliPath, vadModelPath, wavPath,
@@ -790,23 +687,20 @@ async function analyzeMultiTrackAudio(params: {
   wavs: Map<number, string>
   duration: number
   vadModelPath: string | null
-}): Promise<Pick<
-  ImportedClip,
-  'audioAnalysis' | 'recommendedCaptionAudioIndex' | 'recommendedAudioMix'
-> & { usedSileroVad: boolean }> {
-  const { jobId, caps, metadata, vadModelPath } = params
+}): Promise<Pick<ImportedClip, 'audioAnalysis' | 'recommendedCaptionAudioIndex' | 'recommendedAudioMix'> & { usedSileroVad: boolean }> {
+  const { jobId, caps, metadata, vadModelPath, duration } = params
+  const project = (usedSileroVad: boolean, res: ReturnType<typeof classifyObsAudioTracks>) => ({
+    usedSileroVad,
+    audioAnalysis: res.analysis,
+    recommendedCaptionAudioIndex: res.recommendedCaptionAudioIndex,
+    recommendedAudioMix: res.recommendedAudioMix
+  })
+
   if (metadata.audioTracks.length <= 1 || !caps.ffmpegPath) {
-    const single = classifyObsAudioTracks(metadata.audioTracks, {}, [])
-    return {
-      usedSileroVad: false,
-      audioAnalysis: single.analysis,
-      recommendedCaptionAudioIndex: single.recommendedCaptionAudioIndex,
-      recommendedAudioMix: single.recommendedAudioMix
-    }
+    return project(false, classifyObsAudioTracks(metadata.audioTracks, {}, []))
   }
 
   const analyzeTracks = metadata.audioTracks.slice(0, 4)
-  const analyzeDurationSec = params.duration
   const pcmByIndex = new Map<number, { samples: Float32Array; sampleRate: number }>()
   const speechRatios: Record<number, number> = {}
   const canUseSilero = Boolean(caps.vadCliPath && vadModelPath && existsSync(vadModelPath))
@@ -816,20 +710,17 @@ async function analyzeMultiTrackAudio(params: {
       const wavPath = params.wavs.get(track.audioIndex)
       if (!wavPath || cancelledJobs.has(jobId)) return
       try {
-        const wavBytes = readFileSync(wavPath)
-        const decoded = decodePcm16Wav(wavBytes)
-        pcmByIndex.set(track.audioIndex, decoded)
-
+        pcmByIndex.set(track.audioIndex, decodePcm16Wav(readFileSync(wavPath)))
         if (canUseSilero && caps.vadCliPath && vadModelPath) {
           const ranges = await detectSpeechSegments({
             jobKey: jobId + ':vad' + track.audioIndex,
             vadCliPath: caps.vadCliPath,
             vadModelPath,
             wavPath,
-            analyzedDurationSec: analyzeDurationSec
+            analyzedDurationSec: duration
           })
           const seconds = ranges.reduce((sum, r) => sum + (r.endSec - r.startSec), 0)
-          speechRatios[track.audioIndex] = Math.min(1, seconds / Math.max(0.5, analyzeDurationSec))
+          speechRatios[track.audioIndex] = Math.min(1, seconds / Math.max(0.5, duration))
         }
       } catch {
         // A failed scan is unknown. A steady tone can pass simple volume and frequency checks.
@@ -844,29 +735,16 @@ async function analyzeMultiTrackAudio(params: {
       const idxB = analyzeTracks[j].audioIndex
       const pcmA = pcmByIndex.get(idxA)
       const pcmB = pcmByIndex.get(idxB)
-      if (!pcmA || !pcmB || pcmA.samples.length === 0 || pcmB.samples.length === 0) continue
-
+      if (!pcmA?.samples.length || !pcmB?.samples.length) continue
       const res = computeCrossCorrelationSnr(pcmA.samples, pcmB.samples, pcmA.sampleRate, 50)
       if (res.isContained) {
-        pairwise.push({
-          masterIndex: idxA,
-          stemIndex: idxB,
-          peakAbs: res.peakAbs,
-          zScore: res.zScore,
-          isContained: true
-        })
+        pairwise.push({ masterIndex: idxA, stemIndex: idxB, peakAbs: res.peakAbs, zScore: res.zScore, isContained: true })
       }
     }
   }
 
   const complete = analyzeTracks.every((track) => speechRatios[track.audioIndex] !== undefined)
-  const classified = classifyObsAudioTracks(metadata.audioTracks, complete ? speechRatios : {}, pairwise)
-  return {
-    usedSileroVad: complete,
-    audioAnalysis: classified.analysis,
-    recommendedCaptionAudioIndex: classified.recommendedCaptionAudioIndex,
-    recommendedAudioMix: classified.recommendedAudioMix
-  }
+  return project(complete, classifyObsAudioTracks(metadata.audioTracks, complete ? speechRatios : {}, pairwise))
 }
 
 function runFfmpegWithProgress(params: {
@@ -880,48 +758,35 @@ function runFfmpegWithProgress(params: {
   captionOverlay?: CaptionOverlaySpec
   onPercent?: (percent: number) => void
 }): Promise<void> {
-  const {
-    jobId,
-    kind,
-    stage,
-    ffmpegPath,
-    args,
-    totalDurationSec,
-    captionPort,
-    captionOverlay,
-    onPercent
-  } = params
+  const { jobId, kind, stage, ffmpegPath, args, totalDurationSec, captionPort, captionOverlay, onPercent } = params
   const startedAt = Date.now()
-
   const earlyFailure = jobFailureReasons.get(jobId)
-  if (earlyFailure) {
-    return Promise.reject(new Error(earlyFailure))
-  }
-  if (cancelledJobs.has(jobId)) {
-    return Promise.reject(new Error('CANCELLED'))
-  }
+  if (earlyFailure) return Promise.reject(new Error(earlyFailure))
+  if (cancelledJobs.has(jobId)) return Promise.reject(new Error('CANCELLED'))
 
   return new Promise((resolve, reject) => {
-    const proc = spawn(ffmpegPath, args, {
-      stdio: [captionPort ? 'pipe' : 'ignore', 'pipe', 'pipe']
-    })
+    const proc = spawn(ffmpegPath, args, { stdio: [captionPort ? 'pipe' : 'ignore', 'pipe', 'pipe'] })
     trackChild(jobId, proc)
 
     let stderrBuf = ''
     let stdoutRemainder = ''
     let settled = false
-
     let captionWatchdog: NodeJS.Timeout | undefined
+
     const abortCaptionPort = () => {
       clearInterval(captionWatchdog)
-      if (!captionPort) return
-      activeCaptionPorts.delete(jobId)
-      try {
-        captionPort.postMessage({ type: 'abort' })
-        captionPort.close()
-      } catch {
-        // Ignore already closed
-      }
+      if (captionPort) closeCaptionPort(jobId)
+    }
+
+    const settleJobError = (fallback: Error) => {
+      activeChildren.delete(jobId)
+      abortCaptionPort()
+      if (settled) return
+      settled = true
+      const failure = jobFailureReasons.get(jobId)
+      if (failure) reject(new Error(failure))
+      else if (cancelledJobs.has(jobId)) reject(new Error('CANCELLED'))
+      else reject(fallback)
     }
 
     if (captionPort && proc.stdin && captionOverlay) {
@@ -930,14 +795,24 @@ function runFfmpegWithProgress(params: {
       const emptyFrame = Buffer.alloc(frameByteLength)
       let lastFrameBuf: Buffer = emptyFrame
       let stdinClosed = false
-      let writeQueue: Array<{
-        type: string
-        bytes?: Uint8Array
-        buffer?: ArrayBuffer
-        message?: string
-      }> = []
+      const writeQueue: CaptionMsg[] = []
       let pumpingQueue = false
       let lastResponse = Date.now()
+
+      const endStdin = () => {
+        try { proc.stdin?.end() } catch { /* Ignore */ }
+      }
+      const failCaption = (err: Error) => {
+        stdinClosed = true
+        endStdin()
+        abortCaptionPort()
+        if (!settled) {
+          settled = true
+          killProc(proc)
+          reject(err)
+        }
+      }
+
       // Only time out a missing renderer response. Slow encoders can block stdin legitimately.
       captionWatchdog = setInterval(() => {
         if (settled || stdinClosed || cancelledJobs.has(jobId)) {
@@ -954,32 +829,25 @@ function runFfmpegWithProgress(params: {
         stdinClosed = true
         abortCaptionPort()
       })
-
       proc.stdin.on('close', () => {
         stdinClosed = true
       })
 
-      const writeChunkAndReturnCredit = (buf: Buffer): Promise<void> => {
-        return new Promise((resolveWrite) => {
-          if (stdinClosed || !proc.stdin || proc.stdin.destroyed) {
-            resolveWrite()
-            return
-          }
-          const ok = proc.stdin.write(buf)
-          if (ok) {
-            resolveWrite()
-          } else {
+      const writeAndCredit = async (buf: Buffer): Promise<void> => {
+        if (!stdinClosed && proc.stdin && !proc.stdin.destroyed && !proc.stdin.write(buf)) {
+          await new Promise<void>((resolveWrite) => {
             const onDone = () => {
               proc.stdin?.removeListener('drain', onDone)
               proc.stdin?.removeListener('close', onDone)
               proc.stdin?.removeListener('error', onDone)
               resolveWrite()
             }
-            proc.stdin.once('drain', onDone)
-            proc.stdin.once('close', onDone)
-            proc.stdin.once('error', onDone)
-          }
-        })
+            proc.stdin!.once('drain', onDone)
+            proc.stdin!.once('close', onDone)
+            proc.stdin!.once('error', onDone)
+          })
+        }
+        if (!stdinClosed) captionPort.postMessage({ type: 'credit', count: 1 })
       }
 
       const pumpQueue = async () => {
@@ -990,61 +858,28 @@ function runFfmpegWithProgress(params: {
             const msg = writeQueue.shift()!
             if (msg.type === 'ready') {
               captionPort.postMessage({ type: 'credit', count: 8 })
-              continue
-            }
-            if (msg.type === 'error') {
-              stdinClosed = true
-              try {
-                proc.stdin?.end()
-              } catch {
-                // Ignore
-              }
-              if (!settled) {
-                settled = true
-                proc.kill('SIGKILL')
-                reject(new Error(msg.message || 'Caption renderer failed'))
-              }
+            } else if (msg.type === 'error') {
+              failCaption(new Error(msg.message || 'Caption renderer failed'))
               return
-            }
-            if (msg.type === 'done') {
+            } else if (msg.type === 'done') {
               stdinClosed = true
-              try {
-                proc.stdin?.end()
-              } catch {
-                // Ignore
-              }
+              endStdin()
               return
-            }
-            if (msg.type === 'empty') {
-              await writeChunkAndReturnCredit(emptyFrame)
-              if (!stdinClosed) captionPort.postMessage({ type: 'credit', count: 1 })
+            } else if (msg.type === 'empty') {
+              await writeAndCredit(emptyFrame)
             } else if (msg.type === 'repeat') {
-              await writeChunkAndReturnCredit(lastFrameBuf)
-              if (!stdinClosed) captionPort.postMessage({ type: 'credit', count: 1 })
-            } else if (msg.type === 'frame' && (msg.bytes || msg.buffer)) {
-              const buf = msg.bytes
-                ? Buffer.from(msg.bytes.buffer, msg.bytes.byteOffset, msg.bytes.byteLength)
-                : Buffer.from(msg.buffer!)
+              await writeAndCredit(lastFrameBuf)
+            } else if (msg.type === 'frame' && msg.bytes) {
+              const buf = Buffer.from(msg.bytes.buffer, msg.bytes.byteOffset, msg.bytes.byteLength)
               if (buf.byteLength !== frameByteLength) {
                 throw new Error('Caption frame dimensions do not match the export band.')
               }
               lastFrameBuf = buf
-              await writeChunkAndReturnCredit(buf)
-              if (!stdinClosed) captionPort.postMessage({ type: 'credit', count: 1 })
+              await writeAndCredit(buf)
             }
           }
         } catch (err) {
-          stdinClosed = true
-          abortCaptionPort()
-          if (!settled) {
-            settled = true
-            try {
-              proc.kill('SIGKILL')
-            } catch {
-              // Ignore
-            }
-            reject(err instanceof Error ? err : new Error(String(err)))
-          }
+          failCaption(err instanceof Error ? err : new Error(String(err)))
         } finally {
           pumpingQueue = false
         }
@@ -1053,111 +888,61 @@ function runFfmpegWithProgress(params: {
       let rendererSentDone = false
       captionPort.on('message', (ev) => {
         if (stdinClosed) return
-        const data = ev.data as {
-          type?: string
-          bytes?: Uint8Array
-          buffer?: ArrayBuffer
-          message?: string
-        }
+        const data = ev.data as Partial<CaptionMsg> | undefined
         if (!data?.type) return
         lastResponse = Date.now()
         if (data.type === 'done') rendererSentDone = true
-        writeQueue.push(
-          data as { type: string; bytes?: Uint8Array; buffer?: ArrayBuffer; message?: string }
-        )
+        writeQueue.push(data as CaptionMsg)
         void pumpQueue()
       })
       // If the hidden caption window crashes (GPU reset, out of memory), its end of the port closes.
       // Without this, FFmpeg would wait on stdin for caption frames forever.
       captionPort.on('close', () => {
         if (settled || stdinClosed || rendererSentDone || cancelledJobs.has(jobId)) return
-        stdinClosed = true
-        settled = true
-        activeCaptionPorts.delete(jobId)
-        try {
-          proc.stdin?.end()
-        } catch {
-          // Ignore
-        }
-        try {
-          proc.kill('SIGKILL')
-        } catch {
-          // Ignore
-        }
-        reject(new Error(CAPTION_RENDERER_CRASH_MESSAGE))
+        failCaption(new Error(CAPTION_RENDERER_CRASH_MESSAGE))
       })
       captionPort.start()
     }
 
     proc.stderr?.on('data', (chunk: Buffer) => {
-      stderrBuf += chunk.toString('utf8')
-      if (stderrBuf.length > 8000) stderrBuf = stderrBuf.slice(-8000)
+      stderrBuf = appendTail(stderrBuf, chunk.toString('utf8'))
     })
 
     proc.stdout?.on('data', (chunk: Buffer) => {
       stdoutRemainder += chunk.toString('utf8')
       const lines = stdoutRemainder.split(/\r?\n/)
       stdoutRemainder = lines.pop() ?? ''
-
       for (const line of lines) {
         const trimmed = line.trim()
-        if (trimmed.startsWith('out_time_us=')) {
-          const us = Number(trimmed.slice('out_time_us='.length))
-          if (Number.isFinite(us) && us > 0 && totalDurationSec > 0) {
-            const doneSec = us / 1_000_000
-            const ratio = Math.max(0, Math.min(0.99, doneSec / totalDurationSec))
-            const elapsedSec = (Date.now() - startedAt) / 1000
-            const etaSec = ratio > 0.04 ? Math.max(0, (elapsedSec / ratio) * (1 - ratio)) : null
-            const pct = Math.round(ratio * 100)
-            onPercent?.(pct)
-            sendProgress({
-              jobId,
-              kind,
-              stage,
-              percent: kind === 'import' ? 8 + Math.round(0.88 * pct) : pct,
-              etaSec: etaSec !== null ? Math.round(etaSec) : null
-            })
-          }
-        }
+        if (!trimmed.startsWith('out_time_us=')) continue
+        const us = Number(trimmed.slice('out_time_us='.length))
+        if (!Number.isFinite(us) || us <= 0 || totalDurationSec <= 0) continue
+        const ratio = clamp(us / 1_000_000 / totalDurationSec, 0, 0.99)
+        const pct = Math.round(ratio * 100)
+        onPercent?.(pct)
+        sendProgress({
+          jobId,
+          kind,
+          stage,
+          percent: kind === 'import' ? 8 + Math.round(0.88 * pct) : pct,
+          etaSec: estimateEtaSec(startedAt, ratio, 0.04)
+        })
       }
     })
 
-    proc.on('error', (err) => {
-      activeChildren.delete(jobId)
-      abortCaptionPort()
-      if (settled) return
-      settled = true
-      const failure = jobFailureReasons.get(jobId)
-      if (failure) {
-        reject(new Error(failure))
-      } else if (cancelledJobs.has(jobId)) {
-        reject(new Error('CANCELLED'))
-      } else {
-        reject(err)
-      }
-    })
-
+    proc.on('error', settleJobError)
     proc.on('close', (code) => {
-      activeChildren.delete(jobId)
-      abortCaptionPort()
-      if (settled) return
-      settled = true
-      const failure = jobFailureReasons.get(jobId)
-      if (failure) {
-        reject(new Error(failure))
-        return
-      }
-      if (cancelledJobs.has(jobId)) {
-        reject(new Error('CANCELLED'))
-        return
-      }
-      if (code === 0) {
+      if (code === 0 && !jobFailureReasons.has(jobId) && !cancelledJobs.has(jobId)) {
+        activeChildren.delete(jobId)
+        abortCaptionPort()
+        if (settled) return
+        settled = true
         if (kind === 'export') sendProgress({ jobId, kind, stage, percent: 100, etaSec: 0 })
         resolve()
-      } else {
-        const tail = stderrBuf.trim().split(/\r?\n/).slice(-4).join(' | ')
-        reject(new Error(`FFmpeg exited with code ${code}${tail ? `: ${tail}` : ''}`))
+        return
       }
+      const tail = formatStderrTail(stderrBuf)
+      settleJobError(new Error(`FFmpeg exited with code ${code}${tail ? `: ${tail}` : ''}`))
     })
   })
 }
@@ -1211,10 +996,7 @@ function extractPicture(
 
 /** Read the duration from the same FFmpeg run that produces the picture. */
 async function handleThumb(
-  jobId: string,
-  filePath: string,
-  resourcesPath?: string,
-  userDataPath?: string
+  jobId: string, filePath: string, resourcesPath?: string, userDataPath?: string
 ): Promise<{ durationSec: number; jpeg: Uint8Array }> {
   lowPriorityJobs.add(jobId)
   try {
@@ -1222,10 +1004,8 @@ async function handleThumb(
     assertUsableFfmpeg(caps, 'import', resourcesPath)
     const pictureAt = (at: number) => extractPicture(jobId, caps.ffmpegPath!, filePath, at, 320, true)
     let picture = await pictureAt(2)
-    if (cancelledJobs.has(jobId)) throw new Error('CANCELLED')
-    if (!picture.jpeg.length) {
-      picture = await pictureAt(0)
-    }
+    throwIfCancelled(jobId)
+    if (!picture.jpeg.length) picture = await pictureAt(0)
     if (!picture.jpeg.length) throw new Error('No picture')
     return picture
   } finally {
@@ -1265,23 +1045,12 @@ function writeJsonAtomicBestEffort(targetPath: string, payload: unknown): void {
   }
 }
 
-function readCachedProbeMeta(
-  probeMetaPath: string,
-  filePath: string,
-  size: number,
-  mtimeMs: number
-): ProbedClip | null {
-  if (!existsSync(probeMetaPath)) return null
+function readCachedProbeMeta(probeMetaPath: string, filePath: string, size: number, mtimeMs: number): ProbedClip | null {
   try {
     const parsed = JSON.parse(readFileSync(probeMetaPath, 'utf8')) as Partial<CachedProbeMeta>
     if (
-      parsed.version !== 1 ||
-      parsed.filePath !== filePath ||
-      parsed.size !== size ||
-      parsed.mtimeMs !== mtimeMs ||
-      !parsed.metadata ||
-      typeof parsed.metadata.width !== 'number' ||
-      typeof parsed.metadata.height !== 'number' ||
+      parsed.version !== 1 || parsed.filePath !== filePath || parsed.size !== size || parsed.mtimeMs !== mtimeMs ||
+      !parsed.metadata || typeof parsed.metadata.width !== 'number' || typeof parsed.metadata.height !== 'number' ||
       !Array.isArray(parsed.metadata.audioTracks)
     ) {
       return null
@@ -1293,30 +1062,16 @@ function readCachedProbeMeta(
   }
 }
 
-function readCachedAudioMeta(
-  audioMetaPath: string,
-  trackCount: number,
-  canUseSilero: boolean
-): CachedAudioMeta | null {
-  if (!existsSync(audioMetaPath)) return null
+function readCachedAudioMeta(audioMetaPath: string, trackCount: number, canUseSilero: boolean): CachedAudioMeta | null {
   try {
     const parsed = JSON.parse(readFileSync(audioMetaPath, 'utf8')) as Partial<CachedAudioMeta>
-    if (
-      parsed.version !== 4 ||
-      parsed.trackCount !== trackCount ||
-      !parsed.waveformsByTrack ||
-      typeof parsed.waveformsByTrack !== 'object'
-    ) {
+    if (parsed.version !== 4 || parsed.trackCount !== trackCount || !parsed.waveformsByTrack || typeof parsed.waveformsByTrack !== 'object') {
       return null
     }
-    if (trackCount > 1 && canUseSilero !== parsed.usedSileroVad) {
-      return null
-    }
-    if (trackCount > 0) {
-      for (let i = 0; i < trackCount; i++) {
-        const peaks = parsed.waveformsByTrack[i]
-        if (!Array.isArray(peaks) || peaks.length === 0) return null
-      }
+    if (trackCount > 1 && canUseSilero !== parsed.usedSileroVad) return null
+    for (let i = 0; i < trackCount; i++) {
+      const peaks = parsed.waveformsByTrack[i]
+      if (!Array.isArray(peaks) || peaks.length === 0) return null
     }
     touchFileMtime(audioMetaPath)
     return parsed as CachedAudioMeta
@@ -1326,10 +1081,7 @@ function readCachedAudioMeta(
 }
 
 async function handleImport(
-  jobId: string,
-  filePath: string,
-  resourcesPath?: string,
-  userDataPath?: string
+  jobId: string, filePath: string, resourcesPath?: string, userDataPath?: string
 ): Promise<ImportedClip> {
   // Single-flight latest-wins: immediately kill any superseded in-flight import so rapid clip swaps never pile up
   if (activeImportJobId && activeImportJobId !== jobId) {
@@ -1341,15 +1093,13 @@ async function handleImport(
 
   try {
     const caps = await ensureCapabilities(resourcesPath, userDataPath)
-    if (cancelledJobs.has(jobId)) {
-      throw new Error('CANCELLED')
-    }
+    throwIfCancelled(jobId)
     assertUsableFfmpeg(caps, 'import', resourcesPath)
     const encoderCandidates = getFallbackEncoders(caps.selectedEncoder, caps.availableEncoders)
 
     const fileStat = statSync(filePath)
     const proxyDir = join(tmpdir(), 'clip2short-proxies')
-    if (!existsSync(proxyDir)) mkdirSync(proxyDir, { recursive: true })
+    mkdirSync(proxyDir, { recursive: true })
 
     const statKey = `${filePath}:${fileStat.size}:${fileStat.mtimeMs}`
     const statHash = createHash('sha1').update(statKey).digest('hex').slice(0, 14)
@@ -1359,15 +1109,9 @@ async function handleImport(
     if (!metadata) {
       sendProgress({ jobId, kind: 'import', stage: 'Inspecting clip…', percent: 8, etaSec: null })
       metadata = await probeClip(caps.ffprobePath, filePath, jobId, fileStat.size)
-      if (cancelledJobs.has(jobId)) {
-        throw new Error('CANCELLED')
-      }
+      throwIfCancelled(jobId)
       writeJsonAtomicBestEffort(probeMetaPath, {
-        version: 1,
-        filePath,
-        size: fileStat.size,
-        mtimeMs: fileStat.mtimeMs,
-        metadata
+        version: 1, filePath, size: fileStat.size, mtimeMs: fileStat.mtimeMs, metadata
       } satisfies CachedProbeMeta)
     }
     if (probeMetaMemCache.size >= MAX_PROBE_MEM_CACHE) {
@@ -1376,11 +1120,7 @@ async function handleImport(
     }
     probeMetaMemCache.set(statKey, metadata)
 
-    const hash = createHash('sha1')
-      .update(`${filePath}:${fileStat.size}:${fileStat.mtimeMs}:${metadata.isHdr ? 'hdr' : 'sdr'}`)
-      .digest('hex')
-      .slice(0, 14)
-
+    const hash = createHash('sha1').update(`${statKey}:${metadata.isHdr ? 'hdr' : 'sdr'}`).digest('hex').slice(0, 14)
     const encodedPath = join(proxyDir, `${hash}.mp4`)
     const copyPath = join(proxyDir, `${hash}.copy.mp4`)
     let proxyPath = existsSync(copyPath) ? copyPath : encodedPath
@@ -1398,23 +1138,23 @@ async function handleImport(
     void audio.catch(() => {})
 
     if (!existsSync(proxyPath)) {
-      let lastErr: unknown = null
       let built = false
       const posterMetadata = metadata
-      const at = Math.max(0, metadata.durationSec - 180)
-      void extractPicture(jobId, caps.ffmpegPath, filePath, at, 960).then(({ jpeg }) => {
-        if (!jpeg.length || built || activeImportJobId !== jobId || cancelledJobs.has(jobId)) return
-        sendProgress({
-          jobId, kind: 'import', stage: 'Getting ready to play…', percent: 8, etaSec: null,
-          poster: { id: hash, metadata: posterMetadata, jpegBase64: jpeg.toString('base64') }
+      void extractPicture(jobId, caps.ffmpegPath, filePath, Math.max(0, metadata.durationSec - 180), 960)
+        .then(({ jpeg }) => {
+          if (!jpeg.length || built || activeImportJobId !== jobId || cancelledJobs.has(jobId)) return
+          sendProgress({
+            jobId, kind: 'import', stage: 'Getting ready to play…', percent: 8, etaSec: null,
+            poster: { id: hash, metadata: posterMetadata, jpegBase64: jpeg.toString('base64') }
+          })
         })
-      }).catch(() => {})
+        .catch(() => {})
+
       if (metadata.copyTiming) {
         try {
           const { stdout } = await execFileTracked(
             `${jobId}:packets`, caps.ffprobePath,
-            ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'packet=pts,duration,flags',
-              '-of', 'csv=p=0', filePath],
+            ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'packet=pts,duration,flags', '-of', 'csv=p=0', filePath],
             { timeout: 5000, maxBuffer: 8 * 1024 * 1024 }
           )
           if (hasSeekableCadence(stdout, metadata.copyTiming)) {
@@ -1424,65 +1164,50 @@ async function handleImport(
               args: buildCopyProxyArgs(filePath, partPath, allTracks.length > 0),
               totalDurationSec: Math.max(1, metadata.durationSec)
             })
-            if (cancelledJobs.has(jobId)) throw new Error('CANCELLED')
+            throwIfCancelled(jobId)
             const bytes = statSync(partPath).size
             if (bytes === 0 || bytes >= COPY_BYTE_LIMIT) throw new Error('Preview copy outside size limit')
-            await renameWithRetry(partPath, copyPath)
+            await renameWithRetry(partPath, copyPath, 6, 80)
             proxyPath = copyPath
             protectPaths.add(copyPath)
             built = true
           }
         } catch {
           safeUnlink(partPath)
-          if (cancelledJobs.has(jobId)) throw new Error('CANCELLED')
+          throwIfCancelled(jobId)
           // A failed packet check or copy says nothing about encoder availability.
         }
       }
+
       for (let idx = 0; !built && idx < encoderCandidates.length; idx++) {
         const enc = encoderCandidates[idx]
-        if (cancelledJobs.has(jobId)) {
-          throw new Error('CANCELLED')
-        }
-        const stage =
-          idx === 0
-            ? 'Getting ready to play…'
-            : `Retrying preview (${formatEncoderLabel(enc)})…`
-        const proxyArgs = buildProxyArgs({
-          inputPath: filePath,
-          outputPath: partPath,
-          encoder: enc,
-          hasAudio: metadata.audioTracks.length > 0,
-          isHdr: metadata.isHdr
-        })
+        throwIfCancelled(jobId)
         let attemptMaxPercent = 0
         try {
           await runFfmpegWithProgress({
             jobId,
             kind: 'import',
-            stage,
+            stage: idx === 0 ? 'Getting ready to play…' : `Retrying preview (${formatEncoderLabel(enc)})…`,
             ffmpegPath: caps.ffmpegPath,
-            args: proxyArgs,
+            args: buildProxyArgs({
+              inputPath: filePath, outputPath: partPath, encoder: enc,
+              hasAudio: allTracks.length > 0, isHdr: metadata.isHdr
+            }),
             totalDurationSec: Math.max(1, metadata.durationSec),
-            onPercent: (p) => {
-              if (p > attemptMaxPercent) attemptMaxPercent = p
-            }
+            onPercent: (p) => { if (p > attemptMaxPercent) attemptMaxPercent = p }
           })
           if (cancelledJobs.has(jobId)) {
             safeUnlink(partPath)
             throw new Error('CANCELLED')
           }
-          await renameWithRetry(partPath, proxyPath)
+          await renameWithRetry(partPath, proxyPath, 6, 80)
           built = true
-          break
         } catch (err) {
           safeUnlink(partPath)
-          lastErr = err
-          const msg = err instanceof Error ? err.message : String(err)
+          const msg = errorMessage(err)
           if (
-            cancelledJobs.has(jobId) ||
-            msg.includes('CANCELLED') ||
-            !isRecoverableEncoderError(msg, attemptMaxPercent) ||
-            idx === encoderCandidates.length - 1
+            cancelledJobs.has(jobId) || msg.includes('CANCELLED') ||
+            !isRecoverableEncoderError(msg, attemptMaxPercent) || idx === encoderCandidates.length - 1
           ) {
             throw err
           }
@@ -1491,54 +1216,44 @@ async function handleImport(
           invalidateCapabilitiesCache(userDataPath)
         }
       }
-      if (!built && lastErr) throw lastErr
     } else {
       touchFileMtime(proxyPath)
     }
 
-    if (cancelledJobs.has(jobId)) {
-      throw new Error('CANCELLED')
-    }
-
+    throwIfCancelled(jobId)
     sendProgress({ jobId, kind: 'import', stage: 'Finishing audio and waveform…', percent: 97, etaSec: null })
     const { waveformsByTrack, stemResult, analysis } = await audio
+    throwIfCancelled(jobId)
 
-    if (cancelledJobs.has(jobId)) {
-      throw new Error('CANCELLED')
-    }
-
-    if (!cachedAudio) {
-      const hasAllWaveforms =
-        allTracks.length === 0 ||
-        allTracks.every((t) => Array.isArray(waveformsByTrack[t.audioIndex]) && waveformsByTrack[t.audioIndex].length > 0)
-      if (hasAllWaveforms) {
-        writeJsonAtomicBestEffort(audioMetaPath, {
-          version: 4,
-          trackCount: allTracks.length,
-          usedSileroVad: analysis.usedSileroVad,
-          waveformsByTrack,
-          audioAnalysis: analysis.audioAnalysis,
-          recommendedCaptionAudioIndex: analysis.recommendedCaptionAudioIndex,
-          recommendedAudioMix: analysis.recommendedAudioMix
-        } satisfies CachedAudioMeta)
-      }
+    if (
+      !cachedAudio &&
+      (allTracks.length === 0 || allTracks.every((t) => Array.isArray(waveformsByTrack[t.audioIndex]) && waveformsByTrack[t.audioIndex].length > 0))
+    ) {
+      writeJsonAtomicBestEffort(audioMetaPath, {
+        version: 4,
+        trackCount: allTracks.length,
+        usedSileroVad: analysis.usedSileroVad,
+        waveformsByTrack,
+        audioAnalysis: analysis.audioAnalysis,
+        recommendedCaptionAudioIndex: analysis.recommendedCaptionAudioIndex,
+        recommendedAudioMix: analysis.recommendedAudioMix
+      } satisfies CachedAudioMeta)
     }
 
     for (const p of stemResult.paths) protectPaths.add(p)
     pruneProxyCache(proxyDir, protectPaths)
 
     const defaultWave =
-      waveformsByTrack[metadata.audioTracks[0]?.audioIndex ?? 0] ??
+      waveformsByTrack[allTracks[0]?.audioIndex ?? 0] ??
       Object.values(waveformsByTrack)[0] ??
       Array.from({ length: 240 }, () => 0.08)
     sendProgress({ jobId, kind: 'import', stage: 'Ready to play', percent: 100, etaSec: 0 })
-    const proxyUrl = `media://proxy/${encodeURIComponent(proxyPath)}`
 
     return {
       id: hash,
       metadata,
       proxyPath,
-      proxyUrl,
+      proxyUrl: `media://proxy/${encodeURIComponent(proxyPath)}`,
       proxyFps: proxyPath === copyPath ? metadata.fps : PROXY_FPS,
       waveform: defaultWave,
       waveformsByTrack,
@@ -1552,9 +1267,7 @@ async function handleImport(
     }
     throw error
   } finally {
-    if (activeImportJobId === jobId) {
-      activeImportJobId = null
-    }
+    if (activeImportJobId === jobId) activeImportJobId = null
     cancelledJobs.delete(jobId)
   }
 }
@@ -1565,31 +1278,16 @@ function runWhisperCli(params: {
   jobId: string
   whisperPath: string
   args: string[]
-  env?: NodeJS.ProcessEnv
   stageLabel?: string
   requireVulkanGpu?: boolean
   inactivityTimeoutMs?: number
 }): Promise<void> {
-  const {
-    jobId,
-    whisperPath,
-    args,
-    env,
-    stageLabel = 'Transcribing speech…',
-    requireVulkanGpu = false,
-    inactivityTimeoutMs
-  } = params
-  if (cancelledJobs.has(jobId)) {
-    return Promise.reject(new Error('CANCELLED'))
-  }
+  const { jobId, whisperPath, args, stageLabel = 'Transcribing speech…', requireVulkanGpu = false, inactivityTimeoutMs } = params
+  if (cancelledJobs.has(jobId)) return Promise.reject(new Error('CANCELLED'))
 
   return new Promise((resolve, reject) => {
     const startedAt = Date.now()
-    const proc = spawn(whisperPath, args, {
-      cwd: dirname(whisperPath),
-      env: env ?? process.env,
-      stdio: ['ignore', 'pipe', 'pipe']
-    })
+    const proc = spawn(whisperPath, args, { cwd: dirname(whisperPath), stdio: ['ignore', 'pipe', 'pipe'] })
     trackChild(jobId, proc)
 
     let stderrBuf = ''
@@ -1609,20 +1307,14 @@ function runWhisperCli(params: {
       if (gpuAbortReason || settled) return
       gpuAbortReason = reason
       clearWatchdog()
-      try {
-        proc.kill('SIGKILL')
-      } catch {
-        // Ignore already exited
-      }
+      killProc(proc)
     }
 
     const resetWatchdog = () => {
       if (!inactivityTimeoutMs || settled) return
       clearWatchdog()
       watchdogTimer = setTimeout(() => {
-        abortForGpuIssue(
-          `VULKAN_TIMEOUT: GPU transcription stalled with no progress for ${Math.round(inactivityTimeoutMs / 1000)}s`
-        )
+        abortForGpuIssue(`VULKAN_TIMEOUT: GPU transcription stalled with no progress for ${Math.round(inactivityTimeoutMs / 1000)}s`)
       }, inactivityTimeoutMs)
     }
 
@@ -1631,31 +1323,21 @@ function runWhisperCli(params: {
     const handleOutput = (chunk: Buffer) => {
       resetWatchdog()
       const text = chunk.toString('utf8')
-      stderrBuf += text
-      if (stderrBuf.length > 8000) stderrBuf = stderrBuf.slice(-8000)
+      stderrBuf = appendTail(stderrBuf, text)
 
       if (requireVulkanGpu) {
-        if (/using Vulkan\d*\s+backend/i.test(stderrBuf)) {
-          sawVulkanInit = true
-        }
+        if (/using Vulkan\d*\s+backend/i.test(stderrBuf)) sawVulkanInit = true
         if (/whisper_backend_init_gpu:\s*no gpu found/i.test(stderrBuf)) {
           abortForGpuIssue('VULKAN_NO_GPU_FOUND: selected Vulkan GPU index is no longer available')
           return
         }
       }
 
-      const matches = text.matchAll(/progress\s*=\s*(\d{1,3})\s*%/gi)
-      for (const m of matches) {
-        const pct = Math.max(5, Math.min(99, Number(m[1])))
-        const elapsedSec = (Date.now() - startedAt) / 1000
-        const ratio = pct / 100
-        const etaSec = ratio > 0.08 ? Math.max(0, Math.round((elapsedSec / ratio) * (1 - ratio))) : null
+      for (const m of text.matchAll(/progress\s*=\s*(\d{1,3})\s*%/gi)) {
+        const pct = clamp(Number(m[1]), 5, 99)
         sendProgress({
-          jobId,
-          kind: 'transcribe',
-          stage: stageLabel,
-          percent: pct,
-          etaSec
+          jobId, kind: 'transcribe', stage: stageLabel, percent: pct,
+          etaSec: estimateEtaSec(startedAt, pct / 100, 0.08)
         })
       }
     }
@@ -1663,47 +1345,33 @@ function runWhisperCli(params: {
     proc.stdout.on('data', handleOutput)
     proc.stderr.on('data', handleOutput)
 
-    proc.on('error', (err) => {
+    const settle = (err?: Error) => {
       clearWatchdog()
       activeChildren.delete(jobId)
       if (settled) return
       settled = true
       if (cancelledJobs.has(jobId)) reject(new Error('CANCELLED'))
-      else reject(err)
-    })
+      else if (err) reject(err)
+      else resolve()
+    }
 
+    proc.on('error', (err) => settle(err))
     proc.on('close', (code) => {
-      clearWatchdog()
-      activeChildren.delete(jobId)
-      if (settled) return
-      settled = true
-      if (cancelledJobs.has(jobId)) {
-        reject(new Error('CANCELLED'))
-        return
-      }
-      if (gpuAbortReason) {
-        reject(new Error(gpuAbortReason))
-        return
-      }
+      if (gpuAbortReason) return settle(new Error(gpuAbortReason))
       if (code === 0) {
         if (requireVulkanGpu && !sawVulkanInit) {
-          reject(new Error('VULKAN_NO_GPU_FOUND: Vulkan backend did not initialize during transcription'))
-          return
+          return settle(new Error('VULKAN_NO_GPU_FOUND: Vulkan backend did not initialize during transcription'))
         }
-        resolve()
-      } else {
-        const tail = stderrBuf.trim().split(/\r?\n/).slice(-4).join(' | ')
-        reject(new Error(`whisper-cli exited with code ${code}${tail ? `: ${tail}` : ''}`))
+        return settle()
       }
+      const tail = formatStderrTail(stderrBuf)
+      settle(new Error(`whisper-cli exited with code ${code}${tail ? `: ${tail}` : ''}`))
     })
   })
 }
 
 async function handleTranscribe(
-  jobId: string,
-  request: TranscribeRequest,
-  resourcesPath?: string,
-  userDataPath?: string
+  jobId: string, request: TranscribeRequest, resourcesPath?: string, userDataPath?: string
 ): Promise<CaptionDocument> {
   const caps = await ensureCapabilities(resourcesPath, userDataPath, 'models')
   if (!caps.ffmpegFound || !caps.ffmpegPath) {
@@ -1721,15 +1389,11 @@ async function handleTranscribe(
     )
   }
   const language: CaptionLanguage = isCaptionLanguage(request.language) ? request.language : 'auto'
-
-  const modelsDir = getWhisperModelsDir(userDataPath)
-  const modelPath = getModelFilePath(modelsDir, request.modelId)
-  if (!existsSync(modelPath)) {
-    throw new Error(`Whisper model ${request.modelId} is not installed yet.`)
-  }
+  const modelPath = getModelFilePath(getWhisperModelsDir(userDataPath), request.modelId)
+  if (!existsSync(modelPath)) throw new Error(`Whisper model ${request.modelId} is not installed yet.`)
 
   const workDir = join(tmpdir(), 'clip2short-whisper')
-  if (!existsSync(workDir)) mkdirSync(workDir, { recursive: true })
+  mkdirSync(workDir, { recursive: true })
   const token = `${jobId.slice(0, 10)}_${Date.now()}`
   const wavPath = join(workDir, `${token}.wav`)
   const outPrefix = join(workDir, `${token}_out`)
@@ -1740,19 +1404,17 @@ async function handleTranscribe(
   let extractDur = Math.max(0.5, request.durationSec)
   if (request.durationSec > 90 && request.trimRange) {
     startSec = Math.max(0, request.trimRange.startSec - 5)
-    const endSec = Math.min(request.durationSec, request.trimRange.endSec + 5)
-    extractDur = Math.max(1, endSec - startSec)
+    extractDur = Math.max(1, Math.min(request.durationSec, request.trimRange.endSec + 5) - startSec)
   }
 
   const streamStartDiff =
     typeof request.audioStartTimeSec === 'number' && typeof request.videoStartTimeSec === 'number'
       ? request.audioStartTimeSec - request.videoStartTimeSec
       : 0
-  const safeStreamShift =
-    Number.isFinite(streamStartDiff) && Math.abs(streamStartDiff) < 5 ? streamStartDiff : 0
+  const safeStreamShift = Number.isFinite(streamStartDiff) && Math.abs(streamStartDiff) < 5 ? streamStartDiff : 0
 
   try {
-    if (cancelledJobs.has(jobId)) throw new Error('CANCELLED')
+    throwIfCancelled(jobId)
     const durationSec = startSec > 0 || request.durationSec > 90 ? extractDur : undefined
     const audio = audioKey(request.filePath, request.audioIndex, startSec, durationSec)
     const key = transcriptKey(
@@ -1762,77 +1424,38 @@ async function handleTranscribe(
     const cached = speechCache.get(key)
     if (cached) return cached
     let usedFallback = false
-    sendProgress({
-      jobId,
-      kind: 'transcribe',
-      stage: 'Extracting speech track…',
-      percent: 4,
-      etaSec: null
-    })
+    sendProgress({ jobId, kind: 'transcribe', stage: 'Extracting speech track…', percent: 4, etaSec: null })
 
-    const ffmpegPath = caps.ffmpegPath
     await speechCache.prepareAudio(audio, wavPath, () =>
       extractTrackMonoWav({
-        jobKey: jobId + ':wav',
-        ffmpegPath,
-        filePath: request.filePath,
-        audioIndex: request.audioIndex,
-        outWavPath: wavPath,
-        startSec,
-        durationSec
+        jobKey: jobId + ':wav', ffmpegPath: caps.ffmpegPath!, filePath: request.filePath,
+        audioIndex: request.audioIndex, outWavPath: wavPath, startSec, durationSec
       })
     )
+    throwIfCancelled(jobId)
 
-    if (cancelledJobs.has(jobId)) {
-      throw new Error('CANCELLED')
-    }
-
-    const dtwPreset = WHISPER_MODELS[request.modelId].dtwPreset
     const baseArgs = [
-      '-m',
-      modelPath,
-      '-f',
-      wavPath,
-      '-l',
-      language,
-      '-nfa',
-      '--dtw',
-      dtwPreset,
-      '-oj',
-      '-ojf',
-      '-of',
-      outPrefix,
-      '-pp'
+      '-m', modelPath, '-f', wavPath, '-l', language, '-nfa',
+      '--dtw', WHISPER_MODELS[request.modelId].dtwPreset, '-oj', '-ojf', '-of', outPrefix, '-pp'
     ]
+    const runCpu = (stageLabel: string) =>
+      runWhisperCli({ jobId, whisperPath: caps.whisperPath!, args: [...baseArgs, '-ng'], stageLabel })
 
-    sendProgress({
-      jobId,
-      kind: 'transcribe',
-      stage: 'Transcribing speech…',
-      percent: 10,
-      etaSec: null
-    })
+    sendProgress({ jobId, kind: 'transcribe', stage: 'Transcribing speech…', percent: 10, etaSec: null })
 
     if (caps.whisperBackend === 'vulkan') {
       const vulkanArgs =
-        typeof caps.whisperDeviceIndex === 'number'
-          ? [...baseArgs, '-dev', String(caps.whisperDeviceIndex)]
-          : baseArgs
+        typeof caps.whisperDeviceIndex === 'number' ? [...baseArgs, '-dev', String(caps.whisperDeviceIndex)] : baseArgs
       try {
         await runWhisperCli({
-          jobId,
-          whisperPath: caps.whisperPath,
-          args: vulkanArgs,
-          stageLabel: 'Transcribing on GPU…',
-          requireVulkanGpu: true,
+          jobId, whisperPath: caps.whisperPath, args: vulkanArgs,
+          stageLabel: 'Transcribing on GPU…', requireVulkanGpu: true,
           inactivityTimeoutMs: WHISPER_GPU_INACTIVITY_TIMEOUT_MS
         })
       } catch (vulkanErr) {
-        if (cancelledJobs.has(jobId)) throw new Error('CANCELLED')
-        const vkMsg = vulkanErr instanceof Error ? vulkanErr.message : String(vulkanErr)
-        if (!isGpuRelatedWhisperError(vkMsg)) {
-          throw vulkanErr
-        }
+        throwIfCancelled(jobId)
+        const vkMsg = errorMessage(vulkanErr)
+        if (!isGpuRelatedWhisperError(vkMsg)) throw vulkanErr
         // Invalidate cached GPU capabilities if the device index disappeared so future runs re-probe
         if (/VULKAN_NO_GPU_FOUND/i.test(vkMsg)) {
           cachedCaps = null
@@ -1841,62 +1464,34 @@ async function handleTranscribe(
         // A CPU result must never populate the GPU cache.
         usedFallback = true
         safeUnlink(outJsonPath)
-        sendProgress({
-          jobId,
-          kind: 'transcribe',
-          stage: 'GPU unavailable — retrying on CPU…',
-          percent: 12,
-          etaSec: null
-        })
+        sendProgress({ jobId, kind: 'transcribe', stage: 'GPU unavailable — retrying on CPU…', percent: 12, etaSec: null })
         try {
-          await runWhisperCli({
-            jobId,
-            whisperPath: caps.whisperPath,
-            args: [...baseArgs, '-ng'],
-            stageLabel: 'Transcribing on CPU…'
-          })
+          await runCpu('Transcribing on CPU…')
         } catch (cpuErr) {
-          const cpuMsg = cpuErr instanceof Error ? cpuErr.message : String(cpuErr)
-          throw new Error(`CPU fallback failed after Vulkan error (${vkMsg}): ${cpuMsg}`)
+          throw new Error(`CPU fallback failed after Vulkan error (${vkMsg}): ${errorMessage(cpuErr)}`)
         }
       }
     } else {
-      await runWhisperCli({
-        jobId,
-        whisperPath: caps.whisperPath,
-        args: [...baseArgs, '-ng'],
-        stageLabel: 'Transcribing speech…'
-      })
+      await runCpu('Transcribing speech…')
     }
 
     if (!existsSync(outJsonPath)) {
       throw new Error('Whisper completed without producing a transcript file.')
     }
 
-    const rawLatin1 = readFileSync(outJsonPath, 'latin1')
     const { words, detectedLanguage } = parseWhisperJsonBytes(
-      rawLatin1,
+      readFileSync(outJsonPath, 'latin1'),
       request.durationSec,
       startSec + safeStreamShift
     )
-
-    sendProgress({
-      jobId,
-      kind: 'transcribe',
-      stage: 'Captions ready',
-      percent: 100,
-      etaSec: 0
-    })
+    sendProgress({ jobId, kind: 'transcribe', stage: 'Captions ready', percent: 100, etaSec: 0 })
 
     const doc: CaptionDocument = {
       clipId: request.clipId,
       language: language === 'auto' ? detectedLanguage : language,
       modelId: request.modelId,
       audioIndex: request.audioIndex,
-      transcribedRange: {
-        startSec,
-        endSec: Math.min(request.durationSec, startSec + extractDur)
-      },
+      transcribedRange: { startSec, endSec: Math.min(request.durationSec, startSec + extractDur) },
       words
     }
     if (!usedFallback && !cancelledJobs.has(jobId)) speechCache.remember(key, doc)
@@ -1913,9 +1508,7 @@ function buildDefaultOutputPath(sourcePath: string, outputDir?: string, name?: s
   let dir = dirname(sourcePath)
   if (trimmedDir) {
     try {
-      if (!existsSync(trimmedDir)) {
-        throw new Error('Folder does not exist')
-      }
+      if (!existsSync(trimmedDir)) throw new Error('Folder does not exist')
       accessSync(trimmedDir, fsConstants.W_OK)
       dir = trimmedDir
     } catch {
@@ -1951,14 +1544,9 @@ async function handleExport(
 
   const startedAt = Date.now()
   const args = buildExportArgs({
-    clip: request.clip,
-    layout: request.layout,
-    trim: request.trim,
-    audioMix: request.audioMix,
-    settings: request.settings,
-    encoder,
-    outputPath: partOutput,
-    captionOverlay
+    clip: request.clip, layout: request.layout, trim: request.trim,
+    audioMix: request.audioMix, settings: request.settings,
+    encoder, outputPath: partOutput, captionOverlay
   })
 
   activeExportParts.set(jobId, partOutput)
@@ -1981,12 +1569,12 @@ async function handleExport(
       captionPort,
       captionOverlay
     })
-    if (cancelledJobs.has(jobId)) throw new Error('CANCELLED')
+    throwIfCancelled(jobId)
     if (request.shortName) {
       await publishShort(partOutput, outputPath)
       await unlinkWithRetry(partOutput)
     } else {
-      await renameWithRetry(partOutput, outputPath)
+      await renameWithRetry(partOutput, outputPath, 6, 80)
     }
   } catch (err) {
     await unlinkWithRetry(partOutput)
@@ -1998,102 +1586,75 @@ async function handleExport(
     jobFailureReasons.delete(jobId)
   }
 
-  const stats = statSync(outputPath)
   return {
     outputPath,
     durationMs: Date.now() - startedAt,
-    sizeBytes: stats.size,
+    sizeBytes: statSync(outputPath).size,
     encoderUsed: encoder
   }
 }
 
-process.on('disconnect', () => {
-  killAllChildren()
-  process.exit(0)
-})
-process.on('exit', () => {
-  killAllChildren()
-})
+process.parentPort?.on('message', async (event) => {
+  const msg = event.data as EngineRequest
+  const transferredPort = (event.ports?.[0] as unknown as UtilityPortLike | undefined) ?? undefined
 
-if (process.parentPort) {
-  process.parentPort.on('message', async (event) => {
-    const msg = event.data as EngineRequest
-    const transferredPort = (event.ports?.[0] as unknown as UtilityPortLike | undefined) ?? undefined
-
-    if (msg.type === 'shutdown') {
+  switch (msg.type) {
+    case 'shutdown':
       // Wait for FFmpeg to exit and release its files so no `.part.mp4` is left in the user's folder.
       // (Electron 37+ kills a utility process synchronously on process.exit, so clean up first.)
       await shutdownGracefully()
       post({ id: msg.id, ok: true, result: null })
       process.exit(0)
-    }
-
-    if (msg.type === 'open-clip') {
+    case 'open-clip':
       openClipId = msg.clipId
       post({ id: msg.id, ok: true, result: null })
       return
-    }
-
-    if (msg.type === 'invalidate-capabilities') {
+    case 'invalidate-capabilities':
       cachedCaps = null
       invalidateCapabilitiesCache(msg.userDataPath)
       post({ id: msg.id, ok: true, result: null })
       return
-    }
-
-    if (msg.type === 'cancel') {
+    case 'cancel':
       stoppedJobs.add(msg.jobId)
       killJobProcesses(msg.jobId)
       post({ id: msg.id, ok: true, result: null })
       return
-    }
-
-    if (msg.type === 'fail-job') {
+    case 'fail-job':
       failJob(msg.jobId, msg.reason)
       post({ id: msg.id, ok: true, result: null })
       return
-    }
+  }
 
-    try {
-      let result: unknown
-      if (msg.type === 'capabilities') {
+  try {
+    let result: unknown
+    switch (msg.type) {
+      case 'capabilities':
         result = await ensureCapabilities(msg.resourcesPath, msg.userDataPath, msg.refresh)
-      } else if (msg.type === 'import') {
-        result = await handleImport(
-          msg.jobId,
-          msg.filePath,
-          msg.resourcesPath,
-          msg.userDataPath
-        )
-      } else if (msg.type === 'thumb') {
+        break
+      case 'import':
+        result = await handleImport(msg.jobId, msg.filePath, msg.resourcesPath, msg.userDataPath)
+        break
+      case 'thumb':
         result = await handleThumb(msg.jobId, msg.filePath, msg.resourcesPath, msg.userDataPath)
-      } else if (msg.type === 'detect-speech') {
+        break
+      case 'detect-speech':
         result = await handleDetectSpeech(msg.jobId, msg.request, msg.resourcesPath, msg.userDataPath)
-      } else if (msg.type === 'transcribe') {
-        result = await handleTranscribe(
-          msg.jobId,
-          msg.request,
-          msg.resourcesPath,
-          msg.userDataPath
-        )
-      } else if (msg.type === 'export') {
+        break
+      case 'transcribe':
+        result = await handleTranscribe(msg.jobId, msg.request, msg.resourcesPath, msg.userDataPath)
+        break
+      case 'export':
         result = await handleExport(
-          msg.jobId,
-          msg.request,
-          msg.resourcesPath,
-          msg.userDataPath,
-          msg.captionOverlay,
-          transferredPort,
-          msg.encoderOverride
+          msg.jobId, msg.request, msg.resourcesPath, msg.userDataPath,
+          msg.captionOverlay, transferredPort, msg.encoderOverride
         )
-      }
-      post({ id: msg.id, ok: true, result })
-    } catch (err) {
-      const stopped = 'jobId' in msg && stoppedJobs.has(msg.jobId)
-      const message = stopped ? 'CANCELLED' : err instanceof Error ? err.message : String(err)
-      post({ id: msg.id, ok: false, error: message })
-    } finally {
-      if ('jobId' in msg) stoppedJobs.delete(msg.jobId)
+        break
     }
-  })
-}
+    post({ id: msg.id, ok: true, result })
+  } catch (err) {
+    const stopped = 'jobId' in msg && stoppedJobs.has(msg.jobId)
+    post({ id: msg.id, ok: false, error: stopped ? 'CANCELLED' : errorMessage(err) })
+  } finally {
+    if ('jobId' in msg) stoppedJobs.delete(msg.jobId)
+  }
+})

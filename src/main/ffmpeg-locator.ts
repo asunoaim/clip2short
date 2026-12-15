@@ -1,17 +1,8 @@
-import { existsSync } from 'node:fs'
-import { join, resolve } from 'node:path'
 import { execFile } from 'node:child_process'
 import type { EngineCapabilities, VideoEncoderId } from '@shared/types'
-import { classifyFfmpegBuildConf } from '@shared/ffmpeg-args'
+import { LGPL_FALLBACK_ORDER, classifyFfmpegBuildConf } from '@shared/ffmpeg-args'
+import { findBundledBinary } from './fs-utils'
 import { detectWhisperCapabilities } from './whisper-locator'
-
-const ENCODER_PRIORITY: VideoEncoderId[] = [
-  'h264_nvenc',
-  'h264_amf',
-  'h264_qsv',
-  'h264_mf',
-  'libopenh264'
-]
 
 // First launch after install is the slow case: Windows Defender (and other antivirus tools)
 // scan freshly written, unsigned DLLs on first execution, which can take well over 5 seconds.
@@ -43,11 +34,7 @@ function execOnce(file: string, args: string[], timeoutMs: number): Promise<Exec
 }
 
 /** Runs a command, retrying with the next (longer) timeout only when the previous attempt timed out. */
-async function execWithTimeoutRetry(
-  file: string,
-  args: string[],
-  timeoutsMs: number[]
-): Promise<ExecResult> {
+async function execWithTimeoutRetry(file: string, args: string[], timeoutsMs: number[]): Promise<ExecResult> {
   let last: ExecResult = { ok: false, timedOut: false, stdout: '', stderr: '' }
   for (const timeoutMs of timeoutsMs) {
     last = await execOnce(file, args, timeoutMs)
@@ -56,64 +43,29 @@ async function execWithTimeoutRetry(
   return last
 }
 
-function candidateBinaryDirs(resourcesPath?: string): string[] {
-  const dirs: string[] = []
-  if (resourcesPath) {
-    dirs.push(join(resourcesPath, 'ffmpeg', 'bin'))
-  }
-  const cwd = process.cwd()
-  dirs.push(resolve(cwd, 'vendor', 'ffmpeg', 'bin'))
-  dirs.push(resolve(__dirname, '..', '..', 'vendor', 'ffmpeg', 'bin'))
-  return dirs
-}
-
-export function resolveBundledFfmpegBinary(
-  name: 'ffmpeg' | 'ffprobe',
-  resourcesPath?: string
-): string | null {
-  const exe = process.platform === 'win32' ? `${name}.exe` : name
-  for (const dir of candidateBinaryDirs(resourcesPath)) {
-    const full = join(dir, exe)
-    if (existsSync(full)) return full
-  }
-  return null
+export function resolveBundledFfmpegBinary(name: 'ffmpeg' | 'ffprobe', resourcesPath?: string): string | null {
+  return findBundledBinary(['ffmpeg', 'bin'], name, resourcesPath)
 }
 
 async function resolveBinary(name: 'ffmpeg' | 'ffprobe', resourcesPath?: string): Promise<string | null> {
   const bundled = resolveBundledFfmpegBinary(name, resourcesPath)
   if (bundled) return bundled
-  const finder = process.platform === 'win32' ? 'where.exe' : 'which'
-  const res = await execOnce(finder, [name], 4000)
+  const res = await execOnce(process.platform === 'win32' ? 'where.exe' : 'which', [name], 4000)
   if (!res.ok) return null
-  const first = res.stdout.split(/\r?\n/).map((s) => s.trim()).find(Boolean)
-  return first || null
+  return res.stdout.split(/\r?\n/).map((s) => s.trim()).find(Boolean) ?? null
 }
 
-type EncoderProbeResult = 'ok' | 'failed' | 'timeout'
-
-async function probeEncoder(ffmpegPath: string, encoder: VideoEncoderId): Promise<EncoderProbeResult> {
+async function probeEncoder(ffmpegPath: string, encoder: VideoEncoderId): Promise<'ok' | 'failed' | 'timeout'> {
   const res = await execWithTimeoutRetry(
     ffmpegPath,
     [
-      '-hide_banner',
-      '-loglevel',
-      'error',
-      '-f',
-      'lavfi',
-      '-i',
-      'color=c=black:s=320x240:d=0.1:r=30',
-      '-c:v',
-      encoder,
-      '-pix_fmt',
-      'yuv420p',
-      '-f',
-      'null',
-      '-'
+      '-hide_banner', '-loglevel', 'error',
+      '-f', 'lavfi', '-i', 'color=c=black:s=320x240:d=0.1:r=30',
+      '-c:v', encoder, '-pix_fmt', 'yuv420p', '-f', 'null', '-'
     ],
     ENCODER_PROBE_TIMEOUTS_MS
   )
-  if (res.ok) return 'ok'
-  return res.timedOut ? 'timeout' : 'failed'
+  return res.ok ? 'ok' : res.timedOut ? 'timeout' : 'failed'
 }
 
 export async function detectEngineCapabilities(
@@ -150,19 +102,16 @@ export async function detectEngineCapabilities(
     : 'unknown'
   const listedEncoders = encRes.ok ? `${encRes.stdout}\n${encRes.stderr}` : ''
 
-  const candidateEncoders = ENCODER_PRIORITY.filter((enc) => listedEncoders.includes(enc))
+  const candidates = LGPL_FALLBACK_ORDER.filter((enc) => listedEncoders.includes(enc))
   const probeResults = await Promise.all(
-    candidateEncoders.map(async (enc) => ({ enc, result: await probeEncoder(ffmpegPath, enc) }))
+    candidates.map(async (enc) => ({ enc, result: await probeEncoder(ffmpegPath, enc) }))
   )
 
   const availableEncoders: VideoEncoderId[] = []
   let encoderProbeIncomplete = !encRes.ok
   for (const { enc, result } of probeResults) {
-    if (result === 'ok') {
-      availableEncoders.push(enc)
-    } else if (result === 'timeout') {
-      encoderProbeIncomplete = true
-    }
+    if (result === 'ok') availableEncoders.push(enc)
+    else if (result === 'timeout') encoderProbeIncomplete = true
   }
 
   return {

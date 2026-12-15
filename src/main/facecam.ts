@@ -6,6 +6,8 @@ import { execFile, type ChildProcess } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import * as ort from 'onnxruntime-web/wasm'
+import type { FacecamDetection } from '@shared/types'
+import { errorMessage } from './fs-utils'
 import {
   FACE_INPUT_SIZE,
   decodeFaces,
@@ -14,12 +16,11 @@ import {
   getSampleTimes,
   remainingScanRegions,
   type FaceHit,
-  type FacecamResult,
   type GrayFrame,
   type YunetOutputs
 } from '@shared/facecam-detect'
 
-export interface FacecamRequest {
+interface FacecamRequest {
   type: 'detect'
   ffmpegPath: string
   proxyPath: string
@@ -99,7 +100,7 @@ function toHalfGray(bgr: Uint8Array, width: number, height: number): GrayFrame {
   return { width: w, height: h, data }
 }
 
-async function detect(req: FacecamRequest): Promise<FacecamResult | null> {
+async function detect(req: FacecamRequest): Promise<FacecamDetection | null> {
   const startedAt = Date.now()
   const width = Math.round((FRAME_HEIGHT * req.sourceWidth) / Math.max(1, req.sourceHeight) / 2) * 2
   const framesPromise = extractFrames(req, width)
@@ -147,9 +148,6 @@ process.parentPort?.on('message', async (event) => {
   try {
     process.parentPort.postMessage({ ok: true, result: await detect(msg) })
   } catch (err) {
-    process.parentPort.postMessage({
-      ok: false,
-      error: err instanceof Error ? err.message : String(err)
-    })
+    process.parentPort.postMessage({ ok: false, error: errorMessage(err) })
   }
 })
