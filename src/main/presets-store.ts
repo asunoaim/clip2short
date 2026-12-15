@@ -1,6 +1,7 @@
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import type { SavedPreset } from '@shared/types'
+import { writeAtomicSync } from './fs-utils'
 
 export class PresetsStore {
   private readonly filePath: string
@@ -10,10 +11,8 @@ export class PresetsStore {
   }
 
   list(): SavedPreset[] {
-    if (!existsSync(this.filePath)) return []
     try {
-      const raw = readFileSync(this.filePath, 'utf8')
-      const parsed = JSON.parse(raw)
+      const parsed = JSON.parse(readFileSync(this.filePath, 'utf8'))
       return Array.isArray(parsed) ? (parsed as SavedPreset[]) : []
     } catch {
       return []
@@ -21,23 +20,14 @@ export class PresetsStore {
   }
 
   save(preset: SavedPreset): SavedPreset[] {
-    const all = this.list().filter((item) => item.id !== preset.id)
-    const updated = [preset, ...all].slice(0, 32)
-    this.writeAll(updated)
+    const updated = [preset, ...this.list().filter((item) => item.id !== preset.id)].slice(0, 32)
+    writeAtomicSync(this.filePath, JSON.stringify(updated, null, 2))
     return updated
   }
 
   remove(id: string): SavedPreset[] {
     const updated = this.list().filter((item) => item.id !== id)
-    this.writeAll(updated)
+    writeAtomicSync(this.filePath, JSON.stringify(updated, null, 2))
     return updated
-  }
-
-  private writeAll(presets: SavedPreset[]): void {
-    const dir = dirname(this.filePath)
-    if (!existsSync(dir)) mkdirSync(dir, { recursive: true })
-    const tmp = `${this.filePath}.tmp`
-    writeFileSync(tmp, JSON.stringify(presets, null, 2), 'utf8')
-    renameSync(tmp, this.filePath)
   }
 }

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useLayoutEffect, type RefObject } from 'react'
 import { importProblem, exportProblem, type DraftStatus } from './lib/mediaErrors'
-import { captionSummary, exportName } from './short-queue'
+import { captionSummary, exportName, exportRequest } from './short-queue'
 import { joinPreview, outputDuration, retrim, skipPause } from '@shared/pauses'
 import { ShortsDialog } from './components/ShortsDialog'
 import {
@@ -8,15 +8,15 @@ import {
   sanitizeSession, selectShort, type ClipSession, type ShortList, type ShortEdit
 } from '@shared/session'
 import { PauseControls } from './components/PauseControls'
-import { Film, X } from 'lucide-react'
+import { Film } from 'lucide-react'
 import { Tooltip } from '@base-ui/react/tooltip'
 import { Dialog } from '@base-ui/react/dialog'
 import type {
   AudioMixEntry,
-  CaptionDocument,
   CaptionLanguage,
   CaptionStyleConfig,
   CaptionStyleId,
+  CaptionWord,
   EngineCapabilities,
   ExportFrameRate,
   ExportResult,
@@ -31,27 +31,13 @@ import type {
   TrimRange,
   WhisperModelId
 } from '@shared/types'
-import { getDefaultLayout, layoutShowsCam, normalizeLayoutForSource } from '@shared/layout'
-import {
-  getResolutionKey,
-  parseFramingStore,
-  recallFraming,
-  rememberFraming
-} from '@shared/framing-memory'
-import { rectIou } from '@shared/facecam-detect'
+import { clamp, getDefaultLayout, layoutShowsCam, normalizeLayoutForSource, rectIou } from '@shared/layout'
+import { getResolutionKey, parseFramingStore, recallFraming, rememberFraming } from '@shared/framing-memory'
 import { MAX_HUD_CUTOUTS, createHudCutout, sanitizeHudCutouts } from '@shared/hud'
 import { computeMixedWaveform, previewAudioMix } from '@shared/audio-analysis'
-import {
-  mergeCaptionWordWithNext,
-  sanitizeCaptionStyle,
-  splitCaptionWord
-} from '@shared/captions'
+import { mergeCaptionWordWithNext, sanitizeCaptionStyle, splitCaptionWord } from '@shared/captions'
 import { stepFrame } from '@shared/timeline'
-import {
-  initialSelection,
-  clampTrimRange,
-  formatCompactDuration
-} from '@shared/timecode'
+import { initialSelection, clampTrimRange, formatCompactDuration } from '@shared/timecode'
 import {
   createHistory,
   mapHistory,
@@ -69,10 +55,20 @@ import { CropCanvas } from './components/CropCanvas'
 import { VerticalPreview } from './components/VerticalPreview'
 import { TrimBar } from './components/TrimBar'
 import { Inspector, type FacecamStatus, type InspectorTab } from './components/Inspector'
+import { CaptionsPanel } from './components/CaptionsPanel'
 import { ExportToast } from './components/ExportToast'
 import { CamPreviewBox } from './components/CamPreviewBox'
 import { HudPreviewBoxes } from './components/HudPreviewBoxes'
 import { LibraryPanel } from './components/LibraryPanel'
+import { ChoiceToast, DismissButton, JobProgressBar } from './components/StatusPrimitives'
+import {
+  basename,
+  blurActive,
+  clampPercent,
+  isArrowControlTarget,
+  isSelectOrComboboxTarget,
+  isTextEntryTarget
+} from './lib/editorKeys'
 import { useLibrary } from './lib/useLibrary'
 import { releasePreviewAudio, resumePreviewAudio, setPreviewGain } from './lib/previewAudio'
 import { PlaybackClock } from './lib/playbackClock'
@@ -91,71 +87,44 @@ interface StoredCaptionPrefs {
 }
 
 const AUTO_CAPTIONS_KEY = 'clip2short:auto-caption-new-shorts'
-
-function readAutoCaptions(): boolean {
-  try {
-    return window.localStorage.getItem(AUTO_CAPTIONS_KEY) !== 'off'
-  } catch {
-    return true
-  }
-}
-
 const LAST_CAPTION_STYLE_KEY = 'clip2short:last-caption-style'
 const EXPORT_OUTPUT_DIR_KEY = 'clip2short:export-output-dir'
 const FRAMING_MEMORY_KEY = 'clip2short:framing-by-resolution'
+// Clip IDs include the recording's path, size and modification time.
+const SOURCE_KEY = 'clip2short.speechSources.v1'
 
-function loadSavedOutputDir(): string | undefined {
+const readStorage = (key: string): string | null => {
+  try { return window.localStorage.getItem(key) } catch { return null }
+}
+const writeStorage = (key: string, value?: string): void => {
   try {
-    const val = window.localStorage.getItem(EXPORT_OUTPUT_DIR_KEY)?.trim()
-    return val || undefined
-  } catch {
-    return undefined
-  }
+    if (value) window.localStorage.setItem(key, value)
+    else window.localStorage.removeItem(key)
+  } catch { /* Ignore storage errors */ }
+}
+const readJson = <T,>(key: string, fallback: T): T => {
+  try {
+    const raw = readStorage(key)
+    return raw ? (JSON.parse(raw) as T) : fallback
+  } catch { return fallback }
 }
 
-function saveOutputDir(dir?: string): void {
-  try {
-    const trimmed = dir?.trim()
-    if (trimmed) {
-      window.localStorage.setItem(EXPORT_OUTPUT_DIR_KEY, trimmed)
-    } else {
-      window.localStorage.removeItem(EXPORT_OUTPUT_DIR_KEY)
-    }
-  } catch {
-    // Ignore storage errors
-  }
-}
+const readAutoCaptions = (): boolean => readStorage(AUTO_CAPTIONS_KEY) !== 'off'
+const loadSavedOutputDir = (): string | undefined => readStorage(EXPORT_OUTPUT_DIR_KEY)?.trim() || undefined
+const saveOutputDir = (dir?: string): void => writeStorage(EXPORT_OUTPUT_DIR_KEY, dir?.trim())
 
 function loadRememberedFraming(resolutionKey: string): LayoutConfig | null {
-  try {
-    const store = parseFramingStore(window.localStorage.getItem(FRAMING_MEMORY_KEY))
-    return recallFraming(store, resolutionKey)
-  } catch {
-    return null
-  }
+  return recallFraming(parseFramingStore(readStorage(FRAMING_MEMORY_KEY)), resolutionKey)
 }
 
 function saveRememberedFraming(resolutionKey: string, layout: LayoutConfig): void {
-  try {
-    const store = parseFramingStore(window.localStorage.getItem(FRAMING_MEMORY_KEY))
-    window.localStorage.setItem(
-      FRAMING_MEMORY_KEY,
-      JSON.stringify(rememberFraming(store, resolutionKey, layout))
-    )
-  } catch {
-    // Ignore storage quota / disabled storage errors
-  }
+  const next = rememberFraming(parseFramingStore(readStorage(FRAMING_MEMORY_KEY)), resolutionKey, layout)
+  writeStorage(FRAMING_MEMORY_KEY, JSON.stringify(next))
 }
 
 function readStoredCaptionPrefs(): StoredCaptionPrefs {
-  try {
-    const raw = window.localStorage.getItem(LAST_CAPTION_STYLE_KEY)
-    if (!raw) return {}
-    const parsed = JSON.parse(raw) as StoredCaptionPrefs
-    return parsed && typeof parsed === 'object' ? parsed : {}
-  } catch {
-    return {}
-  }
+  const parsed = readJson<unknown>(LAST_CAPTION_STYLE_KEY, null)
+  return parsed && typeof parsed === 'object' ? (parsed as StoredCaptionPrefs) : {}
 }
 
 function loadLastCaptionStyle(fallbackMode: LayoutMode): CaptionStyleConfig {
@@ -168,23 +137,42 @@ function loadLastCaptionStyle(fallbackMode: LayoutMode): CaptionStyleConfig {
 }
 
 function saveLastCaptionStyle(style: CaptionStyleConfig, layoutMode: LayoutMode): void {
-  try {
-    const existing = readStoredCaptionPrefs()
-    const nextPrefs: StoredCaptionPrefs = {
-      styleId: style.styleId,
-      fontScale: style.fontScale,
-      highlightColor: style.highlightColor,
-      uppercase: style.uppercase,
-      maxWordsPerCue: style.maxWordsPerCue,
-      positionYByMode: {
-        ...(existing.positionYByMode ?? {}),
-        [layoutMode]: style.positionY
-      }
-    }
-    window.localStorage.setItem(LAST_CAPTION_STYLE_KEY, JSON.stringify(nextPrefs))
-  } catch {
-    // Ignore storage quota / disabled storage errors
+  const existing = readStoredCaptionPrefs()
+  const nextPrefs: StoredCaptionPrefs = {
+    styleId: style.styleId,
+    fontScale: style.fontScale,
+    highlightColor: style.highlightColor,
+    uppercase: style.uppercase,
+    maxWordsPerCue: style.maxWordsPerCue,
+    positionYByMode: { ...(existing.positionYByMode ?? {}), [layoutMode]: style.positionY }
   }
+  writeStorage(LAST_CAPTION_STYLE_KEY, JSON.stringify(nextPrefs))
+}
+
+function speechSources(): Array<[string, number]> {
+  const saved = readJson<unknown>(SOURCE_KEY, [])
+  return Array.isArray(saved)
+    ? saved.filter((v): v is [string, number] => Array.isArray(v) && typeof v[0] === 'string' && Number.isInteger(v[1]))
+    : []
+}
+
+function rememberSource(id: string, index: number): void {
+  const recent = speechSources().filter(([key]) => key !== id).slice(-99)
+  writeStorage(SOURCE_KEY, JSON.stringify([...recent, [id, index]]))
+}
+
+const isEngineReady = (caps: EngineCapabilities | null): boolean => Boolean(caps?.ffmpegFound && caps.lgplVerified)
+const errorMessage = (err: unknown): string => (err instanceof Error ? err.message : String(err))
+
+function clampMediaTime(el: HTMLMediaElement, sec: number): number {
+  const maxDur = Number.isFinite(el.duration) && el.duration > 0 ? el.duration : sec
+  return clamp(sec, 0, maxDur)
+}
+
+function useLatest<T>(value: T) {
+  const ref = useRef(value)
+  ref.current = value
+  return ref
 }
 
 function withLayout(snapshot: EditorSnapshot, layout: LayoutConfig): EditorSnapshot {
@@ -309,67 +297,6 @@ function buildInitialState(
   }
 }
 
-// Clip IDs include the recording's path, size and modification time.
-const SOURCE_KEY = 'clip2short.speechSources.v1'
-
-function speechSources(): Array<[string, number]> {
-  try {
-    const saved = JSON.parse(localStorage.getItem(SOURCE_KEY) ?? '[]')
-    if (Array.isArray(saved)) {
-      return saved.filter((v) => Array.isArray(v) && typeof v[0] === 'string' && Number.isInteger(v[1]))
-    }
-  } catch {
-    // Storage can be unavailable.
-  }
-  return []
-}
-
-function rememberSource(id: string, index: number): void {
-  try {
-    const recent = speechSources().filter(([key]) => key !== id).slice(-99)
-    localStorage.setItem(SOURCE_KEY, JSON.stringify([...recent, [id, index]]))
-  } catch {
-    // The selection still applies to the open clip.
-  }
-}
-
-const NON_TEXT_INPUT_TYPES = new Set([
-  'range',
-  'checkbox',
-  'radio',
-  'button',
-  'submit',
-  'reset',
-  'color'
-])
-
-function isTextEntryTarget(target: HTMLElement | null): boolean {
-  if (!target) return false
-  const tag = target.tagName
-  if (tag === 'TEXTAREA') return true
-  if (tag === 'INPUT') {
-    const inputType = (target as HTMLInputElement).type?.toLowerCase() ?? 'text'
-    return !NON_TEXT_INPUT_TYPES.has(inputType)
-  }
-  if (target.isContentEditable) return true
-  return target.getAttribute('role') === 'textbox'
-}
-
-function isSelectOrComboboxTarget(target: HTMLElement | null): boolean {
-  if (!target) return false
-  return target.tagName === 'SELECT' || target.getAttribute('role') === 'combobox'
-}
-
-function isArrowControlTarget(target: HTMLElement | null): boolean {
-  if (!target) return false
-  if (isSelectOrComboboxTarget(target)) return true
-  if (target.tagName === 'INPUT' && (target as HTMLInputElement).type?.toLowerCase() === 'range') {
-    return true
-  }
-  const role = target.getAttribute('role')
-  return role === 'slider' || role === 'tab' || target.closest('[data-arrow-keys]') !== null
-}
-
 export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
   const [shortcutsOpen, setShortcutsOpen] = useState(false)
   const shortcutFocus = useRef<HTMLElement | null>(null)
@@ -389,11 +316,7 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
   const [autoCaptions, setAutoCaptions] = useState(readAutoCaptions)
   const changeAutoCaptions = useCallback((enabled: boolean) => {
     setAutoCaptions(enabled)
-    try {
-      window.localStorage.setItem(AUTO_CAPTIONS_KEY, enabled ? 'on' : 'off')
-    } catch {
-      // The preference still applies until the app closes.
-    }
+    writeStorage(AUTO_CAPTIONS_KEY, enabled ? 'on' : 'off')
   }, [])
   const [activeModelId, setActiveModelId] = useState<WhisperModelId>('small-q5_1')
   // Set when a new transcription replaced hand-edited text (Ctrl+Z brings it back)
@@ -402,11 +325,10 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
   const [droppedFiles, setDroppedFiles] = useState<{ path: string; skipped: number } | null>(null)
   const [isDraggingOverEditor, setIsDraggingOverEditor] = useState(false)
   const [hasEditsSinceExport, setHasEditsSinceExport] = useState(false)
-  const hasEditsRef = useRef(hasEditsSinceExport)
-  hasEditsRef.current = hasEditsSinceExport
+  const hasEditsRef = useLatest(hasEditsSinceExport)
   const [shorts, setShorts] = useState(firstShort)
   const [shortsOpen, setShortsOpen] = useState(false)
-  const [excludedShorts, setExcludedShorts] = useState(new Set<string>())
+  const [excludedShorts, setExcludedShorts] = useState(() => new Set<string>())
   const [queueBusy, setQueueBusy] = useState(false)
   const multiple = shorts.before.length + shorts.after.length > 0
   const [draftStatus, setDraftStatus] = useState<DraftStatus>(null)
@@ -417,13 +339,8 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
   const failedDraftKey = useRef<string | null>(null)
   const hasDraft = useRef(false)
   const [sessionKey, setSessionKey] = useState<string | null>(null)
-  const sessionKeyRef = useRef<string | null>(null)
-  sessionKeyRef.current = sessionKey
-  const savedSessionRef = useRef<{
-    key: string
-    json: string
-    parts: SessionParts
-  } | null>(null)
+  const sessionKeyRef = useLatest(sessionKey)
+  const savedSessionRef = useRef<{ key: string; json: string; parts: SessionParts } | null>(null)
   const activeExportJobIdRef = useRef<string | null>(null)
 
   const [modelDownloadProgress, setModelDownloadProgress] = useState<JobProgress | null>(null)
@@ -505,12 +422,8 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
   const recoveryCountRef = useRef(0)
   const scrubResumeRef = useRef(false)
   const [soloTrack, setSoloTrack] = useState<number | null>(null)
-  const previewMix = useMemo(
-    () => previewAudioMix(audioMix, soloTrack),
-    [audioMix, soloTrack]
-  )
-  const audioMixRef = useRef(previewMix)
-  audioMixRef.current = previewMix
+  const previewMix = useMemo(() => previewAudioMix(audioMix, soloTrack), [audioMix, soloTrack])
+  const audioMixRef = useLatest(previewMix)
 
   const hasMultiTrackPreview = Boolean(
     clip &&
@@ -518,16 +431,10 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
       clip.previewAudioUrls &&
       clip.metadata.audioTracks.every((t) => Boolean(clip.previewAudioUrls?.[t.audioIndex]))
   )
-  const hasMultiTrackPreviewRef = useRef(hasMultiTrackPreview)
-  hasMultiTrackPreviewRef.current = hasMultiTrackPreview
+  const hasMultiTrackPreviewRef = useLatest(hasMultiTrackPreview)
 
   const displayedWaveform = useMemo(
-    () =>
-      computeMixedWaveform(
-        clip?.waveformsByTrack,
-        previewMix,
-        clip?.waveform ?? []
-      ),
+    () => computeMixedWaveform(clip?.waveformsByTrack, previewMix, clip?.waveform ?? []),
     [clip?.waveformsByTrack, clip?.waveform, previewMix]
   )
 
@@ -535,59 +442,42 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
     (action: 'play' | 'pause' | 'seek' | 'drift' | 'mix', targetSec?: number) => {
       if (!hasMultiTrackPreviewRef.current) return
       const vid = videoRef.current
-      const refTime =
-        targetSec ?? (vid && Number.isFinite(vid.currentTime) ? vid.currentTime : playbackClock.get())
+      const refTime = targetSec ?? (vid && Number.isFinite(vid.currentTime) ? vid.currentTime : playbackClock.get())
 
       for (const [audioIndex, el] of audioStemRefs.current) {
         const entry = audioMixRef.current.find((m) => m.audioIndex === audioIndex)
         const enabled = entry ? entry.enabled : true
-        const gain = entry ? entry.gain : 1
         el.muted = !enabled
-        setPreviewGain(el, gain)
+        setPreviewGain(el, entry ? entry.gain : 1)
 
         if (action === 'pause') {
           if (!el.paused) el.pause()
-          continue
-        }
-        if (action === 'seek') {
-          if (el.readyState >= 1 && Number.isFinite(refTime)) {
-            const maxDur = Number.isFinite(el.duration) && el.duration > 0 ? el.duration : refTime
-            el.currentTime = Math.max(0, Math.min(refTime, maxDur))
-          }
-          continue
-        }
-        if (action === 'play') {
-          if (el.readyState >= 1 && Math.abs(el.currentTime - refTime) > 0.08) {
-            const maxDur = Number.isFinite(el.duration) && el.duration > 0 ? el.duration : refTime
-            el.currentTime = Math.max(0, Math.min(refTime, maxDur))
-          }
-          if (enabled) {
-            el.play().catch(() => {})
-          } else if (!el.paused) {
-            el.pause()
-          }
-          continue
-        }
-        if (action === 'drift' || action === 'mix') {
-          if (!vid || vid.paused || vid.ended) {
+        } else if (action === 'seek') {
+          if (el.readyState >= 1 && Number.isFinite(refTime)) el.currentTime = clampMediaTime(el, refTime)
+        } else if (action === 'play') {
+          if (el.readyState >= 1 && Math.abs(el.currentTime - refTime) > 0.08) el.currentTime = clampMediaTime(el, refTime)
+          if (enabled) el.play().catch(() => {})
+          else if (!el.paused) el.pause()
+        } else {
+          if (!vid || vid.paused || vid.ended || !enabled) {
             if (!el.paused) el.pause()
-            continue
-          }
-          if (!enabled) {
-            if (!el.paused) el.pause()
-            continue
-          }
-          if (el.readyState >= 1 && Math.abs(el.currentTime - refTime) > 0.12) {
-            const maxDur = Number.isFinite(el.duration) && el.duration > 0 ? el.duration : refTime
-            el.currentTime = Math.max(0, Math.min(refTime, maxDur))
-          }
-          if (el.paused) {
-            el.play().catch(() => {})
+          } else {
+            if (el.readyState >= 1 && Math.abs(el.currentTime - refTime) > 0.12) el.currentTime = clampMediaTime(el, refTime)
+            if (el.paused) el.play().catch(() => {})
           }
         }
       }
     },
     [playbackClock]
+  )
+
+  const seekVideoNow = useCallback(
+    (vid: HTMLVideoElement, sec: number) => {
+      vid.currentTime = sec
+      syncMultiTrackAudio('seek', sec)
+      playbackClock.set(sec)
+    },
+    [syncMultiTrackAudio, playbackClock]
   )
 
   useEffect(() => {
@@ -612,18 +502,13 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
     !modelDownloadProgress && !coversTrim(liveSnapshot.captions, liveSnapshot.trim))
 
   // Live state refs so async callbacks & confirmations never read stale closures
-  const activeClipIdRef = useRef<string | null>(null)
   const activeImportJobIdRef = useRef<string | null>(null)
   const activeTranscribeJobIdRef = useRef<string | null>(null)
   const dragDepthRef = useRef(0)
-  const capabilitiesRef = useRef<EngineCapabilities | null>(null)
-  capabilitiesRef.current = capabilities
-  const clipRef = useRef<ImportedClip | null>(null)
-  clipRef.current = clip
-  const liveSnapshotRef = useRef<EditorSnapshot>(liveSnapshot)
-  liveSnapshotRef.current = liveSnapshot
-  const activeModelIdRef = useRef(activeModelId)
-  activeModelIdRef.current = activeModelId
+  const capabilitiesRef = useLatest(capabilities)
+  const clipRef = useLatest(clip)
+  const liveSnapshotRef = useLatest(liveSnapshot)
+  const activeModelIdRef = useLatest(activeModelId)
 
   const [isCheckingEngine, setIsCheckingEngine] = useState(false)
   const engineRecheckCountRef = useRef(0)
@@ -738,6 +623,16 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
     )
   }, [clip, committedLayout])
 
+  const clearPendingChoices = useCallback(() => {
+    setPendingCaptionsChoice(null)
+    setPendingStaleCaptionsChoice(null)
+  }, [])
+
+  const patchHistorySilently = useCallback((fn: (snap: EditorSnapshot) => EditorSnapshot) => {
+    setLiveSnapshot(fn)
+    setHistory((h) => mapHistory(h, fn))
+  }, [])
+
   const sessionParts: SessionParts = {
     shorts,
     snapshot: history.present,
@@ -745,8 +640,7 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
     bitrateMbps: exportSettings.bitrateMbps
   }
   const libraryRefreshRef = useRef<() => void>(() => {})
-  const sessionPartsRef = useRef(sessionParts)
-  sessionPartsRef.current = sessionParts
+  const sessionPartsRef = useLatest(sessionParts)
 
   const saveDraft = useCallback(async (key: string, source: ImportedClip, parts: SessionParts) => {
     const id = ++saveId.current
@@ -767,6 +661,11 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
       }
     }
     return rev
+  }, [])
+
+  const markClipExported = useCallback(async (key: string, rev: number) => {
+    await window.clip2short.markClipExported(key, rev).catch(() => {})
+    libraryRefreshRef.current()
   }, [])
 
   // Send every committed edit immediately so the desktop process can finish it on close.
@@ -817,17 +716,14 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
         length: formatCompactDuration(outputDuration(liveSnapshot.trim)),
         captions: useCaptions ? captionSummary(liveSnapshot, false) : 'Captions off'
       })
-      setPendingCaptionsChoice(null)
-      setPendingStaleCaptionsChoice(null)
+      clearPendingChoices()
       setExportError(null)
       setExportResult(null)
       setExportProgress({
         jobId,
         kind: 'export',
-        stage:
-          useCaptions && liveSnapshot.captionStyle.enabled && docForExport
-            ? 'Encoding Short with captions…'
-            : 'Encoding 1080×1920 Short…',
+        stage: useCaptions && liveSnapshot.captionStyle.enabled && docForExport
+          ? 'Encoding Short with captions…' : 'Encoding 1080×1920 Short…',
         percent: 2,
         etaSec: null
       })
@@ -840,29 +736,15 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
         let exportedRev: number | undefined
         if (exportedKey && !skippedCaptions) {
           // Saved here, and noted so the autosave doesn't write the same state as a newer revision
-          savedSessionRef.current = {
-            key: exportedKey,
-            json: JSON.stringify(exportedParts),
-            parts: exportedParts
-          }
+          savedSessionRef.current = { key: exportedKey, json: JSON.stringify(exportedParts), parts: exportedParts }
           const rev = await saveDraft(exportedKey, clip, exportedParts)
           if (rev !== false) exportedRev = rev
         }
         // Cancelled while saving
         if (activeExportJobIdRef.current !== jobId) return
+        const edit: ShortEdit = { ...liveSnapshot, fps: exportSettings.fps, bitrateMbps: exportSettings.bitrateMbps }
         const res = await window.clip2short.exportShort(
-          {
-            shortName: exportName(shorts.name, multiple),
-            clip: clip.metadata,
-            layout: liveSnapshot.layout,
-            trim: liveSnapshot.trim,
-            audioMix,
-            settings: exportSettings,
-            captions:
-              useCaptions && docForExport && liveSnapshot.captionStyle.enabled
-                ? { doc: docForExport, style: liveSnapshot.captionStyle }
-                : undefined
-          },
+          exportRequest(clip.metadata, { name: shorts.name, edit }, multiple, exportSettings.outputDir, useCaptions),
           jobId
         )
         setExportResult(res)
@@ -872,20 +754,17 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
           setHasEditsSinceExport(false)
         }
         if (!multiple && exportedKey && exportedRev !== undefined) {
-          await window.clip2short.markClipExported(exportedKey, exportedRev).catch(() => {})
-          libraryRefreshRef.current()
+          await markClipExported(exportedKey, exportedRev)
         }
       } catch (err) {
-        const msg = err instanceof Error ? err.message : String(err)
-        if (!msg.includes('CANCELLED')) {
-          setExportError(exportProblem(msg))
-        }
+        const msg = errorMessage(err)
+        if (!msg.includes('CANCELLED')) setExportError(exportProblem(msg))
       } finally {
         activeExportJobIdRef.current = null
         setExportProgress(null)
       }
     },
-    [clip, exportProgress, liveSnapshot, audioMix, exportSettings, saveDraft, multiple, shorts.name, shorts.id]
+    [clip, exportProgress, liveSnapshot, exportSettings, saveDraft, markClipExported, clearPendingChoices, multiple, shorts.name, shorts.id]
   )
 
   const requestImportFileRef = useRef<((filePath: string) => void) | null>(null)
@@ -938,12 +817,7 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
         )
 
         // Drop stale results if user switched clips or kicked off a newer transcription
-        if (
-          activeClipIdRef.current !== targetClip.id ||
-          activeTranscribeJobIdRef.current !== jobId
-        ) {
-          return
-        }
+        if (clipRef.current?.id !== targetClip.id || activeTranscribeJobIdRef.current !== jobId) return
 
         // A result started before the latest edit must not replace the user's new text.
         const latest = liveSnapshotRef.current
@@ -972,10 +846,8 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
         }
       } catch (err) {
         if (activeTranscribeJobIdRef.current !== jobId) return
-        const msg = err instanceof Error ? err.message : String(err)
-        if (!msg.includes('CANCELLED')) {
-          setTranscribeError(msg)
-        }
+        const msg = errorMessage(err)
+        if (!msg.includes('CANCELLED')) setTranscribeError(msg)
         setPendingCaptionsChoice(null)
       } finally {
         if (activeTranscribeJobIdRef.current === jobId) {
@@ -987,29 +859,54 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
     [commitSnapshot]
   )
 
-  const searchFacecam = useCallback(async (target: ImportedClip) => {
-    const search = crypto.randomUUID()
+  const transcribeSnapshot = useCallback(
+    (targetClip: ImportedClip, snap: EditorSnapshot, modelId: WhisperModelId, isManualRerun: boolean, audioIndex = snap.captionSourceIndex) =>
+      startTranscription({
+        targetClip,
+        audioIndex,
+        modelId,
+        language: snap.captionLanguage,
+        trimRange: snap.trim,
+        isManualRerun
+      }),
+    [startTranscription]
+  )
+
+  const cancelFacecamSearch = useCallback((resetStatus = false) => {
     if (facecamSearchRef.current) {
       window.clip2short.cancelFacecam(facecamSearchRef.current).catch(() => {})
+      facecamSearchRef.current = null
+      if (resetStatus) setFacecamStatus('idle')
     }
+  }, [])
+
+  const searchFacecam = useCallback(async (target: ImportedClip) => {
+    const search = crypto.randomUUID()
+    cancelFacecamSearch()
     facecamSearchRef.current = search
     setSuggestedCamera(null)
     setFacecamStatus('searching')
     const { width, height, durationSec } = target.metadata
     const result = await window.clip2short
-      .detectFacecam(search, {
-        proxyPath: target.proxyPath,
-        durationSec,
-        sourceWidth: width,
-        sourceHeight: height
-      })
+      .detectFacecam(search, { proxyPath: target.proxyPath, durationSec, sourceWidth: width, sourceHeight: height })
       .catch(() => ({ status: 'none' as const }))
     // Drop the answer if another search started or another clip was opened meanwhile
-    if (search !== facecamSearchRef.current || activeClipIdRef.current !== target.id) return null
+    if (search !== facecamSearchRef.current || clipRef.current?.id !== target.id) return null
     facecamSearchRef.current = null
     setFacecamStatus(result.status === 'none' ? 'none' : 'idle')
     return result.status === 'found' ? result.facecam : null
-  }, [])
+  }, [cancelFacecamSearch])
+
+  const commitDetectedCamera = useCallback(
+    (target: ImportedClip, found: FacecamDetection, snap: EditorSnapshot) => {
+      const framed = applyFacecam(snap.layout, found, target.metadata.width, target.metadata.height)
+      setSuggestedCamera(null)
+      setFacecamStatus('idle')
+      setFacecamLayout(framed)
+      commitSnapshot(withLayout(snap, framed))
+    },
+    [commitSnapshot]
+  )
 
   /**
    * Frames a freshly opened clip around its camera. Bordered face detections replace the untouched
@@ -1021,9 +918,7 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
       const found = await searchFacecam(target)
       // Nobody asked for this search, so a miss stays silent
       if (!found) {
-        if (activeClipIdRef.current === target.id) {
-          setFacecamStatus((prev) => (prev === 'none' ? 'idle' : prev))
-        }
+        if (clipRef.current?.id === target.id) setFacecamStatus((prev) => (prev === 'none' ? 'idle' : prev))
         return
       }
       if (liveSnapshotRef.current.layout !== defaultLayout) return
@@ -1032,16 +927,12 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
         setFacecamStatus('suggested')
         return
       }
-      const { width, height } = target.metadata
-      const framed = applyFacecam(defaultLayout, found, width, height)
-      const swap = (snap: EditorSnapshot): EditorSnapshot =>
-        snap.layout === defaultLayout ? withLayout(snap, framed) : snap
+      const framed = applyFacecam(defaultLayout, found, target.metadata.width, target.metadata.height)
       lastSeenLayoutRef.current = framed
       setFacecamLayout(framed)
-      setLiveSnapshot(swap)
-      setHistory((prev) => mapHistory(prev, swap))
+      patchHistorySilently((snap) => (snap.layout === defaultLayout ? withLayout(snap, framed) : snap))
     },
-    [searchFacecam]
+    [searchFacecam, patchHistorySilently]
   )
 
   const handleFindFacecam = useCallback(async () => {
@@ -1060,23 +951,13 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
       setFacecamStatus('suggested')
       return
     }
-    const { width, height } = target.metadata
-    const framed = applyFacecam(snap.layout, found, width, height)
-    setFacecamLayout(framed)
-    commitSnapshot(withLayout(snap, framed))
-  }, [searchFacecam, commitSnapshot])
+    commitDetectedCamera(target, found, snap)
+  }, [searchFacecam, commitDetectedCamera])
 
   const handleApplySuggestedCamera = useCallback(() => {
     const target = clipRef.current
-    if (!target || !suggestedCamera) return
-    const snap = liveSnapshotRef.current
-    const { width, height } = target.metadata
-    const framed = applyFacecam(snap.layout, suggestedCamera, width, height)
-    setSuggestedCamera(null)
-    setFacecamStatus('idle')
-    setFacecamLayout(framed)
-    commitSnapshot(withLayout(snap, framed))
-  }, [suggestedCamera, commitSnapshot])
+    if (target && suggestedCamera) commitDetectedCamera(target, suggestedCamera, liveSnapshotRef.current)
+  }, [suggestedCamera, commitDetectedCamera])
 
   const handleDismissSuggestedCamera = useCallback(() => {
     setSuggestedCamera(null)
@@ -1086,7 +967,7 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
   const clearPreparingClip = useCallback(() => {
     preparingRef.current = null
     setPlayQueued(false)
-    activeClipIdRef.current = null
+    clipRef.current = null
     setPoster(null)
     setClip(null)
     setHistory((h) => createHistory(h.present))
@@ -1112,8 +993,7 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
 
       const jobId = crypto.randomUUID()
       activeImportJobIdRef.current = jobId
-      setPendingCaptionsChoice(null)
-      setPendingStaleCaptionsChoice(null)
+      clearPendingChoices()
       setReplacedEditsNote(false)
       setReplacement(null)
       setPendingOpenClipPath(null)
@@ -1121,13 +1001,7 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
       setTranscribeError(null)
       setExportResult(null)
       setExportError(null)
-      setImportProgress({
-        jobId,
-        kind: 'import',
-        stage: 'Inspecting clip…',
-        percent: 5,
-        etaSec: null
-      })
+      setImportProgress({ jobId, kind: 'import', stage: 'Inspecting clip…', percent: 5, etaSec: null })
 
       const initialize = async (imported: ImportedClip, image: HTMLImageElement | null) => {
         const libraryClip = await window.clip2short
@@ -1142,11 +1016,7 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
           onMismatch?.()
           return
         }
-        const { parts, framing } = buildInitialState(imported, presets, {
-          session,
-          captionLanguage,
-          autoCaptions
-        })
+        const { parts, framing } = buildInitialState(imported, presets, { session, captionLanguage, autoCaptions })
         const initialSnapshot = parts.snapshot
         const initialLayout = initialSnapshot.layout
         const initialTrim = initialSnapshot.trim
@@ -1155,7 +1025,7 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
           imported.metadata.audioTracks.some((track) => track.audioIndex === remembered)
         if (!session && hasChoice) initialSnapshot.captionSourceIndex = remembered
 
-        activeClipIdRef.current = imported.id
+        clipRef.current = imported
         lastSeenLayoutRef.current = initialLayout
         setRestoredFramingLayout(framing === 'remembered' ? initialLayout : null)
         setPresetLayout(framing === 'preset' ? initialLayout : null)
@@ -1169,10 +1039,7 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
         setDraftStatus(!libraryClip ? 'failed' : hasDraft.current ? 'saved' : null)
         setSessionKey(libraryClip?.key ?? null)
         window.clip2short.setOpenClip(imported.id)
-        if (facecamSearchRef.current) {
-          window.clip2short.cancelFacecam(facecamSearchRef.current).catch(() => {})
-          facecamSearchRef.current = null
-        }
+        cancelFacecamSearch()
         setFacecamLayout(null)
         setSuggestedCamera(null)
         setSelectedHudId(null)
@@ -1187,15 +1054,9 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
         setLiveSnapshot(initialSnapshot)
         setExpanded(false)
         setHasEditsSinceExport(false)
-        setExportSettings((prev) => ({
-          ...prev,
-          fps: parts.fps,
-          bitrateMbps: parts.bitrateMbps
-        }))
+        setExportSettings((prev) => ({ ...prev, fps: parts.fps, bitrateMbps: parts.bitrateMbps }))
         setPlayQueued(false)
-        pendingResumeRef.current = initialTrim.startSec > 0
-          ? { timeSec: initialTrim.startSec, autoplay: false }
-          : null
+        pendingResumeRef.current = initialTrim.startSec > 0 ? { timeSec: initialTrim.startSec, autoplay: false } : null
         pendingSeekSecRef.current = null
         recoveryCountRef.current = 0
         scrubResumeRef.current = false
@@ -1234,24 +1095,20 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
         const mounted = opening && clipRef.current?.id === imported.id && !clipRef.current.proxyUrl
         const snapshot = mounted ? liveSnapshotRef.current : parts.snapshot
         let recommendedSource = snapshot.captionSourceIndex
-        const { captionLanguage: language, trim } = snapshot
         const model = mounted && activeModelIdRef.current !== activeModelId
           ? activeModelIdRef.current
           : parts.snapshot.captions?.modelId ?? activeModelId
         if (opening) {
           preparingRef.current = null
+          clipRef.current = imported
           setClip(imported)
           if (!session && !sourceEditedRef.current && imported.recommendedCaptionAudioIndex != null) {
             recommendedSource = imported.recommendedCaptionAudioIndex
-            const update = (snap: EditorSnapshot) => ({ ...snap, captionSourceIndex: recommendedSource })
-            setLiveSnapshot(update)
-            setHistory((h) => mapHistory(h, update))
+            patchHistorySilently((snap) => ({ ...snap, captionSourceIndex: recommendedSource }))
           }
           const mix = imported.recommendedAudioMix
           if (!session && !mixEditedRef.current && mix?.length) {
-            const update = (snap: EditorSnapshot) => ({ ...snap, audioMix: mix })
-            setLiveSnapshot(update)
-            setHistory((h) => mapHistory(h, update))
+            patchHistorySilently((snap) => ({ ...snap, audioMix: mix }))
           }
         }
         if (framing === 'default' && (!mounted || liveSnapshotRef.current.layout === initialLayout)) {
@@ -1261,33 +1118,17 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
         // Auto-transcribe in background whenever Whisper + a model are ready
         const caps = capabilitiesRef.current
         if (caps?.whisperFound && caps.installedModels.length > 0 && imported.metadata.audioTracks.length > 0) {
-          const chosenModel = caps.installedModels.includes(model)
-            ? model
-            : caps.installedModels[0]
+          const chosenModel = caps.installedModels.includes(model) ? model : caps.installedModels[0]
           setActiveModelId(chosenModel)
           if (!snapshot.captionStyle.enabled) return
-          if (
-            session &&
-            canReuseTranscript(session, {
-              modelId: chosenModel,
-              language,
-              audioIndex: recommendedSource
-            })
-          ) {
+          if (session && canReuseTranscript(session, { modelId: chosenModel, language: snapshot.captionLanguage, audioIndex: recommendedSource })) {
             return
           }
-          void startTranscription({
-            targetClip: imported,
-            audioIndex: recommendedSource,
-            modelId: chosenModel,
-            language,
-            trimRange: trim,
-            isManualRerun: false
-          })
+          void transcribeSnapshot(imported, snapshot, chosenModel, false, recommendedSource)
         }
       } catch (err) {
         if (activeImportJobIdRef.current !== jobId) return
-        const msg = err instanceof Error ? err.message : String(err)
+        const msg = errorMessage(err)
         if (preparingRef.current === jobId) clearPreparingClip()
         if (!msg.includes('CANCELLED')) {
           void window.clip2short.logError('import', msg).catch(() => {})
@@ -1303,7 +1144,7 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
         }
       }
     },
-    [presets, autoCaptions, activeModelId, captionLanguage, startTranscription, autoFrameFacecam, playbackClock, clearPreparingClip]
+    [presets, autoCaptions, activeModelId, captionLanguage, transcribeSnapshot, autoFrameFacecam, cancelFacecamSearch, clearPendingChoices, patchHistorySilently, playbackClock, clearPreparingClip]
   )
 
   const handleCancelJob = useCallback((jobId: string) => {
@@ -1349,24 +1190,15 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
         if (!curClip || curClip.id !== targetId || curSnap.captions !== original) return
         if (!original) setActiveModelId(modelId)
         if (!curClip.proxyUrl) return // Import starts transcription once playback is ready.
-        void startTranscription({
-          targetClip: curClip,
-          audioIndex: curSnap.captionSourceIndex,
-          modelId,
-          language: curSnap.captionLanguage,
-          trimRange: curSnap.trim,
-          isManualRerun: Boolean(curSnap.captions)
-        })
+        void transcribeSnapshot(curClip, curSnap, modelId, Boolean(curSnap.captions))
       } catch (err) {
-        const msg = err instanceof Error ? err.message : String(err)
-        if (!msg.includes('CANCELLED')) {
-          setModelDownloadError(msg)
-        }
+        const msg = errorMessage(err)
+        if (!msg.includes('CANCELLED')) setModelDownloadError(msg)
       } finally {
         setModelDownloadProgress(null)
       }
     },
-    [modelDownloadProgress, startTranscription]
+    [modelDownloadProgress, transcribeSnapshot]
   )
 
   // Keep the old transcript and its inputs together until a replacement succeeds.
@@ -1454,9 +1286,11 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
     }
   }, [pendingOpenClipPath])
 
+  const engineReady = isEngineReady(capabilities)
+
   const library = useLibrary({
     busy: Boolean(shortsOpen || importProgress || transcribeProgress || exportProgress || modelDownloadProgress),
-    engineReady: Boolean(capabilities?.ffmpegFound && capabilities.lgplVerified),
+    engineReady,
     onOpen: requestImportFile
   })
 
@@ -1481,10 +1315,7 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
   useEffect(() => {
     window.clip2short.setCloseGuard({
       updateBlocked,
-      hasUnexportedEdits:
-        closeGuardFileName !== null &&
-        hasEditsSinceExport &&
-        sessionKey === null,
+      hasUnexportedEdits: closeGuardFileName !== null && hasEditsSinceExport && sessionKey === null,
       isExporting: isExportRunning,
       fileName: closeGuardFileName
     })
@@ -1495,22 +1326,14 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
       library={library}
       openPath={clip?.metadata.filePath ?? null}
       variant={variant}
-      disabled={
-        !capabilities?.ffmpegFound ||
-        !capabilities.lgplVerified ||
-        importProgress !== null ||
-        exportProgress !== null
-      }
+      disabled={!engineReady || importProgress !== null || exportProgress !== null}
     />
   )
 
   const handleOpenDialog = useCallback(async () => {
-    const caps = capabilitiesRef.current
-    if (!caps || !caps.ffmpegFound || !caps.lgplVerified) return
+    if (!isEngineReady(capabilitiesRef.current)) return
     const picked = await window.clip2short.openFileDialog()
-    if (picked) {
-      requestImportFile(picked)
-    }
+    if (picked) requestImportFile(picked)
   }, [requestImportFile])
 
   const handlePickOutputFolder = useCallback(async () => {
@@ -1527,24 +1350,18 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
 
   const handleSelectMode = useCallback(
     (mode: LayoutMode) => {
-      if (facecamSearchRef.current) {
-        window.clip2short.cancelFacecam(facecamSearchRef.current).catch(() => {})
-        facecamSearchRef.current = null
-        setFacecamStatus('idle')
-      }
+      cancelFacecamSearch(true)
       if (!clip || mode === liveSnapshot.layout.mode) return
-      const { width, height } = clip.metadata
-      const normalized = normalizeLayoutForSource({ ...liveSnapshot.layout, mode }, width, height)
+      const normalized = normalizeLayoutForSource({ ...liveSnapshot.layout, mode }, clip.metadata.width, clip.metadata.height)
       commitSnapshot(withLayout(liveSnapshot, normalized))
     },
-    [clip, liveSnapshot, commitSnapshot]
+    [clip, liveSnapshot, commitSnapshot, cancelFacecamSearch]
   )
 
   const handleLayoutLive = useCallback(
     (nextLayout: LayoutConfig) => {
       if (!clip) return
-      const { width, height } = clip.metadata
-      const normalized = normalizeLayoutForSource(nextLayout, width, height)
+      const normalized = normalizeLayoutForSource(nextLayout, clip.metadata.width, clip.metadata.height)
       setLiveSnapshot((prev) => ({ ...prev, layout: normalized }))
     },
     [clip]
@@ -1553,8 +1370,7 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
   const handleLayoutCommit = useCallback(
     (nextLayout: LayoutConfig) => {
       if (!clip) return
-      const { width, height } = clip.metadata
-      const normalized = normalizeLayoutForSource(nextLayout, width, height)
+      const normalized = normalizeLayoutForSource(nextLayout, clip.metadata.width, clip.metadata.height)
       setHasDraggedCrop(true)
       commitSnapshot({ ...liveSnapshot, layout: normalized })
     },
@@ -1576,22 +1392,17 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
       width,
       height
     )
-    setSuggestedCamera(null)
-    setFacecamStatus((prev) => (prev === 'suggested' || prev === 'same' ? 'idle' : prev))
+    handleDismissSuggestedCamera()
     commitSnapshot({ ...snap, layout: fresh })
-  }, [clip, commitSnapshot])
+  }, [clip, commitSnapshot, handleDismissSuggestedCamera])
 
   const handleAddHud = useCallback(() => {
     const snap = liveSnapshotRef.current
     const current = snap.layout.hudCutouts ?? []
     if (current.length >= MAX_HUD_CUTOUTS) return
     const { layout } = snap
-    const usesFacecam =
-      layout.mode === 'split' ||
-      layout.mode === 'pip' ||
-      (layout.mode === 'wide-blur' && layout.wideBlurShowCam !== false)
     const cutout = createHudCutout(crypto.randomUUID(), current.length, [
-      ...(usesFacecam ? [layout.facecamRect] : []),
+      ...(layoutShowsCam(layout) ? [layout.facecamRect] : []),
       ...current.map((c) => c.source)
     ])
     setSelectedHudId(cutout.id)
@@ -1603,10 +1414,7 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
       const snap = liveSnapshotRef.current
       const rest = (snap.layout.hudCutouts ?? []).filter((c) => c.id !== id)
       setSelectedHudId(null)
-      commitSnapshot({
-        ...snap,
-        layout: { ...snap.layout, hudCutouts: rest.length > 0 ? rest : undefined }
-      })
+      commitSnapshot({ ...snap, layout: { ...snap.layout, hudCutouts: rest.length > 0 ? rest : undefined } })
     },
     [commitSnapshot]
   )
@@ -1617,69 +1425,58 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
 
   const handleCaptionStyleCommit = useCallback(
     (nextStyle: CaptionStyleConfig) => {
-      saveLastCaptionStyle(nextStyle, liveSnapshot.layout.mode)
-      commitSnapshot({ ...liveSnapshot, captionStyle: nextStyle })
+      const snap = liveSnapshotRef.current
+      saveLastCaptionStyle(nextStyle, snap.layout.mode)
+      commitSnapshot({ ...snap, captionStyle: nextStyle })
     },
-    [liveSnapshot, commitSnapshot]
+    [commitSnapshot]
+  )
+
+  const commitWords = useCallback(
+    (transform: (words: CaptionWord[]) => CaptionWord[] | null): boolean => {
+      const snap = liveSnapshotRef.current
+      if (!snap.captions) return false
+      const nextWords = transform(snap.captions.words)
+      if (!nextWords) return false
+      commitSnapshot({ ...snap, captions: { ...snap.captions, edited: true, words: nextWords } })
+      return true
+    },
+    [commitSnapshot]
   )
 
   const handleEditWord = useCallback(
     (wordId: string, nextText: string) => {
-      if (!liveSnapshot.captions) return
-      const nextDoc: CaptionDocument = {
-        ...liveSnapshot.captions,
-        edited: true,
-        words: liveSnapshot.captions.words.map((w) =>
-          w.id === wordId ? { ...w, text: nextText, confidence: 1 } : w
-        )
-      }
-      commitSnapshot({ ...liveSnapshot, captions: nextDoc })
+      commitWords((words) => words.map((w) => (w.id === wordId ? { ...w, text: nextText, confidence: 1 } : w)))
     },
-    [liveSnapshot, commitSnapshot]
+    [commitWords]
   )
 
   const handleToggleDeleteWord = useCallback(
     (wordId: string, deleted: boolean) => {
-      if (!liveSnapshot.captions) return
-      const nextDoc: CaptionDocument = {
-        ...liveSnapshot.captions,
-        edited: true,
-        words: liveSnapshot.captions.words.map((w) => (w.id === wordId ? { ...w, deleted } : w))
-      }
-      commitSnapshot({ ...liveSnapshot, captions: nextDoc })
+      commitWords((words) => words.map((w) => (w.id === wordId ? { ...w, deleted } : w)))
     },
-    [liveSnapshot, commitSnapshot]
+    [commitWords]
   )
 
   const handleMergeWordWithNext = useCallback(
     (wordId: string) => {
-      if (!liveSnapshot.captions) return
-      const mergedWords = mergeCaptionWordWithNext(liveSnapshot.captions.words, wordId)
-      if (!mergedWords) return
-      const nextDoc: CaptionDocument = {
-        ...liveSnapshot.captions,
-        edited: true,
-        words: mergedWords
-      }
-      commitSnapshot({ ...liveSnapshot, captions: nextDoc })
+      commitWords((words) => mergeCaptionWordWithNext(words, wordId))
     },
-    [liveSnapshot, commitSnapshot]
+    [commitWords]
   )
 
   const handleSplitWord = useCallback(
     (wordId: string, splitInputText?: string, cursorIndex?: number): string | null => {
-      if (!liveSnapshot.captions) return null
-      const res = splitCaptionWord(liveSnapshot.captions.words, wordId, splitInputText, cursorIndex)
-      if (!res) return null
-      const nextDoc: CaptionDocument = {
-        ...liveSnapshot.captions,
-        edited: true,
-        words: res.words
-      }
-      commitSnapshot({ ...liveSnapshot, captions: nextDoc })
-      return res.insertedIds[0] ?? null
+      let inserted: string | null = null
+      commitWords((words) => {
+        const res = splitCaptionWord(words, wordId, splitInputText, cursorIndex)
+        if (!res) return null
+        inserted = res.insertedIds[0] ?? null
+        return res.words
+      })
+      return inserted
     },
-    [liveSnapshot, commitSnapshot]
+    [commitWords]
   )
 
   const handleSavePreset = useCallback(
@@ -1822,6 +1619,11 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
     safePlay(vid)
   }, [safePlay, syncMultiTrackAudio])
 
+  const currentPlaybackTime = useCallback(
+    () => pendingSeekSecRef.current ?? (videoRef.current?.readyState ? videoRef.current.currentTime : playbackClock.get()),
+    [playbackClock]
+  )
+
   const [previewCut, setPreviewCut] = useState<SpeechRange>()
   const stopJoin = useCallback(() => {
     handlePauseForEdit()
@@ -1835,11 +1637,9 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
     handlePauseForEdit()
     pendingSeekSecRef.current = null
     setPreviewCut(cut)
-    vid.currentTime = startSec
-    playbackClock.set(startSec)
-    syncMultiTrackAudio('seek', startSec)
+    seekVideoNow(vid, startSec)
     safePlay(vid, startSec)
-  }, [handlePauseForEdit, playbackClock, safePlay, syncMultiTrackAudio])
+  }, [handlePauseForEdit, seekVideoNow, safePlay])
 
   const previewTrim = useMemo(
     () => previewCut ? joinPreview(liveSnapshot.trim, previewCut) : liveSnapshot.trim,
@@ -1861,26 +1661,22 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
         const target = skipPause(trim, time)
         if (target !== time) {
           syncMultiTrackAudio('pause')
-          videoEl.currentTime = target
-          syncMultiTrackAudio('seek', target)
-          playbackClock.set(target)
+          seekVideoNow(videoEl, target)
         }
       }
       if (isPlaying) frame = requestAnimationFrame(check)
     }
     check()
     return () => cancelAnimationFrame(frame)
-  }, [previewTrim, videoEl, isPlaying, playbackClock, syncMultiTrackAudio, previewCut, stopJoin])
+  }, [previewTrim, videoEl, isPlaying, seekVideoNow, syncMultiTrackAudio, previewCut, stopJoin])
 
   const handleSeek = useCallback(
     (sec: number) => {
       const vid = videoRef.current
       if (!vid || !Number.isFinite(sec)) return
-      const maxDur =
-        Number.isFinite(vid.duration) && vid.duration > 0
-          ? vid.duration
-          : (clipRef.current?.metadata.durationSec ?? sec)
-      const clamped = skipPause(liveSnapshotRef.current.trim, Math.max(0, Math.min(sec, maxDur)))
+      const fallbackDur = clipRef.current?.metadata.durationSec ?? sec
+      const maxDur = Number.isFinite(vid.duration) && vid.duration > 0 ? vid.duration : fallbackDur
+      const clamped = skipPause(liveSnapshotRef.current.trim, clamp(sec, 0, maxDur))
       playbackClock.set(clamped)
       if (vid.error) {
         pendingSeekSecRef.current = null
@@ -1898,10 +1694,7 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
           syncMultiTrackAudio('seek', clamped)
         }
       } else {
-        pendingResumeRef.current = {
-          timeSec: clamped,
-          autoplay: pendingResumeRef.current?.autoplay ?? false
-        }
+        pendingResumeRef.current = { timeSec: clamped, autoplay: pendingResumeRef.current?.autoplay ?? false }
       }
     },
     [recoverVideoPlayback, syncMultiTrackAudio, playbackClock]
@@ -1909,16 +1702,14 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
 
   const handleStepFrame = useCallback(
     (deltaFrames: number) => {
-      const vid = videoRef.current
-      if (!vid || !clip) return
+      if (!videoRef.current || !clip) return
       scrubResumeRef.current = false
       handlePauseForEdit()
       const rate = clip.metadata.fps
-      const time = pendingSeekSecRef.current ?? (vid.readyState ? vid.currentTime : playbackClock.get())
-      const next = stepFrame(time, deltaFrames, rate)
+      const next = stepFrame(currentPlaybackTime(), deltaFrames, rate)
       handleSeek(skipPause(liveSnapshotRef.current.trim, next, deltaFrames < 0 ? stepFrame(0, 1, rate) : 0))
     },
-    [clip, handleSeek, playbackClock, handlePauseForEdit]
+    [clip, handleSeek, currentPlaybackTime, handlePauseForEdit]
   )
 
   const handleExport = useCallback(() => {
@@ -1964,23 +1755,22 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
       if (shortcutsOpen || shortsOpen || replacement || e.isComposing) return
       const target = e.target as HTMLElement | null
       const ctrl = e.ctrlKey || e.metaKey
+      const lower = e.key.toLowerCase()
       if (target?.closest?.('[data-pause-controls]') && !ctrl) return
 
-      // Let active text inputs handle Escape (e.g. cancelling inline transcript word edit) and typing first
-      if (isTextEntryTarget(target) && !(target?.hasAttribute('data-trim-time') && e.key === '?')) {
-        if (ctrl && e.key.toLowerCase() === 'o' && !pendingOpenClipPath) {
-          e.preventDefault()
-          handleOpenDialog()
-        }
+      if (ctrl && lower === 'o' && !pendingOpenClipPath) {
+        e.preventDefault()
+        handleOpenDialog()
         return
       }
+
+      // Let active text inputs handle Escape (e.g. cancelling inline transcript word edit) and typing first
+      if (isTextEntryTarget(target) && !(target?.hasAttribute('data-trim-time') && e.key === '?')) return
 
       if (e.key === '?' && !ctrl && !e.altKey && !pendingOpenClipPath && !isSelectOrComboboxTarget(target)) {
         e.preventDefault()
         if (!e.repeat) {
-          shortcutFocus.current = document.activeElement instanceof HTMLElement
-            ? document.activeElement
-            : null
+          shortcutFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
           setShortcutsOpen(true)
         }
         return
@@ -1994,8 +1784,7 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
         }
         if (pendingStaleCaptionsChoice || pendingCaptionsChoice) {
           e.preventDefault()
-          setPendingStaleCaptionsChoice(null)
-          setPendingCaptionsChoice(null)
+          clearPendingChoices()
           return
         }
         if (expanded) {
@@ -2003,31 +1792,24 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
           setExpanded(false)
           return
         }
-      }
-
-      if (e.key === 'Escape' && selectedHudId && !isSelectOrComboboxTarget(target)) {
-        e.preventDefault()
-        setSelectedHudId(null)
-        if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
-        return
+        if (selectedHudId) {
+          e.preventDefault()
+          setSelectedHudId(null)
+          blurActive()
+          return
+        }
       }
 
       // Block editor shortcuts while the destructive replace-clip confirmation is visible
       if (pendingOpenClipPath) return
 
-      if (ctrl && e.key.toLowerCase() === 'o') {
-        e.preventDefault()
-        handleOpenDialog()
-        return
-      }
-
-      if (ctrl && e.key.toLowerCase() === 'z') {
+      if (ctrl && lower === 'z') {
         e.preventDefault()
         if (e.shiftKey) handleRedo()
         else handleUndo()
         return
       }
-      if (ctrl && e.key.toLowerCase() === 'e' && clip) {
+      if (ctrl && lower === 'e' && clip) {
         e.preventDefault()
         handleExport()
         return
@@ -2040,16 +1822,13 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
       if (e.code === 'Space' && !isSelectOrComboboxTarget(target)) {
         e.preventDefault()
         e.stopPropagation()
-        if (!e.repeat) {
-          handleTogglePlay()
-        }
+        if (!e.repeat) handleTogglePlay()
         return
       }
 
       if (isSelectOrComboboxTarget(target)) return
 
-      const lower = e.key.toLowerCase()
-      const nowSec = pendingSeekSecRef.current ?? (videoRef.current?.readyState ? videoRef.current.currentTime : playbackClock.get())
+      const nowSec = currentPlaybackTime()
       if (lower === 'k') {
         e.preventDefault()
         handlePauseForEdit()
@@ -2059,25 +1838,18 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
       } else if (lower === 'l') {
         e.preventDefault()
         handleSeek(nowSec + 2)
-      } else if (e.key === 'ArrowLeft') {
+      } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
         if (isArrowControlTarget(target)) return
         e.preventDefault()
-        if (e.shiftKey) handleSeek(nowSec - 1)
-        else handleStepFrame(-1)
-      } else if (e.key === 'ArrowRight') {
-        if (isArrowControlTarget(target)) return
-        e.preventDefault()
-        if (e.shiftKey) handleSeek(nowSec + 1)
-        else handleStepFrame(1)
-      } else if (lower === 'i') {
+        const dir = e.key === 'ArrowRight' ? 1 : -1
+        if (e.shiftKey) handleSeek(nowSec + dir)
+        else handleStepFrame(dir)
+      } else if (lower === 'i' || lower === 'o') {
         e.preventDefault()
         const snap = liveSnapshotRef.current
-        const next = clampTrimRange(nowSec, snap.trim.endSec, clip.metadata.durationSec)
-        commitSnapshot({ ...snap, trim: retrim(snap.trim, next) })
-      } else if (lower === 'o') {
-        e.preventDefault()
-        const snap = liveSnapshotRef.current
-        const next = clampTrimRange(snap.trim.startSec, nowSec, clip.metadata.durationSec)
+        const next = lower === 'i'
+          ? clampTrimRange(nowSec, snap.trim.endSec, clip.metadata.durationSec)
+          : clampTrimRange(snap.trim.startSec, nowSec, clip.metadata.durationSec)
         commitSnapshot({ ...snap, trim: retrim(snap.trim, next) })
       }
     }
@@ -2085,25 +1857,11 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
     window.addEventListener('keydown', onKeyDown, true)
     return () => window.removeEventListener('keydown', onKeyDown, true)
   }, [
-    clip,
-    shortcutsOpen,
-    shortsOpen,
-    expanded,
-    pendingOpenClipPath,
-    replacement,
-    pendingCaptionsChoice,
-    pendingStaleCaptionsChoice,
-    selectedHudId,
-    handleOpenDialog,
-    handleUndo,
-    handleRedo,
-    handleExport,
-    handleTogglePlay,
-    handlePauseForEdit,
-    handleSeek,
-    handleStepFrame,
-    commitSnapshot,
-    playbackClock
+    clip, shortcutsOpen, shortsOpen, expanded, pendingOpenClipPath, replacement,
+    pendingCaptionsChoice, pendingStaleCaptionsChoice, selectedHudId,
+    handleOpenDialog, handleUndo, handleRedo, handleExport, handleTogglePlay,
+    handlePauseForEdit, handleSeek, handleStepFrame, commitSnapshot,
+    clearPendingChoices, currentPlaybackTime
   ])
 
   useEffect(() => {
@@ -2135,8 +1893,7 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
     e.preventDefault()
     dragDepthRef.current = 0
     setIsDraggingOverEditor(false)
-    const caps = capabilitiesRef.current
-    if (!caps || !caps.ffmpegFound || !caps.lgplVerified) return
+    if (!isEngineReady(capabilitiesRef.current)) return
     const file = e.dataTransfer.files?.[0]
     if (!file) return
     const path = window.clip2short.getPathForFile(file)
@@ -2210,24 +1967,21 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
         ? { ...sanitizeCaptionStyle(preset.captionStyle, normalizedLayout.mode), enabled: snap.captionStyle.enabled }
         : snap.captionStyle
       setPresetLayout(normalizedLayout)
-      if (preset.captionStyle) {
-        saveLastCaptionStyle(nextStyle, normalizedLayout.mode)
-      }
-      setSuggestedCamera(null)
-      setFacecamStatus((prev) => (prev === 'suggested' || prev === 'same' ? 'idle' : prev))
-      commitSnapshot({
-        ...snap,
-        layout: normalizedLayout,
-        captionStyle: nextStyle
-      })
+      if (preset.captionStyle) saveLastCaptionStyle(nextStyle, normalizedLayout.mode)
+      handleDismissSuggestedCamera()
+      commitSnapshot({ ...snap, layout: normalizedLayout, captionStyle: nextStyle })
     },
-    [commitSnapshot]
+    [commitSnapshot, handleDismissSuggestedCamera]
   )
 
   const sourceAspect = clip ? clip.metadata.width / Math.max(1, clip.metadata.height) : 0
-  const pendingFileName = pendingOpenClipPath
-    ? (pendingOpenClipPath.split(/[\\/]/).pop() ?? pendingOpenClipPath)
-    : null
+  const pendingFileName = pendingOpenClipPath ? basename(pendingOpenClipPath) : null
+  const bgCaptionProgress = modelDownloadProgress ?? transcribeProgress
+  const captionTabStatus: { percent: number } | 'partial' | null = bgCaptionProgress
+    ? { percent: clampPercent(bgCaptionProgress.percent) }
+    : trimOutsideTranscript && liveSnapshot.captionStyle.enabled
+      ? 'partial'
+      : null
 
   return (
     <Tooltip.Provider delay={350}>
@@ -2288,8 +2042,7 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
               const rev = await saveDraft(sessionKey, clip, sessionParts)
               if (rev !== false) {
                 setHasEditsSinceExport(false)
-                await window.clip2short.markClipExported(sessionKey, rev).catch(() => {})
-                libraryRefreshRef.current()
+                await markClipExported(sessionKey, rev)
               }
             }}
             onChange={(rows, index, edited, isFresh) => {
@@ -2315,20 +2068,12 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
               setFacecamStatus('idle')
               setReplacedEditsNote(false)
               setTranscribeError(null)
-              setPendingStaleCaptionsChoice(null)
-              setPendingCaptionsChoice(null)
+              clearPendingChoices()
               setExportResult(null)
               setExportError(null)
               handleSeek(snapshot.trim.startSec)
               if (isFresh && canTranscribe && snapshot.captionStyle.enabled && !snapshot.captions) {
-                void startTranscription({
-                  targetClip: clip,
-                  audioIndex: snapshot.captionSourceIndex,
-                  modelId: activeModelId,
-                  language: snapshot.captionLanguage,
-                  trimRange: snapshot.trim,
-                  isManualRerun: false
-                })
+                void transcribeSnapshot(clip, snapshot, activeModelId, false)
               }
             }}
           />
@@ -2372,14 +2117,9 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
             : hasEditsSinceExport && !sessionKey ? 'Retry saving or export your edits before leaving.' : null}
           onHome={() => {
             handlePauseForEdit()
-            if (facecamSearchRef.current) {
-              void window.clip2short.cancelFacecam(facecamSearchRef.current).catch(() => {})
-              facecamSearchRef.current = null
-            }
-            setFacecamStatus('idle')
+            cancelFacecamSearch(true)
             setPendingOpenClipPath(null)
-            setPendingCaptionsChoice(null)
-            setPendingStaleCaptionsChoice(null)
+            clearPendingChoices()
             setDroppedFiles(null)
             setImportError(null)
             setExportResult(null)
@@ -2412,12 +2152,7 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
             onLoadedMetadata={(e) => {
               const pending = pendingResumeRef.current
               if (!pending) return
-              const vid = e.currentTarget
-              const maxDur = Number.isFinite(vid.duration) && vid.duration > 0 ? vid.duration : pending.timeSec
-              const clamped = Math.max(0, Math.min(pending.timeSec, maxDur))
-              vid.currentTime = clamped
-              syncMultiTrackAudio('seek', clamped)
-              playbackClock.set(clamped)
+              seekVideoNow(e.currentTarget, clampMediaTime(e.currentTarget, pending.timeSec))
             }}
             onCanPlay={(e) => {
               setPoster(null)
@@ -2426,16 +2161,9 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
               if (!pending) return
               pendingResumeRef.current = null
               const vid = e.currentTarget
-              const maxDur = Number.isFinite(vid.duration) && vid.duration > 0 ? vid.duration : pending.timeSec
-              const clamped = Math.max(0, Math.min(pending.timeSec, maxDur))
-              if (Math.abs(vid.currentTime - clamped) > 0.05) {
-                vid.currentTime = clamped
-                syncMultiTrackAudio('seek', clamped)
-                playbackClock.set(clamped)
-              }
-              if (pending.autoplay) {
-                safePlay(vid, clamped)
-              }
+              const clamped = clampMediaTime(vid, pending.timeSec)
+              if (Math.abs(vid.currentTime - clamped) > 0.05) seekVideoNow(vid, clamped)
+              if (pending.autoplay) safePlay(vid, clamped)
             }}
             onPlay={(e) => {
               resumePreviewAudio()
@@ -2478,12 +2206,10 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
                 syncMultiTrackAudio('pause')
                 return
               }
-              const trim = liveSnapshotRef.current.trim
+              const { startSec } = liveSnapshotRef.current.trim
               pendingSeekSecRef.current = null
-              vid.currentTime = trim.startSec
-              syncMultiTrackAudio('seek', trim.startSec)
-              playbackClock.set(trim.startSec)
-              safePlay(vid, trim.startSec)
+              seekVideoNow(vid, startSec)
+              safePlay(vid, startSec)
             }}
             onError={(e) => {
               const vid = e.currentTarget
@@ -2501,9 +2227,7 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
               if (previewCut && t >= previewTrim.endSec) return stopJoin()
               if (!vid.paused && t >= trim.endSec) {
                 pendingSeekSecRef.current = null
-                vid.currentTime = trim.startSec
-                syncMultiTrackAudio('seek', trim.startSec)
-                playbackClock.set(trim.startSec)
+                seekVideoNow(vid, trim.startSec)
               } else {
                 syncMultiTrackAudio('drift', t)
               }
@@ -2593,45 +2317,30 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
                   <div className="pointer-events-none absolute inset-x-3 bottom-3 z-40 flex flex-col items-start gap-2">
                     {importProgress && (
                       <div className="pointer-events-auto w-full max-w-80 rounded-lg border border-[var(--border-strong)] bg-[var(--surface-raised)] p-3 shadow-lg">
-                        <div className="flex items-center justify-between gap-2 text-[12px]">
-                          <span className="truncate font-medium text-[var(--text-primary)]">
-                            {importProgress.stage}
-                          </span>
-                          <span className="shrink-0 tabular-nums text-[var(--text-secondary)]">
-                            {importProgress.percent}%
-                          </span>
-                        </div>
-                        <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-[var(--surface-base)]">
-                          <div
-                            className="h-full bg-[var(--accent)]"
-                            style={{ width: `${Math.max(4, importProgress.percent)}%` }}
-                          />
-                        </div>
-                        {!clip.proxyUrl && (
-                          <p role="status" className="mt-2 text-[12px] text-[var(--text-secondary)]">
-                            {playQueued ? 'Playback will start when ready.' : 'Still preview. You can trim and frame your Short now.'}
-                          </p>
-                        )}
-                        <div className="mt-2 flex justify-end gap-3">
-                          {playQueued && <button type="button" className="text-[12px] text-[var(--text-primary)]"
-                            onClick={handlePauseForEdit}>Cancel playback</button>}
-                          <button
-                            type="button"
-                            onClick={() => handleCancelJob(importProgress.jobId)}
-                            className="text-[12px] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-                          >
-                            Stop opening
-                          </button>
-                        </div>
+                        <JobProgressBar
+                          progress={importProgress}
+                          onCancel={handleCancelJob}
+                          cancelLabel="Stop opening"
+                          stageClassName="font-medium text-[var(--text-primary)]"
+                          cancelWrapClassName="mt-2 flex justify-end gap-3"
+                          middle={!clip.proxyUrl && (
+                            <p role="status" className="mt-2 text-[12px] text-[var(--text-secondary)]">
+                              {playQueued ? 'Playback will start when ready.' : 'Still preview. You can trim and frame your Short now.'}
+                            </p>
+                          )}
+                          extraCancelAction={playQueued && (
+                            <button type="button" className="text-[12px] text-[var(--text-primary)]" onClick={handlePauseForEdit}>
+                              Cancel playback
+                            </button>
+                          )}
+                        />
                       </div>
                     )}
 
                     {importError && !importProgress && (
                       <div role="alert" className="pointer-events-auto flex w-full max-w-80 items-start justify-between gap-2 rounded-lg border border-[var(--border-strong)] bg-[var(--surface-raised)] p-3 shadow-lg">
                         <div className="min-w-0">
-                          <div className="text-[13px] font-medium text-[var(--danger)]">
-                            Could not open clip
-                          </div>
+                          <div className="text-[13px] font-medium text-[var(--danger)]">Could not open clip</div>
                           <p className="mt-0.5 max-h-28 overflow-y-auto text-pretty text-[12px] text-[var(--text-secondary)] [overflow-wrap:anywhere]">
                             {importError.message}
                           </p>
@@ -2641,14 +2350,7 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
                             <button onClick={() => window.clip2short.openErrorLog()}>Open log</button>
                           </div>
                         </div>
-                        <button
-                          type="button"
-                          aria-label="Dismiss import error"
-                          onClick={() => setImportError(null)}
-                          className="inline-flex size-6 shrink-0 items-center justify-center rounded text-[var(--text-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]"
-                        >
-                          <X className="size-3.5" strokeWidth={1.5} />
-                        </button>
+                        <DismissButton label="Dismiss import error" onClick={() => setImportError(null)} />
                       </div>
                     )}
 
@@ -2658,8 +2360,7 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
                           Opened {clip.metadata.fileName}. Clip2Short opens one recording at a time.
                           {' '}Skipped {droppedFiles.skipped} other {droppedFiles.skipped === 1 ? 'file' : 'files'}.
                         </p>
-                        <button type="button" aria-label="Dismiss skipped files" className="grid size-6 shrink-0 place-items-center rounded hover:bg-[var(--surface-hover)]"
-                          onClick={() => setDroppedFiles(null)}><X size={14} /></button>
+                        <DismissButton label="Dismiss skipped files" onClick={() => setDroppedFiles(null)} />
                       </div>
                     )}
 
@@ -2669,53 +2370,32 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
                         aria-label="Open another clip?"
                         className="pointer-events-auto w-full max-w-80 rounded-lg border border-[var(--border-strong)] bg-[var(--surface-raised)] p-3 shadow-lg"
                       >
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="min-w-0">
-                            <div className="text-[13px] font-medium text-[var(--text-primary)]">
-                              Open another clip?
-                            </div>
-                            <p className="mt-0.5 text-pretty text-[12px] text-[var(--text-secondary)]">
+                        <ChoiceToast
+                          title="Open another clip?"
+                          description={
+                            <>
                               Current edits to{' '}
-                              <span className="text-[var(--text-primary)] [overflow-wrap:anywhere]">
-                                {clip.metadata.fileName}
-                              </span>{' '}
+                              <span className="text-[var(--text-primary)] [overflow-wrap:anywhere]">{clip.metadata.fileName}</span>{' '}
                               will be discarded to open{' '}
-                              <span className="text-[var(--text-primary)] [overflow-wrap:anywhere]">
-                                {pendingFileName}
-                              </span>
-                              .
-                            </p>
-                          </div>
-                          <button
-                            type="button"
-                            aria-label="Keep current clip"
-                            onClick={() => setPendingOpenClipPath(null)}
-                            className="inline-flex size-6 shrink-0 items-center justify-center rounded text-[var(--text-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]"
-                          >
-                            <X className="size-3.5" strokeWidth={1.5} />
-                          </button>
-                        </div>
-                        <div className="mt-3 flex items-center gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => {
+                              <span className="text-[var(--text-primary)] [overflow-wrap:anywhere]">{pendingFileName}</span>.
+                            </>
+                          }
+                          dismissLabel="Keep current clip"
+                          onDismiss={() => setPendingOpenClipPath(null)}
+                          primaryAction={{
+                            label: 'Open new clip',
+                            onClick: () => {
                               const target = pendingOpenClipPath
                               setPendingOpenClipPath(null)
                               void handleImportFile(target)
-                            }}
-                            className="pressable inline-flex h-7 flex-1 items-center justify-center rounded border border-[var(--border-strong)] bg-[var(--surface-base)] px-2 text-[12px] font-medium text-[var(--text-primary)] hover:bg-[var(--surface-hover)]"
-                          >
-                            Open new clip
-                          </button>
-                          <button
-                            ref={keepEditingBtnRef}
-                            type="button"
-                            onClick={() => setPendingOpenClipPath(null)}
-                            className="pressable inline-flex h-7 flex-1 items-center justify-center rounded border border-[var(--border-hairline)] bg-transparent px-2 text-[12px] text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]"
-                          >
-                            Keep editing
-                          </button>
-                        </div>
+                            }
+                          }}
+                          secondaryAction={{
+                            label: 'Keep editing',
+                            ref: keepEditingBtnRef,
+                            onClick: () => setPendingOpenClipPath(null)
+                          }}
+                        />
                       </div>
                     )}
 
@@ -2731,47 +2411,27 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
                       error={exportError}
                       pendingCaptionsChoice={
                         pendingCaptionsChoice && transcribeProgress
-                          ? {
-                              percent: transcribeProgress.percent,
-                              waiting: pendingCaptionsChoice.waiting
-                            }
+                          ? { percent: transcribeProgress.percent, waiting: pendingCaptionsChoice.waiting }
                           : null
                       }
                       pendingStaleCaptionsChoice={pendingStaleCaptionsChoice}
-                      onWaitForCaptionsExport={() => {
-                        setPendingCaptionsChoice({ waiting: true })
-                      }}
-                      onExportWithoutCaptions={() => {
-                        void runExportNow({ includeCaptions: false })
-                      }}
+                      onWaitForCaptionsExport={() => setPendingCaptionsChoice({ waiting: true })}
+                      onExportWithoutCaptions={() => void runExportNow({ includeCaptions: false })}
                       onUpdateCaptionsAndExport={() => {
                         const curClip = clipRef.current
-                        const curCaps = capabilitiesRef.current
                         const curModel = activeModelIdRef.current
                         const curSnap = liveSnapshotRef.current
                         setPendingStaleCaptionsChoice(null)
-                        if (!curClip || !curCaps?.installedModels.includes(curModel)) {
+                        if (!curClip || !capabilitiesRef.current?.installedModels.includes(curModel)) {
                           setSoloTrack(null)
                           setInspectorTab('captions')
                           return
                         }
                         setPendingCaptionsChoice({ waiting: true })
-                        void startTranscription({
-                          targetClip: curClip,
-                          audioIndex: curSnap.captionSourceIndex,
-                          modelId: curModel,
-                          language: curSnap.captionLanguage,
-                          trimRange: curSnap.trim,
-                          isManualRerun: Boolean(curSnap.captions)
-                        })
+                        void transcribeSnapshot(curClip, curSnap, curModel, Boolean(curSnap.captions))
                       }}
-                      onExportAnyway={() => {
-                        void runExportNow({ includeCaptions: true })
-                      }}
-                      onCancelPendingChoice={() => {
-                        setPendingCaptionsChoice(null)
-                        setPendingStaleCaptionsChoice(null)
-                      }}
+                      onExportAnyway={() => void runExportNow({ includeCaptions: true })}
+                      onCancelPendingChoice={clearPendingChoices}
                       onCancel={handleCancelJob}
                       onDismiss={() => {
                         setExportResult(null)
@@ -2836,6 +2496,46 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
                     setSoloTrack(null)
                     setInspectorTab(tab)
                   }}
+                  captionTabStatus={captionTabStatus}
+                  captionsPanel={
+                    <CaptionsPanel
+                      preparing={!clip.proxyUrl}
+                      capabilities={capabilities}
+                      layoutMode={liveSnapshot.layout.mode}
+                      audioTracks={clip.metadata.audioTracks}
+                      audioAnalysis={clip.audioAnalysis}
+                      captionSourceIndex={captionSourceIndex}
+                      captionLanguage={captionLanguage}
+                      activeModelId={activeModelId}
+                      captionDoc={liveSnapshot.captions}
+                      autoCaptions={autoCaptions}
+                      onAutoCaptionsChange={changeAutoCaptions}
+                      captionStyle={liveSnapshot.captionStyle}
+                      replacedEditsNote={replacedEditsNote}
+                      trimOutsideTranscript={trimOutsideTranscript}
+                      trim={liveSnapshot.trim}
+                      playbackClock={playbackClock}
+                      isPlaying={isPlaying}
+                      modelDownloadProgress={modelDownloadProgress}
+                      modelDownloadError={modelDownloadError}
+                      transcribeProgress={transcribeProgress}
+                      transcribeError={transcribeError}
+                      onDownloadModel={(modelId) => requestTranscription({ modelId })}
+                      onCancelJob={handleCancelJob}
+                      onSelectModel={handleSelectModel}
+                      onSelectLanguage={handleSelectLanguage}
+                      onSelectCaptionSource={handleSelectCaptionSource}
+                      onRetranscribe={handleRetranscribe}
+                      onStyleLiveChange={handleCaptionStyleLive}
+                      onStyleCommit={handleCaptionStyleCommit}
+                      onSeek={handleSeek}
+                      onPauseForEdit={handlePauseForEdit}
+                      onEditWord={handleEditWord}
+                      onToggleDeleteWord={handleToggleDeleteWord}
+                      onMergeWordWithNext={handleMergeWordWithNext}
+                      onSplitWord={handleSplitWord}
+                    />
+                  }
                   layout={liveSnapshot.layout}
                   sourceFps={clip.metadata.fps}
                   audioTracks={clip.metadata.audioTracks}
@@ -2844,24 +2544,9 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
                   audioMix={audioMix}
                   soloTrack={soloTrack}
                   onSoloTrack={hasMultiTrackPreview ? setSoloTrack : undefined}
-                  autoCaptions={autoCaptions}
-                  onAutoCaptionsChange={changeAutoCaptions}
                   captionSourceIndex={captionSourceIndex}
-                  captionLanguage={captionLanguage}
-                  activeModelId={activeModelId}
-                  captionDoc={liveSnapshot.captions}
-                  captionStyle={liveSnapshot.captionStyle}
-                  replacedEditsNote={replacedEditsNote}
-                  trimOutsideTranscript={trimOutsideTranscript}
-                  trim={liveSnapshot.trim}
-                  playbackClock={playbackClock}
-                  isPlaying={isPlaying}
                   exportSettings={exportSettings}
                   capabilities={capabilities}
-                  modelDownloadProgress={modelDownloadProgress}
-                  modelDownloadError={modelDownloadError}
-                  transcribeProgress={transcribeProgress}
-                  transcribeError={transcribeError}
                   facecamStatus={facecamStatus}
                   onFindFacecam={handleFindFacecam}
                   onApplySuggestedCam={handleApplySuggestedCamera}
@@ -2890,20 +2575,7 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
                   }}
                   onPickOutputFolder={handlePickOutputFolder}
                   onClearOutputFolder={handleClearOutputFolder}
-                  onDownloadModel={modelId => requestTranscription({ modelId })}
-                  onCancelJob={handleCancelJob}
-                  onSelectModel={handleSelectModel}
-                  onSelectLanguage={handleSelectLanguage}
                   onSelectCaptionSource={handleSelectCaptionSource}
-                  onRetranscribe={handleRetranscribe}
-                  onCaptionStyleLiveChange={handleCaptionStyleLive}
-                  onCaptionStyleCommit={handleCaptionStyleCommit}
-                  onSeek={handleSeek}
-                  onPauseForEdit={handlePauseForEdit}
-                  onEditWord={handleEditWord}
-                  onToggleDeleteWord={handleToggleDeleteWord}
-                  onMergeWordWithNext={handleMergeWordWithNext}
-                  onSplitWord={handleSplitWord}
                 />
               </div>
             </div>

@@ -8,7 +8,7 @@
  * Requirements: the element must have `crossOrigin="anonymous"` and the media:// protocol must send
  * CORS headers (see main/index.ts); otherwise Chromium feeds silence into the audio graph.
  */
-export const MAX_TRACK_GAIN = 2
+const MAX_TRACK_GAIN = 2
 
 let audioContext: AudioContext | null = null
 const routes = new WeakMap<HTMLMediaElement, { source: MediaElementAudioSourceNode; gain: GainNode }>()

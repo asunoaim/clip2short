@@ -1,10 +1,12 @@
 import { memo, useEffect, useRef, useState } from 'react'
 import type { LayoutConfig, NormalizedRect } from '@shared/types'
-import { clamp, getTargetAspect, resizeCamRect, snapRectPosition, type BoxHandle } from '@shared/layout'
-import { boxStep } from '../lib/editorKeys'
+import { clamp, getTargetAspect, layoutShowsCam, resizeCamRect, snapRectPosition, type BoxHandle } from '@shared/layout'
 import { resizeFreeRect } from '@shared/hud'
+import { blurActive, boxStep } from '@renderer/lib/editorKeys'
 import { cn } from '@renderer/lib/cn'
 import { observePreviewWidth } from '@renderer/lib/previewSize'
+import { subscribeVideoFrames } from '@renderer/lib/videoFrames'
+import { ALL_HANDLES, CORNER_HANDLES, ResizeHandles, normRectStyle, useBoxInteraction } from './OverlayBox'
 
 interface CropCanvasProps {
   clipId: string
@@ -27,67 +29,38 @@ interface CropCanvasProps {
 /** 'hud:<id>' is one HUD cutout's source box */
 type Region = 'gameplay' | 'facecam' | `hud:${string}`
 
-type DragTarget = {
+type DragPayload = {
   region: Region
   kind: 'move' | BoxHandle
-  startClientX: number
-  startClientY: number
   startRect: NormalizedRect
   /** Every move is computed from here, so the gameplay box can't drift while the cam is resized */
   startLayout: LayoutConfig
-  boxWidth: number
-  boxHeight: number
-  moved: boolean
 }
 
 export const CropCanvas = memo(function CropCanvas({
-  clipId,
-  poster,
-  videoEl,
-  paused = false,
-  sourceWidth,
-  sourceHeight,
-  layout,
-  showHint,
-  suggestedCamera = null,
-  onLiveChange,
-  onCommitChange,
-  selectedHudId,
-  onSelectHud,
-  onRemoveHud
+  clipId, poster, videoEl, paused = false, sourceWidth, sourceHeight, layout, showHint,
+  suggestedCamera = null, onLiveChange, onCommitChange, selectedHudId, onSelectHud, onRemoveHud
 }: CropCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const containerRef = useRef<HTMLDivElement | null>(null)
-  const dragRef = useRef<DragTarget | null>(null)
-  const keyEditRef = useRef(false)
-  const latestLayoutRef = useRef(layout)
-  latestLayoutRef.current = layout
-
   const [guides, setGuides] = useState<{ x?: number; y?: number }>({})
   const [activeRegion, setActiveRegion] = useState<Region | null>(null)
-
   const srcAspect = sourceWidth / Math.max(1, sourceHeight)
 
   useEffect(() => {
     const canvas = canvasRef.current
-    if (!canvas) return
-    const ctx = canvas.getContext('2d')
-    if (!ctx) return
-
+    const ctx = canvas?.getContext('2d')
+    if (!canvas || !ctx) return
     if (!videoEl) {
       ctx.clearRect(0, 0, canvas.width, canvas.height)
       return
     }
     if (paused) return
 
-    let active = true
-    let vfcHandle: number | null = null
-    const hasRvfc = typeof videoEl.requestVideoFrameCallback === 'function'
-
     let pixelWidth = 0
     const draw = () => {
       const frame = videoEl.readyState >= 2 ? videoEl : poster
-      if (!active || !frame || !pixelWidth) return
+      if (!frame || !pixelWidth) return
       const frameWidth = 'videoWidth' in frame ? frame.videoWidth : frame.naturalWidth
       if (!frameWidth) return
       // Drawing more pixels than the decoded frame contains adds no detail.
@@ -100,101 +73,18 @@ export const CropCanvas = memo(function CropCanvas({
       ctx.drawImage(frame, 0, 0, canvas.width, canvas.height)
     }
 
-    const ensureRvfc = () => {
-      if (!active || !hasRvfc || vfcHandle !== null) return
-      vfcHandle = videoEl.requestVideoFrameCallback(() => {
-        vfcHandle = null
-        draw()
-        ensureRvfc()
-      })
-    }
-
-    const onEvent = () => draw()
-    const onPlayEvent = () => ensureRvfc()
-    videoEl.addEventListener('loadeddata', onEvent)
-    videoEl.addEventListener('canplay', onEvent)
-    videoEl.addEventListener('seeked', onEvent)
-    if (!hasRvfc) {
-      videoEl.addEventListener('timeupdate', onEvent)
-    }
-    videoEl.addEventListener('play', onPlayEvent)
-    videoEl.addEventListener('playing', onPlayEvent)
     const stopObserving = observePreviewWidth(canvas, (width) => {
       pixelWidth = width
       draw()
     })
-    ensureRvfc()
-
+    const stopFrames = subscribeVideoFrames(videoEl, draw)
     return () => {
-      active = false
       stopObserving()
-      videoEl.removeEventListener('loadeddata', onEvent)
-      videoEl.removeEventListener('canplay', onEvent)
-      videoEl.removeEventListener('seeked', onEvent)
-      if (!hasRvfc) {
-        videoEl.removeEventListener('timeupdate', onEvent)
-      }
-      videoEl.removeEventListener('play', onPlayEvent)
-      videoEl.removeEventListener('playing', onPlayEvent)
-      if (vfcHandle !== null && 'cancelVideoFrameCallback' in videoEl) {
-        videoEl.cancelVideoFrameCallback(vfcHandle)
-      }
+      stopFrames()
     }
   }, [clipId, poster, videoEl, paused, srcAspect])
 
-  const startDrag = (
-    e: React.PointerEvent,
-    region: Region,
-    rect: NormalizedRect,
-    kind: DragTarget['kind']
-  ) => {
-    e.preventDefault()
-    e.stopPropagation()
-    if (document.activeElement instanceof HTMLElement && document.activeElement !== e.currentTarget) {
-      document.activeElement.blur()
-    }
-    const el = containerRef.current
-    if (!el) return
-    const bounds = el.getBoundingClientRect()
-    ;(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)
-    setActiveRegion(region)
-    onSelectHud(region.startsWith('hud:') ? region.slice(4) : null)
-    if (region.startsWith('hud:')) {
-      ;(e.currentTarget as HTMLElement).closest<HTMLElement>('[data-crop-box]')?.focus({ preventScroll: true })
-    }
-
-    dragRef.current = {
-      region,
-      kind,
-      startClientX: e.clientX,
-      startClientY: e.clientY,
-      startRect: { ...rect },
-      startLayout: latestLayoutRef.current,
-      boxWidth: bounds.width,
-      boxHeight: bounds.height,
-      moved: false
-    }
-  }
-
-  const handlePointerMove = (e: React.PointerEvent) => {
-    e.stopPropagation()
-    const drag = dragRef.current
-    if (!drag) return
-
-    const dxPx = e.clientX - drag.startClientX
-    const dyPx = e.clientY - drag.startClientY
-    if (!drag.moved && Math.hypot(dxPx, dyPx) < 2) return
-    drag.moved = true
-
-    const dx = dxPx / Math.max(1, drag.boxWidth)
-    const dy = dyPx / Math.max(1, drag.boxHeight)
-    adjustBox(drag, dx, dy, true)
-  }
-
-  const adjustBox = (
-    drag: Pick<DragTarget, 'startLayout' | 'startRect' | 'kind' | 'region'>,
-    dx: number, dy: number, snap: boolean
-  ) => {
+  const adjustBox = (drag: DragPayload, dx: number, dy: number, snap: boolean) => {
     const cur = drag.startLayout
     let nextRect: NormalizedRect
     if (drag.kind === 'move') {
@@ -214,10 +104,8 @@ export const CropCanvas = memo(function CropCanvas({
       setGuides({})
     } else {
       const targetAspect = getTargetAspect(cur.mode, drag.region, cur.splitRatio, cur)
-
       const signY = drag.kind === 'nw' || drag.kind === 'ne' ? -1 : 1
       const signX = drag.kind === 'nw' || drag.kind === 'sw' ? -1 : 1
-
       const deltaFromY = dy * signY
       const deltaFromX = (dx * signX * srcAspect) / targetAspect
       const deltaH = Math.abs(deltaFromY) >= Math.abs(deltaFromX) ? deltaFromY : deltaFromX
@@ -228,58 +116,44 @@ export const CropCanvas = memo(function CropCanvas({
         newW = 1
         newH = (newW * srcAspect) / targetAspect
       }
-
-      const anchorRight = drag.kind === 'nw' || drag.kind === 'sw'
-      const anchorBottom = drag.kind === 'nw' || drag.kind === 'ne'
-
-      const rawX = anchorRight ? drag.startRect.x + drag.startRect.w - newW : drag.startRect.x
-      const rawY = anchorBottom ? drag.startRect.y + drag.startRect.h - newH : drag.startRect.y
-
-      nextRect = {
-        x: clamp(rawX, 0, 1 - newW),
-        y: clamp(rawY, 0, 1 - newH),
-        w: newW,
-        h: newH
-      }
+      const rawX = drag.kind === 'nw' || drag.kind === 'sw' ? drag.startRect.x + drag.startRect.w - newW : drag.startRect.x
+      const rawY = drag.kind === 'nw' || drag.kind === 'ne' ? drag.startRect.y + drag.startRect.h - newH : drag.startRect.y
+      nextRect = { x: clamp(rawX, 0, 1 - newW), y: clamp(rawY, 0, 1 - newH), w: newW, h: newH }
       setGuides({})
     }
 
-    const updated: LayoutConfig =
+    onLiveChange(
       drag.region === 'facecam'
         ? { ...cur, facecamRect: nextRect, camBox: nextRect }
         : drag.region === 'gameplay'
           ? { ...cur, gameplayRect: nextRect, gameplayBox: nextRect }
-          : {
-              ...cur,
-              hudCutouts: cur.hudCutouts?.map((c) =>
-                `hud:${c.id}` === drag.region ? { ...c, source: nextRect } : c
-              )
-            }
-
-    onLiveChange(updated)
+          : { ...cur, hudCutouts: cur.hudCutouts?.map((c) => (`hud:${c.id}` === drag.region ? { ...c, source: nextRect } : c)) }
+    )
   }
 
-  const handlePointerUp = (e: React.PointerEvent) => {
-    e.stopPropagation()
-    const drag = dragRef.current
-    if (!drag) return
-    dragRef.current = null
-    setGuides({})
-    setActiveRegion(null)
-    if (drag.moved) {
-      onCommitChange(latestLayoutRef.current)
+  const { latestRef, startDrag, markKeyEdit, commitKey, pointerHandlers } = useBoxInteraction<DragPayload, LayoutConfig>({
+    latest: layout,
+    containerRef,
+    onMove: (drag, dxPx, dyPx) => adjustBox(drag, dxPx / Math.max(1, drag.boxW), dyPx / Math.max(1, drag.boxH), true),
+    onCommit: onCommitChange,
+    onEnd: () => {
+      setGuides({})
+      setActiveRegion(null)
     }
-  }
+  })
 
-  const showGameplay =
-    layout.mode === 'split' ||
-    layout.mode === 'pip' ||
-    layout.mode === 'wide-blur' ||
-    layout.mode === 'full'
-  const showFacecam =
-    layout.mode === 'split' ||
-    layout.mode === 'pip' ||
-    (layout.mode === 'wide-blur' && layout.wideBlurShowCam !== false)
+  const beginDrag = (e: React.PointerEvent, region: Region, rect: NormalizedRect, kind: DragPayload['kind']) => {
+    blurActive(e.currentTarget)
+    startDrag(
+      e,
+      { region, kind, startRect: { ...rect }, startLayout: latestRef.current },
+      (el) => {
+        setActiveRegion(region)
+        onSelectHud(region.startsWith('hud:') ? region.slice(4) : null)
+        if (region.startsWith('hud:')) el.closest<HTMLElement>('[data-crop-box]')?.focus({ preventScroll: true })
+      }
+    )
+  }
 
   const handleBoxKey = (e: React.KeyboardEvent, region: Region, rect: NormalizedRect) => {
     if (region.startsWith('hud:') && (e.key === 'Delete' || e.key === 'Backspace')) {
@@ -290,31 +164,15 @@ export const CropCanvas = memo(function CropCanvas({
     }
     const step = boxStep(e)
     if (!step) return
-    const { dx, dy } = step
-    const kind = !e.shiftKey ? 'move' : region !== 'facecam' ? 'se' : dx ? 'e' : 's'
-    keyEditRef.current = true
-    adjustBox({ region, startRect: rect, startLayout: layout, kind }, dx, dy, false)
+    const kind = !e.shiftKey ? 'move' : region !== 'facecam' ? 'se' : step.dx ? 'e' : 's'
+    markKeyEdit()
+    adjustBox({ region, startRect: rect, startLayout: layout, kind }, step.dx, step.dy, false)
   }
 
-  /** Commit once when a held arrow key is released. */
-  const commitBoxKey = (): void => {
-    if (!keyEditRef.current) return
-    keyEditRef.current = false
-    onCommitChange(latestLayoutRef.current)
-  }
-
-  const renderBox = (
-    region: Region,
-    rect: NormalizedRect,
-    label: string,
-    colorVar: string
-  ) => {
+  const renderBox = (region: Region, rect: NormalizedRect, label: string, colorVar: string) => {
     const hudId = region.startsWith('hud:') ? region.slice(4) : null
     const isCam = region === 'facecam'
     const isActive = activeRegion === region || (hudId !== null && hudId === selectedHudId)
-    const handles: BoxHandle[] = isCam
-      ? ['n', 'e', 's', 'w', 'nw', 'ne', 'sw', 'se']
-      : ['nw', 'ne', 'sw', 'se']
     return (
       <div
         key={region}
@@ -322,25 +180,16 @@ export const CropCanvas = memo(function CropCanvas({
         data-arrow-keys
         tabIndex={0}
         role="group"
-        aria-label={label + ' source area. Arrows move it. Shift and arrows resize it.' +
-          (hudId ? ' Delete removes it.' : '')}
+        aria-label={label + ' source area. Arrows move it. Shift and arrows resize it.' + (hudId ? ' Delete removes it.' : '')}
         onFocus={hudId ? () => onSelectHud(hudId) : undefined}
         onKeyDown={(e) => handleBoxKey(e, region, rect)}
-        onKeyUp={commitBoxKey}
-        onBlur={commitBoxKey}
+        onKeyUp={commitKey}
+        onBlur={commitKey}
         // The mouse must not leave focus here, or the arrow keys stop stepping frames
         onMouseDown={!hudId ? (e) => e.preventDefault() : undefined}
-        onPointerDown={(e) => startDrag(e, region, rect, 'move')}
-        onPointerMove={handlePointerMove}
-        onPointerUp={handlePointerUp}
-        onPointerCancel={handlePointerUp}
-        style={{
-          left: `${rect.x * 100}%`,
-          top: `${rect.y * 100}%`,
-          width: `${rect.w * 100}%`,
-          height: `${rect.h * 100}%`,
-          borderColor: colorVar
-        }}
+        onPointerDown={(e) => beginDrag(e, region, rect, 'move')}
+        {...pointerHandlers}
+        style={normRectStyle(rect, { borderColor: colorVar })}
         className={cn(
           'absolute cursor-move border-2 bg-transparent',
           hudId ? (isActive ? 'z-30' : 'z-20') : isCam || isActive ? 'z-20' : 'z-10'
@@ -352,40 +201,13 @@ export const CropCanvas = memo(function CropCanvas({
         >
           {label}
         </span>
-
-        {handles.map((corner) => (
-          <div
-            key={corner}
-            onPointerDown={(e) => startDrag(e, region, rect, corner)}
-            onPointerMove={handlePointerMove}
-            onPointerUp={handlePointerUp}
-            onPointerCancel={handlePointerUp}
-            className={cn(
-              'absolute flex items-center justify-center',
-              corner.length === 2 && 'size-6',
-              corner === 'n' && 'inset-x-3 -top-1.5 h-3 cursor-ns-resize',
-              corner === 's' && 'inset-x-3 -bottom-1.5 h-3 cursor-ns-resize',
-              corner === 'w' && 'inset-y-3 -left-1.5 w-3 cursor-ew-resize',
-              corner === 'e' && 'inset-y-3 -right-1.5 w-3 cursor-ew-resize',
-              corner === 'nw' && '-left-3 -top-3 cursor-nwse-resize',
-              corner === 'ne' && '-right-3 -top-3 cursor-nesw-resize',
-              corner === 'sw' && '-bottom-3 -left-3 cursor-nesw-resize',
-              corner === 'se' && '-bottom-3 -right-3 cursor-nwse-resize'
-            )}
-          >
-            <span
-              style={corner.length === 2 ? { borderColor: colorVar } : { backgroundColor: colorVar }}
-              className={cn(
-                'pointer-events-none rounded-[2px]',
-                corner.length === 2
-                  ? 'size-3 border-2 bg-[var(--surface-base)]'
-                  : corner === 'n' || corner === 's'
-                    ? 'h-1 w-4'
-                    : 'h-4 w-1'
-              )}
-            />
-          </div>
-        ))}
+        <ResizeHandles
+          handles={isCam ? ALL_HANDLES : CORNER_HANDLES}
+          colorVar={colorVar}
+          size="lg"
+          onStart={(e, handle) => beginDrag(e, region, rect, handle)}
+          pointerHandlers={pointerHandlers}
+        />
       </div>
     )
   }
@@ -393,10 +215,7 @@ export const CropCanvas = memo(function CropCanvas({
   return (
     <>
       <div className="preview-toolbar flex items-center justify-between gap-2 text-[12px] text-[var(--text-secondary)]">
-        <span
-          title={`Source (${sourceWidth}×${sourceHeight})`}
-          className="truncate tabular-nums"
-        >
+        <span title={`Source (${sourceWidth}×${sourceHeight})`} className="truncate tabular-nums">
           Source ({sourceWidth}×{sourceHeight})
         </span>
         {showHint && layout.mode !== 'blur' && (
@@ -409,42 +228,28 @@ export const CropCanvas = memo(function CropCanvas({
         ref={containerRef}
         onPointerDown={() => {
           onSelectHud(null)
-          if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
+          blurActive()
         }}
         className="relative aspect-[var(--preview-aspect)] w-full"
       >
         <div className="absolute inset-0 overflow-hidden rounded-lg bg-[var(--surface-base)] outline -outline-offset-1 outline-[var(--border-hairline)]">
           <canvas ref={canvasRef} className="block h-full w-full" />
-          {layout.mode !== 'blur' && (
-            <div className="pointer-events-none absolute inset-0 rounded-lg bg-black/25" />
-          )}
+          {layout.mode !== 'blur' && <div className="pointer-events-none absolute inset-0 rounded-lg bg-black/25" />}
         </div>
 
         {guides.x !== undefined && (
-          <div
-            style={{ left: `${guides.x * 100}%` }}
-            className="pointer-events-none absolute inset-y-0 z-30 w-px bg-[var(--accent)]/80"
-          />
+          <div style={{ left: `${guides.x * 100}%` }} className="pointer-events-none absolute inset-y-0 z-30 w-px bg-[var(--accent)]/80" />
         )}
         {guides.y !== undefined && (
-          <div
-            style={{ top: `${guides.y * 100}%` }}
-            className="pointer-events-none absolute inset-x-0 z-30 h-px bg-[var(--accent)]/80"
-          />
+          <div style={{ top: `${guides.y * 100}%` }} className="pointer-events-none absolute inset-x-0 z-30 h-px bg-[var(--accent)]/80" />
         )}
 
-        {showGameplay && renderBox('gameplay', layout.gameplayRect, 'Gameplay', 'var(--accent)')}
-        {showFacecam && renderBox('facecam', layout.facecamRect, 'Cam', 'var(--facecam)')}
+        {layout.mode !== 'blur' && renderBox('gameplay', layout.gameplayRect, 'Gameplay', 'var(--accent)')}
+        {layoutShowsCam(layout) && renderBox('facecam', layout.facecamRect, 'Cam', 'var(--facecam)')}
 
         {suggestedCamera && (
           <div
-            style={{
-              left: `${suggestedCamera.x * 100}%`,
-              top: `${suggestedCamera.y * 100}%`,
-              width: `${suggestedCamera.w * 100}%`,
-              height: `${suggestedCamera.h * 100}%`,
-              borderColor: 'var(--facecam)'
-            }}
+            style={normRectStyle(suggestedCamera, { borderColor: 'var(--facecam)' })}
             className="pointer-events-none absolute z-20 border-2 border-dashed bg-[var(--facecam)]/10"
           >
             <span className="absolute bottom-1 right-1 whitespace-nowrap rounded border border-[var(--facecam)] bg-[var(--surface-base)]/90 px-1.5 py-0.5 text-[12px] font-medium leading-none text-[var(--text-primary)]">
@@ -453,9 +258,7 @@ export const CropCanvas = memo(function CropCanvas({
           </div>
         )}
 
-        {(layout.hudCutouts ?? []).map((c, i) =>
-          renderBox(`hud:${c.id}`, c.source, `Copy ${i + 1}`, 'var(--hud)')
-        )}
+        {(layout.hudCutouts ?? []).map((c, i) => renderBox(`hud:${c.id}`, c.source, `Copy ${i + 1}`, 'var(--hud)'))}
 
         {layout.mode === 'blur' && (
           <div className="pointer-events-none absolute inset-x-0 bottom-3 flex justify-center">

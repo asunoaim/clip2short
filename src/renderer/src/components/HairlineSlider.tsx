@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Slider } from '@base-ui/react/slider'
 
-export interface HairlineSliderProps {
+interface HairlineSliderProps {
   label: string
   ariaLabel?: string
   value: number

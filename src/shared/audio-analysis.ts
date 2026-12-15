@@ -1,11 +1,14 @@
 import type { AudioMixEntry, AudioTrackAnalysis, AudioTrackInfo } from './types'
+import { clamp } from './layout'
 
-export interface CrossCorrelationResult {
+interface CrossCorrelationResult {
   peakAbs: number
   zScore: number
   bestLagMs: number
   isContained: boolean
 }
+
+const NO_CORR: CrossCorrelationResult = { peakAbs: 0, zScore: 0, bestLagMs: 0, isContained: false }
 
 export interface PairwiseCorrelation {
   masterIndex: number
@@ -87,26 +90,19 @@ export function computeCrossCorrelationSnr(
   maxLagMs = 50
 ): CrossCorrelationResult {
   const len = Math.min(masterPcm.length, stemPcm.length)
-  if (len < 256 || sampleRate <= 0) {
-    return { peakAbs: 0, zScore: 0, bestLagMs: 0, isContained: false }
-  }
+  if (len < 256 || sampleRate <= 0) return NO_CORR
 
   const dsMaster = downsampleMono(masterPcm.subarray(0, len), sampleRate, 4000)
   const dsStem = downsampleMono(stemPcm.subarray(0, len), sampleRate, 4000)
   const rate = dsMaster.rate
   const n = Math.min(dsMaster.data.length, dsStem.data.length)
   const maxLag = Math.max(4, Math.round((maxLagMs / 1000) * rate))
+  if (n <= maxLag * 2 + 64) return NO_CORR
 
-  if (n <= maxLag * 2 + 64) {
-    return { peakAbs: 0, zScore: 0, bestLagMs: 0, isContained: false }
-  }
-
-  // Select active stem blocks (250 ms each, up to 20s) so silent pauses don't wash out correlation
+  // Select active 250 ms stem blocks (up to 20s) so silent pauses don't wash out correlation
   const blockSize = Math.max(128, Math.round(rate * 0.25))
-  const blockStarts: number[] = []
-  const blockRms: number[] = []
+  const blocks: { start: number; rms: number; sumSq: number }[] = []
   let maxBlockRms = 0
-
   for (let start = maxLag; start + blockSize <= n - maxLag; start += blockSize) {
     let sumSq = 0
     for (let i = 0; i < blockSize; i++) {
@@ -114,38 +110,21 @@ export function computeCrossCorrelationSnr(
       sumSq += v * v
     }
     const rms = Math.sqrt(sumSq / blockSize)
-    blockStarts.push(start)
-    blockRms.push(rms)
+    blocks.push({ start, rms, sumSq })
     if (rms > maxBlockRms) maxBlockRms = rms
   }
-
-  if (maxBlockRms < 0.002) {
-    return { peakAbs: 0, zScore: 0, bestLagMs: 0, isContained: false }
-  }
+  if (maxBlockRms < 0.002) return NO_CORR
 
   const activeThreshold = Math.max(0.004, maxBlockRms * 0.15)
   const activeStarts: number[] = []
-  const maxActiveBlocks = 80 // 20 seconds
-  for (let b = 0; b < blockStarts.length && activeStarts.length < maxActiveBlocks; b++) {
-    if (blockRms[b] >= activeThreshold) {
-      activeStarts.push(blockStarts[b])
-    }
-  }
-  if (activeStarts.length === 0) {
-    return { peakAbs: 0, zScore: 0, bestLagMs: 0, isContained: false }
-  }
-
-  // Precompute stem energy across active blocks
   let stemEnergy = 0
-  for (const start of activeStarts) {
-    for (let i = 0; i < blockSize; i++) {
-      const s = dsStem.data[start + i]
-      stemEnergy += s * s
-    }
+  for (const b of blocks) {
+    if (b.rms < activeThreshold) continue
+    activeStarts.push(b.start)
+    stemEnergy += b.sumSq
+    if (activeStarts.length >= 80) break
   }
-  if (stemEnergy < 1e-9) {
-    return { peakAbs: 0, zScore: 0, bestLagMs: 0, isContained: false }
-  }
+  if (!activeStarts.length || stemEnergy < 1e-9) return NO_CORR
 
   const lagCount = maxLag * 2 + 1
   const absCorrs = new Float64Array(lagCount)
@@ -156,17 +135,14 @@ export function computeCrossCorrelationSnr(
     const lag = idx - maxLag
     let dot = 0
     let masterEnergy = 0
-
     for (const start of activeStarts) {
       const mStart = start + lag
       for (let i = 0; i < blockSize; i++) {
         const m = dsMaster.data[mStart + i]
-        const s = dsStem.data[start + i]
-        dot += m * s
+        dot += m * dsStem.data[start + i]
         masterEnergy += m * m
       }
     }
-
     const denom = Math.sqrt(masterEnergy * stemEnergy)
     const rAbs = denom > 1e-9 ? Math.abs(dot / denom) : 0
     absCorrs[idx] = rAbs
@@ -176,7 +152,6 @@ export function computeCrossCorrelationSnr(
     }
   }
 
-  // Compute noise floor mean and std excluding a +/-10-sample main lobe around the peak
   const exclusionRadius = Math.max(8, Math.round(rate * 0.003))
   let noiseSum = 0
   let noiseCount = 0
@@ -185,26 +160,16 @@ export function computeCrossCorrelationSnr(
     noiseSum += absCorrs[i]
     noiseCount++
   }
-
   const noiseMean = noiseCount > 0 ? noiseSum / noiseCount : 0
   let varSum = 0
   for (let i = 0; i < lagCount; i++) {
     if (Math.abs(i - bestLagIdx) <= exclusionRadius) continue
-    const d = absCorrs[i] - noiseMean
-    varSum += d * d
+    varSum += (absCorrs[i] - noiseMean) ** 2
   }
   const noiseStd = noiseCount > 1 ? Math.sqrt(varSum / (noiseCount - 1)) : 0
   const zScore = noiseStd > 1e-6 ? (peakAbs - noiseMean) / noiseStd : peakAbs > 0.5 ? 20 : 0
-
   const bestLagMs = ((bestLagIdx - maxLag) / rate) * 1000
-  const isContained = (zScore >= 6.0 && peakAbs >= 0.12) || peakAbs >= 0.85
-
-  return {
-    peakAbs,
-    zScore,
-    bestLagMs,
-    isContained
-  }
+  return { peakAbs, zScore, bestLagMs, isContained: (zScore >= 6.0 && peakAbs >= 0.12) || peakAbs >= 0.85 }
 }
 
 function titleHint(title: string): 'master' | 'mic' | 'game' | null {
@@ -381,30 +346,21 @@ export function computeMixedWaveform(
   if (active.length === 1) {
     const src = waveformsByTrack[active[0].audioIndex]
     const gain = Math.max(0.1, active[0].gain)
-    if (Math.abs(gain - 1) < 0.01) return src
-    return src.map((p) => Math.max(0.06, Math.min(1, p * gain)))
+    return Math.abs(gain - 1) < 0.01 ? src : src.map((p) => clamp(p * gain, 0.06, 1))
   }
 
   const length = waveformsByTrack[active[0].audioIndex].length
   const raw = new Float64Array(length)
   let maxVal = 0.001
-
   for (let i = 0; i < length; i++) {
     let sum = 0
     for (const entry of active) {
       const trackPeaks = waveformsByTrack[entry.audioIndex]
-      if (i < trackPeaks.length) {
-        sum += trackPeaks[i] * entry.gain
-      }
+      if (i < trackPeaks.length) sum += trackPeaks[i] * entry.gain
     }
     raw[i] = sum
     if (sum > maxVal) maxVal = sum
   }
-
   const scale = maxVal > 1 ? 1 / maxVal : 1
-  const out = new Array<number>(length)
-  for (let i = 0; i < length; i++) {
-    out[i] = Math.max(0.06, Math.min(1, raw[i] * scale))
-  }
-  return out
+  return Array.from(raw, (v) => clamp(v * scale, 0.06, 1))
 }

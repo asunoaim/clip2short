@@ -1,22 +1,20 @@
 import { createHash } from 'node:crypto'
-import { constants, watch, type FSWatcher, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { constants, watch, type FSWatcher, readFileSync, renameSync } from 'node:fs'
 import {
   copyFile,
-  mkdir,
   open,
   readFile,
   readdir,
   realpath,
-  rename,
   stat,
-  unlink,
-  writeFile
+  unlink
 } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import {
   EMPTY_LIBRARY_FILE,
   MAX_LISTED_CLIPS,
   MAX_OWN_OUTPUTS,
+  MAX_UNEDITED_SESSIONS,
   RECENT_MS,
   findRenamedFrom,
   hasExportName,
@@ -36,8 +34,9 @@ import {
   type LibraryRecord,
   type LibraryThumb
 } from '@shared/library'
-import { ThumbnailCache } from './thumbnail-cache'
 import { sanitizeSession } from '@shared/session'
+import { errorMessage, writeAtomic, writeAtomicSync } from './fs-utils'
+import { ThumbnailCache } from './thumbnail-cache'
 
 const STAT_PARALLEL = 16
 
@@ -66,13 +65,13 @@ async function isLocked(path: string): Promise<boolean> {
   }
 }
 
-export interface OpenedClip {
+interface OpenedClip {
   key: string
   session: unknown
   edited: boolean
 }
 
-export interface LibraryOptions {
+interface LibraryOptions {
   userDataPath: string
   onError: (message: string) => void
   makeThumb: (path: string, jobId: string) => Promise<{ durationSec: number; jpeg: Uint8Array }>
@@ -121,27 +120,23 @@ export class Library {
   }
 
   private load(): LibraryFile {
-    const read = (path: string): string | null => {
-      try {
-        return readFileSync(path, 'utf8')
-      } catch (err) {
-        if (errorCode(err) === 'ENOENT') return null
-        this.opts.onError(`Could not read ${basename(path)}: ${errorCode(err)}`)
-        if (path === this.filePath) this.loadFailed = true
-        return null
-      }
-    }
     this.loadFailed = false
-    const text = read(this.filePath)
-    if (this.loadFailed) return EMPTY_LIBRARY_FILE
-    const parsed = text === null ? null : parseLibraryFile(text)
-    if (parsed) return parsed
-    if (text !== null) {
-      try {
-        renameSync(this.filePath, `${this.filePath}.${Date.now()}.bak`)
-      } catch (err) {
-        this.opts.onError(`Could not back up the library file: ${errorCode(err)}`)
+    let text: string | null = null
+    try {
+      text = readFileSync(this.filePath, 'utf8')
+    } catch (err) {
+      if (errorCode(err) !== 'ENOENT') {
+        this.opts.onError(`Could not read ${basename(this.filePath)}: ${errorCode(err)}`)
+        this.loadFailed = true
       }
+      return EMPTY_LIBRARY_FILE
+    }
+    const parsed = parseLibraryFile(text)
+    if (parsed) return parsed
+    try {
+      renameSync(this.filePath, `${this.filePath}.${Date.now()}.bak`)
+    } catch (err) {
+      this.opts.onError(`Could not back up the library file: ${errorCode(err)}`)
     }
     return EMPTY_LIBRARY_FILE
   }
@@ -158,10 +153,9 @@ export class Library {
       return
     }
     try {
-      writeFileSync(`${this.filePath}.tmp`, JSON.stringify(next), 'utf8')
-      renameSync(`${this.filePath}.tmp`, this.filePath)
+      writeAtomicSync(this.filePath, JSON.stringify(next))
     } catch (err) {
-      this.opts.onError(`Could not save the library: ${err instanceof Error ? err.message : String(err)}`)
+      this.opts.onError(`Could not save the library: ${errorMessage(err)}`)
     }
   }
 
@@ -176,12 +170,11 @@ export class Library {
       this.pendingCommit = null
       this.commitInFlight = true
       try {
-        await writeFile(`${this.filePath}.tmp`, JSON.stringify(snapshot), 'utf8')
-        await rename(`${this.filePath}.tmp`, this.filePath)
+        await writeAtomic(this.filePath, JSON.stringify(snapshot))
         this.commitFailed = false
       } catch (err) {
         this.commitFailed = true
-        this.opts.onError(`Could not save the library: ${err instanceof Error ? err.message : String(err)}`)
+        this.opts.onError(`Could not save the library: ${errorMessage(err)}`)
       } finally {
         this.commitInFlight = false
       }
@@ -558,7 +551,7 @@ export class Library {
       })
     this.saving.set(key, settled)
     return run.catch((err): false => {
-      this.opts.onError(`Could not save edits: ${err instanceof Error ? err.message : String(err)}`)
+      this.opts.onError(`Could not save edits: ${errorMessage(err)}`)
       return false
     })
   }
@@ -581,10 +574,7 @@ export class Library {
         stillEdited = errorCode(err) !== 'ENOENT'
       }
     }
-    await mkdir(this.sessionsDir, { recursive: true })
-    const target = this.sessionPath(key)
-    await writeFile(`${target}.tmp`, JSON.stringify({ ...session, edited: stillEdited }), 'utf8')
-    await rename(`${target}.tmp`, target)
+    await writeAtomic(this.sessionPath(key), JSON.stringify({ ...session, edited: stillEdited }))
     const rev = edited ? (record.rev ?? 0) + 1 : (record.rev ?? 1)
     const shortCount = countShorts(session)
     await this.patchRecord(key, { rev, shortCount, ...(stillEdited ? { edited: true, savedAt: Date.now() } : {}) })
@@ -600,9 +590,9 @@ export class Library {
 
   private async pruneSessions(): Promise<void> {
     try {
-      const names = (await readdir(this.sessionsDir)).filter((n) => /^[0-9a-f]{14}\.json$/.test(n))
+      const names = (await readdir(this.sessionsDir)).filter((n) => n.endsWith('.json') && isClipKey(n.slice(0, -5)))
       const uneditedRecords = names.filter((n) => !this.file.clips[n.slice(0, 14)]?.edited)
-      if (uneditedRecords.length <= 500) return
+      if (uneditedRecords.length <= MAX_UNEDITED_SESSIONS) return
       const sessions = []
       for (const name of uneditedRecords) {
         const path = join(this.sessionsDir, name)

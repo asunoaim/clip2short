@@ -30,12 +30,18 @@ export function captionSummary(edit: Pick<ShortEdit, 'captions' | 'captionStyle'
   return visible ? 'Captions on' : 'No caption words in range'
 }
 
-export function exportRequest(clip: ClipMetadata, row: NamedShort, multiple: boolean, outputDir?: string): ExportRequest {
+export function exportRequest(
+  clip: ClipMetadata,
+  row: Pick<NamedShort, 'name' | 'edit'>,
+  multiple: boolean,
+  outputDir?: string,
+  includeCaptions = true
+): ExportRequest {
   const { layout, trim, audioMix, fps, bitrateMbps, captions, captionStyle } = row.edit
   return {
     clip, shortName: exportName(row.name, multiple), layout, trim, audioMix,
     settings: { fps, bitrateMbps, outputDir },
-    captions: captions && captionStyle.enabled ? { doc: captions, style: captionStyle } : undefined
+    captions: includeCaptions && captions && captionStyle.enabled ? { doc: captions, style: captionStyle } : undefined
   }
 }
 

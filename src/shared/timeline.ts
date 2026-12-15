@@ -1,11 +1,11 @@
 import type { TrimRange } from './types'
+import { clamp } from './layout'
+import { formatHms } from './timecode'
 
-export interface TimelineView {
+interface TimelineView {
   start: number
   span: number
 }
-
-const clamp = (n: number, min: number, max: number) => Math.max(min, Math.min(max, n))
 
 export function timelineView(duration: number, start: number, span: number): TimelineView {
   const width = Math.min(duration, Math.max(0.5, span))
@@ -34,11 +34,7 @@ export function rulerTicks(view: TimelineView, width: number) {
 
 export function trimTime(seconds: number) {
   const ms = Math.round(seconds * 1000)
-  const hours = Math.floor(ms / 3600000)
-  const mins = Math.floor(ms / 60000) % 60
-  const secs = Math.floor(ms / 1000) % 60
-  const pad = (v: number) => String(v).padStart(2, '0')
-  return (hours ? hours + ':' : '') + pad(mins) + ':' + pad(secs) + '.' + String(ms % 1000).padStart(3, '0')
+  return `${formatHms(Math.floor(ms / 1000), true)}.${String(ms % 1000).padStart(3, '0')}`
 }
 
 export function parseTrimTime(text: string): number | null {

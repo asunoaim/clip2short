@@ -1,10 +1,6 @@
-/**
- * Rules for the clip library: which files it lists, where it may look, and what it stores.
- * File access lives in src/main/library.ts; everything here is pure and unit tested.
- */
+import { isNum, isObj } from './layout'
 
-/** `Exported` wins only while the exported revision is the saved one */
-export type LibraryMark = 'edited' | 'exported'
+type LibraryMark = 'edited' | 'exported'
 
 export interface LibraryClip {
   /** Hash of path, size and modified time: a file with new content gets a new key */
@@ -127,41 +123,32 @@ export function markOf(record: LibraryRecord | undefined): LibraryMark | undefin
   return record.edited ? 'edited' : undefined
 }
 
-const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 0
+const isNonNeg = (v: unknown): v is number => isNum(v) && v >= 0
 
 function sanitizeRecord(raw: unknown): LibraryRecord | null {
-  if (!raw || typeof raw !== 'object') return null
-  const d = raw as Record<string, unknown>
-  if (typeof d.path !== 'string' || !isNum(d.sizeBytes) || !isNum(d.mtimeMs) || !isNum(d.durationSec)) {
+  if (!isObj(raw)) return null
+  if (typeof raw.path !== 'string' || !isNonNeg(raw.sizeBytes) || !isNonNeg(raw.mtimeMs) || !isNonNeg(raw.durationSec)) {
     return null
   }
   return {
-    path: d.path,
-    sizeBytes: d.sizeBytes,
-    mtimeMs: d.mtimeMs,
-    durationSec: d.durationSec,
-    ...(isNum(d.shortCount) && Number.isSafeInteger(d.shortCount) && d.shortCount > 0
-      ? { shortCount: d.shortCount } : {}),
-    ...(isNum(d.savedAt) ? { savedAt: d.savedAt } : {}),
-    ...(isNum(d.rev) ? { rev: d.rev } : {}),
-    ...(isNum(d.exportedRev) ? { exportedRev: d.exportedRev } : {}),
-    ...(d.edited === true ? { edited: true } : {})
+    path: raw.path,
+    sizeBytes: raw.sizeBytes,
+    mtimeMs: raw.mtimeMs,
+    durationSec: raw.durationSec,
+    ...(isNonNeg(raw.shortCount) && Number.isSafeInteger(raw.shortCount) && raw.shortCount > 0 ? { shortCount: raw.shortCount } : {}),
+    ...(isNonNeg(raw.savedAt) ? { savedAt: raw.savedAt } : {}),
+    ...(isNonNeg(raw.rev) ? { rev: raw.rev } : {}),
+    ...(isNonNeg(raw.exportedRev) ? { exportedRev: raw.exportedRev } : {}),
+    ...(raw.edited === true ? { edited: true } : {})
   }
 }
 
-function sanitizeOutputs(raw: unknown): string[] {
-  return (Array.isArray(raw) ? raw : [])
-    .filter((s): s is string => typeof s === 'string')
-    .slice(-MAX_OWN_OUTPUTS)
-}
-
-/** Null when the stored text is not a usable library file. */
 export function parseLibraryFile(text: string): LibraryFile | null {
   try {
-    const d = JSON.parse(text) as Record<string, unknown>
-    if (!d || typeof d !== 'object' || d.version !== 1) return null
+    const d = JSON.parse(text)
+    if (!isObj(d) || d.version !== 1) return null
     const clips: Record<string, LibraryRecord> = {}
-    if (d.clips && typeof d.clips === 'object') {
+    if (isObj(d.clips)) {
       for (const [key, value] of Object.entries(d.clips)) {
         const record = isClipKey(key) ? sanitizeRecord(value) : null
         if (record) clips[key] = record
@@ -170,7 +157,9 @@ export function parseLibraryFile(text: string): LibraryFile | null {
     return {
       version: 1,
       folder: typeof d.folder === 'string' && d.folder ? d.folder : null,
-      ownOutputs: sanitizeOutputs(d.ownOutputs),
+      ownOutputs: (Array.isArray(d.ownOutputs) ? d.ownOutputs : [])
+        .filter((s): s is string => typeof s === 'string')
+        .slice(-MAX_OWN_OUTPUTS),
       clips
     }
   } catch {

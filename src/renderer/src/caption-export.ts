@@ -61,8 +61,7 @@ async function runExportLoop(port: MessagePort, init: CaptionExportInit): Promis
   let credits = 0
   let aborted = false
   let scheduled = false
-  let lastNonEmptyKey = ''
-  let lastWasNonEmpty = false
+  let lastKey = ''
 
   const yieldChannel = new MessageChannel()
   const finish = () => {
@@ -87,12 +86,12 @@ async function runExportLoop(port: MessagePort, init: CaptionExportInit): Promis
         const key = getCaptionFrameKey(timeSec, init.doc, init.style, init.trim, cues)
 
         if (!key) {
-          lastWasNonEmpty = false
+          lastKey = ''
           port.postMessage({ type: 'empty', frame })
           continue
         }
 
-        if (lastWasNonEmpty && key === lastNonEmptyKey) {
+        if (key === lastKey) {
           port.postMessage({ type: 'repeat', frame })
           continue
         }
@@ -104,7 +103,7 @@ async function runExportLoop(port: MessagePort, init: CaptionExportInit): Promis
         ctx.restore()
 
         if (!drew) {
-          lastWasNonEmpty = false
+          lastKey = ''
           port.postMessage({ type: 'empty', frame })
           continue
         }
@@ -115,8 +114,7 @@ async function runExportLoop(port: MessagePort, init: CaptionExportInit): Promis
           imageData.data.byteOffset,
           imageData.data.byteLength
         )
-        lastNonEmptyKey = key
-        lastWasNonEmpty = true
+        lastKey = key
         port.postMessage({ type: 'frame', frame, bytes: rgbaBytes })
 
         if (!aborted && credits > 0 && nextFrame < init.totalFrames) {
@@ -130,11 +128,11 @@ async function runExportLoop(port: MessagePort, init: CaptionExportInit): Promis
         finish()
       }
     } catch (err) {
-      aborted = true
       port.postMessage({
         type: 'error',
         message: err instanceof Error ? err.message : String(err)
       })
+      finish()
     }
   }
 

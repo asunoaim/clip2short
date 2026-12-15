@@ -37,7 +37,7 @@ export function isCloseGuardActive(state: CloseGuardState): boolean {
   return state.hasUnexportedEdits || state.isExporting
 }
 
-export interface CloseConfirmationCopy {
+interface CloseConfirmationCopy {
   message: string
   detail: string
   confirmLabel: string
