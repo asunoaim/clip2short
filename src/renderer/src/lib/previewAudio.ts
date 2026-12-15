@@ -42,15 +42,16 @@ function ensureRoute(el: HTMLMediaElement): GainNode | null {
   }
 }
 
-/** Sets an element's preview loudness (0..2). Falls back to `el.volume` (max 100%) if Web Audio is unavailable. */
-export function setPreviewGain(el: HTMLMediaElement, gain: number): void {
+/** Apply the listening level after the track's gain, even when the player can't boost a track. */
+export function setPreviewGain(el: HTMLMediaElement, gain: number, volumePercent: number): void {
   const safe = Number.isFinite(gain) ? Math.max(0, Math.min(MAX_TRACK_GAIN, gain)) : 1
+  const volume = volumePercent / 100
   const node = ensureRoute(el)
   if (node) {
     if (el.volume !== 1) el.volume = 1
-    node.gain.value = safe
+    node.gain.value = safe * volume
   } else {
-    el.volume = Math.min(1, safe)
+    el.volume = Math.min(1, safe) * volume
   }
 }
 

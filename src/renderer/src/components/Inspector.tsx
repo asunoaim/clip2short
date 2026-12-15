@@ -387,7 +387,7 @@ export const Inspector = memo(function Inspector({
             {audioTracks.length > 0 && (
               <div className="mt-1 text-[12px] text-[var(--text-muted)]">
                 <p>
-                  Volume and mute affect the export.
+                  Track volume and mute affect the export.
                   {audioTracks.length > 1 && ' The mic selects speech for captions and pauses.'}
                 </p>
                 {initialMix?.some((m) => !m.enabled) ? (
