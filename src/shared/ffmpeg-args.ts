@@ -1,4 +1,4 @@
-import { videoMbps } from './quality'
+import { EXPORT_AUDIO_KBPS, videoMbps } from './quality'
 import { CUT_RATE, validPauseEdit } from './pauses'
 import type { AudioMixEntry, AudioTrackInfo, ClipMetadata, ExportSettings, LayoutConfig, PixelRect, TrimRange, VideoEncoderId } from './types'
 import { BLUR_GBLUR_STEPS, OUTPUT_HEIGHT, OUTPUT_WIDTH, clamp, getBlurSigma, getPipDestRect, getSplitDimensions, getWideBlurLayoutRects, rectToEvenPixels } from './layout'
@@ -84,14 +84,16 @@ export function clampTrackGain(gain: number): number {
   return Number.isFinite(gain) ? clamp(gain, 0, 2) : 1
 }
 
+export function exportAudioTracks(audioTrackCount: number, audioMix: AudioMixEntry[]) {
+  return audioMix.filter((e) => e.enabled && e.audioIndex >= 0 && e.audioIndex < audioTrackCount)
+}
+
 export function buildAudioFilter(
   audioTrackCount: number,
   audioMix: AudioMixEntry[],
   alignToCuts = false
 ): { filter: string | null; mapLabel: string | null } {
-  const active = audioTrackCount > 0
-    ? audioMix.filter((e) => e.enabled && e.audioIndex >= 0 && e.audioIndex < audioTrackCount)
-    : []
+  const active = exportAudioTracks(audioTrackCount, audioMix)
   if (!active.length) return { filter: null, mapLabel: null }
 
   const resample = alignToCuts ? 'aresample=48000:async=1:first_pts=0' : 'aresample=async=1'
@@ -259,7 +261,7 @@ export function buildExportArgs(params: {
     '-fps_mode', 'cfr',
     ...getEncoderFlags(encoder, settings.bitrateMbps),
     ...BT709_COLOR_TAGS,
-    ...(audio.mapLabel ? ['-c:a', 'aac', '-b:a', '192k', '-ar', '48000', '-ac', '2'] : ['-an']),
+    ...(audio.mapLabel ? ['-c:a', 'aac', '-b:a', `${EXPORT_AUDIO_KBPS}k`, '-ar', '48000', '-ac', '2'] : ['-an']),
     '-movflags', '+faststart', outputPath
   ]
 }

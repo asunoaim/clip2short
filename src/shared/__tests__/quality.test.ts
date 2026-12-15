@@ -1,8 +1,39 @@
 import { expect, it } from 'vitest'
-import { qualityFor, qualityRange, videoMbps } from '../quality'
-import { getEncoderFlags } from '../ffmpeg-args'
+import { estimateExportSize, qualityFor, qualityRange, videoMbps } from '../quality'
+import { exportAudioTracks, getEncoderFlags } from '../ffmpeg-args'
+import { outputDuration } from '../pauses'
+import { formatFileSize } from '../timecode'
 
 const source = { width: 1920, height: 1080, videoCodec: 'h264', fps: 120 }
+
+it('estimates the finished size after trimming and cutting pauses, with one mixed audio stream', () => {
+  const seconds = outputDuration({
+    startSec: 4, endSec: 19,
+    pauses: { audioIndex: 0, paddingSec: 0, cuts: [{ startSec: 9, endSec: 12 }] }
+  })
+  const mix = [0, 1].map(audioIndex => ({ audioIndex, enabled: true, gain: 1 }))
+  const { bytes, savingsPercent } = estimateExportSize(seconds, 16, 16, exportAudioTracks(2, mix).length > 0)
+  expect(savingsPercent).toBe(0)
+  expect(bytes).toBe(24_288_000)
+  expect(formatFileSize(bytes, { approximate: true })).toBe('23 MB')
+  expect(formatFileSize(bytes)).toBe('23.2 MB')
+})
+
+it('omits audio when muted or missing and keeps small estimates readable', () => {
+  const mix = [{ audioIndex: 0, enabled: false, gain: 1 }, { audioIndex: 1, enabled: true, gain: 1 }]
+  expect(exportAudioTracks(1, mix)).toHaveLength(0)
+  expect(exportAudioTracks(0, mix)).toHaveLength(0)
+  const { bytes } = estimateExportSize(0.5, 4, 16, false)
+  expect(bytes).toBe(250_000)
+  expect(formatFileSize(bytes, { approximate: true })).toBe('0.2 MB')
+  expect(formatFileSize(estimateExportSize(600, 16, 16, false).bytes, { approximate: true })).toBe('1.12 GB')
+})
+
+it('compares the total sizes at the selected and recommended rates before rounding', () => {
+  expect(estimateExportSize(45, 10, 16, true)).toEqual({ bytes: 57_330_000, savingsPercent: 37 })
+  expect(estimateExportSize(45, 10, 16, false)).toEqual({ bytes: 56_250_000, savingsPercent: 38 })
+  expect(estimateExportSize(0, 10, 16, true).savingsPercent).toBe(37)
+})
 
 it('uses a frame rate fallback when the video stream has no usable rate', () => {
   for (const videoBitrateBps of [undefined, NaN, Infinity, -1, 0]) {

@@ -1,8 +1,9 @@
-import { useState } from 'react'
+import { useState, type Ref } from 'react'
 import { Slider } from '@base-ui/react/slider'
 
 interface SliderInputProps {
   label: string
+  inputRef?: Ref<HTMLInputElement>
   value: number
   min: number
   max: number
@@ -31,6 +32,7 @@ export function HairlineSlider({ label, ariaLabel, ...props }: SliderInputProps 
 
 export function SliderInput({
   label,
+  inputRef,
   value,
   min,
   max,
@@ -73,6 +75,7 @@ export function SliderInput({
             />
           )}
           <Slider.Thumb
+            inputRef={inputRef}
             aria-label={label}
             aria-valuetext={display}
             className="size-3 rounded-full border border-[var(--border-strong)] bg-[var(--text-primary)] has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-[var(--accent)]"

@@ -5,10 +5,22 @@ type QualitySource = Pick<ClipMetadata, 'width' | 'height' | 'fps' | 'videoCodec
 
 export const MIN_VIDEO_MBPS = 4
 export const MAX_VIDEO_MBPS = 40
+export const EXPORT_AUDIO_KBPS = 192
 
 /** The encoder accepts whole Mbps. Keep the saved target and the actual request in sync. */
 export function videoMbps(target: number): number {
   return clamp(Math.round(target), MIN_VIDEO_MBPS, MAX_VIDEO_MBPS)
+}
+
+/** Both estimates include one mixed audio stream if the export has sound. */
+export function estimateExportSize(durationSec: number, bitrateMbps: number, recommendedMbps: number, hasAudio: boolean) {
+  const audioBps = hasAudio ? EXPORT_AUDIO_KBPS * 1000 : 0
+  const bps = videoMbps(bitrateMbps) * 1e6 + audioBps
+  const recommendedBps = videoMbps(recommendedMbps) * 1e6 + audioBps
+  return {
+    bytes: bps * durationSec / 8,
+    savingsPercent: Math.round(100 * (recommendedBps - bps) / recommendedBps)
+  }
 }
 
 export function qualityRange(source: QualitySource, fps: ExportFrameRate) {
