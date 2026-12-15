@@ -1,18 +1,15 @@
 import { memo } from 'react'
 import { ExportDetails, type ExportDetailsProps } from './ExportDetails'
 import { UpdateButton } from './UpdateButton'
-import { ChevronDown, Download, FolderOpen, Keyboard, Redo2, Undo2 } from 'lucide-react'
+import { Download, FolderOpen, Keyboard, Redo2, Undo2 } from 'lucide-react'
 import appIcon from '../../../../assets/icon.svg'
 import { Tooltip } from '@base-ui/react/tooltip'
 import { cn } from '@renderer/lib/cn'
 
 interface TitleBarProps {
   updateBlocked: string | null
-  shortName: string
-  shortCount: number
-  shortsDisabled: boolean
-  onShorts: () => void
   fileName: string | null
+  earlierName?: string
   draftStatus: 'saving' | 'saved' | 'failed' | null
   canUndo: boolean
   canRedo: boolean
@@ -75,8 +72,7 @@ function IconHintButton({
 
 export const TitleBar = memo(function TitleBar({
   updateBlocked,
-  shortName, shortCount, shortsDisabled, onShorts,
-  fileName,
+  fileName, earlierName,
   draftStatus,
   canUndo,
   canRedo,
@@ -122,18 +118,20 @@ export const TitleBar = memo(function TitleBar({
         {fileName && (
           <Tooltip.Root>
             <Tooltip.Trigger render={<span role="group" tabIndex={0} />}
-              aria-label={fileName}
+              aria-label={earlierName ? `${fileName} · ${earlierName}` : fileName}
               className="ml-1 flex min-w-0 max-w-[300px] overflow-hidden whitespace-nowrap text-[12px] text-[var(--text-secondary)]">
               <span className="truncate">{characters.slice(0, -12).join('')}</span>
               {/* Place any second ellipsis before the suffix so the extension stays visible. */}
               <span dir="rtl" className="max-w-full shrink-0 truncate">
                 <bdi dir="ltr">{characters.slice(-12).join('')}</bdi>
               </span>
+              {earlierName && <span className="ml-1 max-w-32 shrink-0 truncate">· {earlierName}</span>}
             </Tooltip.Trigger>
             <Tooltip.Portal>
               <Tooltip.Positioner side="bottom" sideOffset={8} className="z-50">
                 <Tooltip.Popup className="max-w-96 rounded border border-[var(--border-strong)] bg-[var(--surface-raised)] px-2 py-1 text-[12px] text-[var(--text-primary)] [overflow-wrap:anywhere]">
-                  {fileName}
+                  {fileName}{earlierName && ` · ${earlierName}`}
+                  {earlierName && <p className="text-[var(--text-secondary)]">Find the other Shorts on Home under Earlier Shorts.</p>}
                 </Tooltip.Popup>
               </Tooltip.Positioner>
             </Tooltip.Portal>
@@ -161,21 +159,11 @@ export const TitleBar = memo(function TitleBar({
           <Keyboard className="size-4" strokeWidth={1.5} />
         </IconHintButton>
         {fileName && (
-          <button type="button" onClick={onShorts} aria-haspopup="dialog"
-            aria-label={`Manage Shorts (${shortCount}). Editing ${shortName}`} disabled={!canExport || shortsDisabled}
-            title={!canExport ? 'Shorts will be available when playback is ready' : shortsDisabled ? 'Wait for the current job to finish' : `Manage Shorts. Ctrl+E exports ${shortName}.`}
-            className="titlebar-no-drag xl:mr-2 flex h-6 items-center gap-2 rounded border border-[var(--border-strong)] px-2 text-[12px] hover:bg-[var(--surface-hover)] disabled:opacity-50">
-            <span><span className="max-xl:hidden">Manage </span>Shorts ({shortCount})</span>
-            <span className="max-w-20 truncate text-[var(--text-secondary)] xl:max-w-28">{shortName}</span>
-            <ChevronDown size={14} strokeWidth={1.5} aria-hidden="true" />
-          </button>
-        )}
-        {fileName && (
           <div className="flex items-center" title={canExport ? undefined : 'Export will be available when playback is ready'}>
             <button
               type="button"
               disabled={!canExport || isExporting}
-              title={`Ctrl+E exports ${shortName}`}
+              title="Export Short (Ctrl+E)"
               onClick={onExport}
               className={cn(
                 'titlebar-no-drag pressable inline-flex h-6 items-center gap-1.5 rounded-l px-2.5 text-[12px] font-medium',

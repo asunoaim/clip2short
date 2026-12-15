@@ -25,20 +25,14 @@ async function exists(path: string) {
 }
 
 // A preview reserves nothing on disk. The encoder checks again when the job starts.
-export async function planOutputs(source: string, folder: string | undefined, names: (string | undefined)[]) {
+export async function planOutput(source: string, folder?: string, name?: string) {
   const dir = folder?.trim() || dirname(source)
   if (!(await stat(dir)).isDirectory()) throw new Error('Export folder unavailable')
-  const planned = new Set<string>()
-  const files: string[] = []
-  for (const name of names) {
-    for (const path of outputCandidates(source, dir, name)) {
-      if (planned.has(path.toLowerCase()) || await exists(path) || await exists(path + '.part.mp4')) continue
-      planned.add(path.toLowerCase())
-      files.push(basename(path))
-      break
-    }
+  for (const path of outputCandidates(source, dir, name)) {
+    if (await exists(path) || await exists(path + '.part.mp4')) continue
+    return { dir, file: basename(path) }
   }
-  return { dir, files }
+  throw new Error('No available output name')
 }
 
 // The file may have appeared while the encoder ran. Both operations refuse to replace it.

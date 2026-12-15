@@ -121,6 +121,8 @@ export interface ClipMetadata {
   fps: number
   durationSec: number
   videoCodec: string
+  /** Original video stream only. Some recordings omit this value. */
+  videoBitrateBps?: number
   isHdr: boolean
   audioTracks: AudioTrackInfo[]
   /** Optional video stream start_time offset in seconds */
@@ -285,12 +287,13 @@ export type ExportFrameRate = 30 | 60 | 120
 
 export function exportFrameRates(sourceFps: number): readonly ExportFrameRate[] {
   // Match the source rate shown on the timeline, including 119.88 fps recordings.
-  return Math.round(sourceFps) === 120 ? [30, 60, 120] : [30, 60]
+  return Number.isFinite(sourceFps) && Math.round(sourceFps) >= 120 ? [30, 60, 120] : [30, 60]
 }
 
 export interface ExportSettings {
   fps: ExportFrameRate
   bitrateMbps: number
+  qualityRatio?: number
   outputPath?: string
   /** Optional custom directory where exported Shorts are written */
   outputDir?: string
@@ -387,8 +390,7 @@ export interface Clip2ShortApi {
   onUpdateProgress: (cb: (percent: number) => void) => () => void
   getCapabilities: () => Promise<EngineCapabilities>
   openFileDialog: () => Promise<string | null>
-  planOutputs: (source: string, folder: string | undefined, names: (string | undefined)[]) =>
-    Promise<{ dir: string; files: string[] }>
+  planOutput: (source: string, folder?: string, name?: string) => Promise<{ dir: string; file: string }>
   pickOutputFolder: (currentDir?: string) => Promise<string | null>
   importClip: (filePath: string, jobId: string) => Promise<ImportedClip>
   exportShort: (request: ExportRequest, jobId: string) => Promise<ExportResult>

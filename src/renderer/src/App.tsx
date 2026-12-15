@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useLayoutEffect, type RefObject } from 'react'
 import { importProblem, exportProblem, type DraftStatus } from './lib/mediaErrors'
-import { captionSummary, exportName, exportRequest } from './short-queue'
+import { captionSummary, exportName, exportRequest } from './short-export'
 import { joinPreview, outputDuration, retrim, skipPause } from '@shared/pauses'
-import { ShortsDialog } from './components/ShortsDialog'
+import { qualityFor, qualityRange } from '@shared/quality'
 import {
-  canReuseTranscript, captionExportIssue, coversTrim, listShorts, matchingTranscript,
-  sanitizeSession, selectShort, type ClipSession, type ShortList, type ShortEdit
+  canReuseTranscript, captionExportIssue, coversTrim, openEarlierShort,
+  sanitizeSession, type ClipSession, type ShortList, type ShortEdit
 } from '@shared/session'
 import { PauseControls } from './components/PauseControls'
 import { Film } from 'lucide-react'
@@ -18,7 +18,6 @@ import type {
   CaptionStyleId,
   CaptionWord,
   EngineCapabilities,
-  ExportFrameRate,
   ExportResult,
   ExportSettings,
   FacecamDetection,
@@ -37,13 +36,12 @@ import { MAX_HUD_CUTOUTS, createHudCutout, sanitizeHudCutouts } from '@shared/hu
 import { computeMixedWaveform, previewAudioMix } from '@shared/audio-analysis'
 import { mergeCaptionWordWithNext, sanitizeCaptionStyle, splitCaptionWord } from '@shared/captions'
 import { stepFrame } from '@shared/timeline'
-import { initialSelection, clampTrimRange, formatCompactDuration } from '@shared/timecode'
+import { initialSelection, clampTrimRange, formatCompactDuration, formatShortDuration } from '@shared/timecode'
 import {
   createHistory,
   mapHistory,
   pushHistory,
   redoHistory,
-  switchShortHistory,
   undoHistory,
   type HistoryStack
 } from '@shared/history'
@@ -74,7 +72,7 @@ import { releasePreviewAudio, resumePreviewAudio, setPreviewGain } from './lib/p
 import { PlaybackClock } from './lib/playbackClock'
 import { loadCaptionFontStylesheets } from './lib/captionFonts'
 
-type EditorSnapshot = Omit<ShortEdit, 'fps' | 'bitrateMbps'>
+type EditorSnapshot = Omit<ShortEdit, 'fps' | 'bitrateMbps' | 'qualityRatio'>
 type SpeechChange = { modelId?: WhisperModelId; language?: CaptionLanguage; audioIndex?: number }
 
 interface StoredCaptionPrefs {
@@ -205,23 +203,13 @@ function applyFacecam(
   )
 }
 
-interface SessionParts {
+interface SessionParts extends Pick<ShortEdit, 'fps' | 'bitrateMbps' | 'qualityRatio'> {
   shorts?: ShortList
   snapshot: EditorSnapshot
-  fps: ExportFrameRate
-  bitrateMbps: number
 }
 
-function toEdit({ snapshot, fps, bitrateMbps }: SessionParts): ShortEdit {
-  return { ...snapshot, fps, bitrateMbps }
-}
-
-function toSession(clip: ImportedClip, parts: SessionParts): ClipSession {
-  return { version: 1, metadata: clip.metadata, ...toEdit(parts), shorts: parts.shorts }
-}
-
-function firstShort(): ShortList {
-  return { id: crypto.randomUUID(), name: 'Short 1', before: [], after: [] }
+function toSession(clip: ImportedClip, { snapshot, ...settings }: SessionParts): ClipSession {
+  return { version: 1, metadata: clip.metadata, ...snapshot, ...settings }
 }
 
 /** The state a clip opens with: its saved session, else remembered framing, preset, or defaults. */
@@ -254,11 +242,14 @@ function buildInitialState(
           )
         },
         fps: session.fps,
-        bitrateMbps: session.bitrateMbps
+        ...(session.qualityRatio == null
+          ? { bitrateMbps: session.bitrateMbps }
+          : qualityFor(imported.metadata, session.fps, session.qualityRatio))
       }
     }
   }
 
+  const exportFps = fps >= 50 ? 60 : 30
   // Framing priority: the crop last used at this resolution, then a preset saved for it,
   // then smart defaults.
   const resKey = getResolutionKey(width, height)
@@ -297,8 +288,8 @@ function buildInitialState(
                 gain: 1
               }))
       },
-      fps: fps >= 50 ? 60 : 30,
-      bitrateMbps: 16
+      fps: exportFps,
+      ...qualityFor(imported.metadata, exportFps)
     }
   }
 }
@@ -332,11 +323,7 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
   const [isDraggingOverEditor, setIsDraggingOverEditor] = useState(false)
   const [hasEditsSinceExport, setHasEditsSinceExport] = useState(false)
   const hasEditsRef = useLatest(hasEditsSinceExport)
-  const [shorts, setShorts] = useState(firstShort)
-  const [shortsOpen, setShortsOpen] = useState(false)
-  const [excludedShorts, setExcludedShorts] = useState(() => new Set<string>())
-  const [queueBusy, setQueueBusy] = useState(false)
-  const multiple = shorts.before.length + shorts.after.length > 0
+  const [legacyShorts, setLegacyShorts] = useState<ShortList>()
   const [draftStatus, setDraftStatus] = useState<DraftStatus>(null)
   useLayoutEffect(() => {
     recovery.current = clip ? draftStatus : null
@@ -346,7 +333,7 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
   const hasDraft = useRef(false)
   const [sessionKey, setSessionKey] = useState<string | null>(null)
   const sessionKeyRef = useLatest(sessionKey)
-  const savedSessionRef = useRef<{ key: string; json: string; parts: SessionParts } | null>(null)
+  const savedSessionRef = useRef<{ key: string; json?: string; parts?: SessionParts } | null>(null)
   const activeExportJobIdRef = useRef<string | null>(null)
 
   const [modelDownloadProgress, setModelDownloadProgress] = useState<JobProgress | null>(null)
@@ -367,7 +354,6 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
   )
   const [liveSnapshot, setLiveSnapshot] = useState<EditorSnapshot>(history.present)
   const { audioMix, captionSourceIndex, captionLanguage } = liveSnapshot
-  const otherHistories = useRef(new Map<string, HistoryStack<EditorSnapshot>>())
   const [expanded, setExpanded] = useState(false)
   const [exportSettings, setExportSettings] = useState<ExportSettings>(() => ({
     fps: 60,
@@ -393,7 +379,7 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
   const [videoReloadNonce, setVideoReloadNonce] = useState(0)
 
   const [exportProgress, setExportProgress] = useState<JobProgress | null>(null)
-  const [exportSource, setExportSource] = useState<{ fileName: string; shortId: string; length: string; captions: string }>()
+  const [exportSource, setExportSource] = useState<{ fileName: string; clipId: string; length: string; captions: string }>()
   const [exportResult, setExportResult] = useState<ExportResult | null>(null)
   const [exportError, setExportError] = useState<string | null>(null)
   const [pendingCaptionsChoice, setPendingCaptionsChoice] = useState<{ waiting: boolean } | null>(
@@ -647,8 +633,9 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
   }, [])
 
   const sessionParts: SessionParts = {
-    shorts,
+    shorts: legacyShorts,
     snapshot: history.present,
+    qualityRatio: exportSettings.qualityRatio,
     fps: exportSettings.fps,
     bitrateMbps: exportSettings.bitrateMbps
   }
@@ -688,7 +675,9 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
     if (
       saved &&
       saved.key === sessionKey &&
-      saved.parts.shorts === shorts &&
+      saved.parts &&
+      saved.parts.shorts === legacyShorts &&
+      saved.parts.qualityRatio === sessionParts.qualityRatio &&
       saved.parts.snapshot === sessionParts.snapshot &&
       saved.parts.fps === sessionParts.fps &&
       saved.parts.bitrateMbps === sessionParts.bitrateMbps
@@ -712,8 +701,9 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
     clip,
     sessionKey,
     saveDraft,
-    shorts,
+    legacyShorts,
     history.present,
+    exportSettings.qualityRatio,
     exportSettings.fps,
     exportSettings.bitrateMbps
   ])
@@ -725,8 +715,8 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
       activeExportJobIdRef.current = jobId
       const docForExport = liveSnapshot.captions
       setExportSource({
-        fileName: clip.metadata.fileName, shortId: shorts.id,
-        length: formatCompactDuration(outputDuration(liveSnapshot.trim)),
+        fileName: clip.metadata.fileName, clipId: clip.id,
+        length: formatShortDuration(outputDuration(liveSnapshot.trim)),
         captions: useCaptions ? captionSummary(liveSnapshot, false) : 'Captions off'
       })
       clearPendingChoices()
@@ -757,16 +747,16 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
         if (activeExportJobIdRef.current !== jobId) return
         const edit: ShortEdit = { ...liveSnapshot, fps: exportSettings.fps, bitrateMbps: exportSettings.bitrateMbps }
         const res = await window.clip2short.exportShort(
-          exportRequest(clip.metadata, { name: shorts.name, edit }, multiple, exportSettings.outputDir, useCaptions),
+          exportRequest(clip.metadata, edit, exportName(legacyShorts), exportSettings.outputDir, useCaptions),
           jobId
         )
         setExportResult(res)
         // Changes made while this export ran are still unexported
-        if (clipRef.current === clip && !multiple && !skippedCaptions &&
+        if (clipRef.current === clip && !skippedCaptions &&
             JSON.stringify(sessionPartsRef.current) === JSON.stringify(exportedParts)) {
           setHasEditsSinceExport(false)
         }
-        if (!multiple && exportedKey && exportedRev !== undefined) {
+        if (exportedKey && exportedRev !== undefined) {
           await markClipExported(exportedKey, exportedRev)
         }
       } catch (err) {
@@ -777,7 +767,7 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
         setExportProgress(null)
       }
     },
-    [clip, exportProgress, liveSnapshot, exportSettings, saveDraft, markClipExported, clearPendingChoices, multiple, shorts.name, shorts.id]
+    [clip, exportProgress, liveSnapshot, exportSettings, saveDraft, markClipExported, clearPendingChoices, legacyShorts]
   )
 
   const requestImportFileRef = useRef<((filePath: string) => void) | null>(null)
@@ -992,7 +982,7 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
   }, [])
 
   const handleImportFile = useCallback(
-    async (filePath: string, draftKey?: string, onMismatch?: () => void) => {
+    async (filePath: string, draftKey?: string, onMismatch?: () => void, earlierId?: string) => {
       // Cancel any superseded in-flight import and transcription immediately so rapid clip swaps never pile up
       if (activeImportJobIdRef.current) {
         if (preparingRef.current) clearPreparingClip()
@@ -1021,9 +1011,10 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
           .openLibraryClip(filePath, imported.metadata.durationSec, draftKey)
           .catch(() => null)
         if (activeImportJobIdRef.current !== jobId) return
-        const session = libraryClip
+        const saved = libraryClip
           ? sanitizeSession(libraryClip.session, filePath, { sourceFps: imported.metadata.fps })
           : null
+        const session = saved && earlierId !== undefined ? openEarlierShort(saved, earlierId) : saved
         if (draftKey !== undefined && !session) {
           if (image) void window.clip2short.cancelJob(jobId).catch(() => {})
           onMismatch?.()
@@ -1042,10 +1033,9 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
         lastSeenLayoutRef.current = initialLayout
         setRestoredFramingLayout(framing === 'remembered' ? initialLayout : null)
         setPresetLayout(framing === 'preset' ? initialLayout : null)
-        otherHistories.current.clear()
-        setExcludedShorts(new Set())
-        setShorts(session?.shorts ?? firstShort())
-        savedSessionRef.current = null
+        setLegacyShorts(session?.shorts)
+        // Opening an earlier edit changes which one should reopen, even before the next trim.
+        savedSessionRef.current = earlierId !== undefined && libraryClip ? { key: libraryClip.key } : null
         saveId.current++
         failedDraftKey.current = null
         hasDraft.current = libraryClip?.edited === true
@@ -1067,7 +1057,7 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
         setLiveSnapshot(initialSnapshot)
         setExpanded(false)
         setHasEditsSinceExport(false)
-        setExportSettings((prev) => ({ ...prev, fps: parts.fps, bitrateMbps: parts.bitrateMbps }))
+        setExportSettings((prev) => ({ ...prev, fps: parts.fps, bitrateMbps: parts.bitrateMbps, qualityRatio: parts.qualityRatio }))
         setPlayQueued(false)
         pendingResumeRef.current = initialTrim.startSec > 0 ? { timeSec: initialTrim.startSec, autoplay: false } : null
         pendingSeekSecRef.current = null
@@ -1281,7 +1271,6 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
 
   const requestImportFile = useCallback(
     (filePath: string, skipped = 0) => {
-      if (shortsOpen) return
       setDroppedFiles(skipped > 0 ? { path: filePath, skipped } : null)
       if (clip && hasEditsSinceExport && sessionKeyRef.current === null) {
         setPendingOpenClipPath(filePath)
@@ -1289,7 +1278,7 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
       }
       void handleImportFile(filePath)
     },
-    [clip, hasEditsSinceExport, handleImportFile, shortsOpen]
+    [clip, hasEditsSinceExport, handleImportFile]
   )
   requestImportFileRef.current = requestImportFile
 
@@ -1302,7 +1291,7 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
   const engineReady = isEngineReady(capabilities)
 
   const library = useLibrary({
-    busy: Boolean(shortsOpen || importProgress || transcribeProgress || exportProgress || modelDownloadProgress),
+    busy: Boolean(importProgress || transcribeProgress || exportProgress || modelDownloadProgress),
     engineReady,
     onOpen: requestImportFile
   })
@@ -1314,7 +1303,7 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
   }, [clip?.id, refreshLibraryMarks])
 
   // Keep the main process informed so closing the window can warn before work is lost
-  const isExportRunning = queueBusy || exportProgress !== null
+  const isExportRunning = exportProgress !== null
   const updateBlockReason = isExportRunning ? 'Wait for the export to finish.'
     : importProgress ? 'Wait for the recording to open.'
     : transcribeProgress ? 'Wait for captions to finish.'
@@ -1765,7 +1754,7 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (shortcutsOpen || shortsOpen || replacement || e.isComposing) return
+      if (shortcutsOpen || replacement || e.isComposing) return
       const target = e.target as HTMLElement | null
       const ctrl = e.ctrlKey || e.metaKey
       const lower = e.key.toLowerCase()
@@ -1870,7 +1859,7 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
     window.addEventListener('keydown', onKeyDown, true)
     return () => window.removeEventListener('keydown', onKeyDown, true)
   }, [
-    clip, shortcutsOpen, shortsOpen, expanded, pendingOpenClipPath, replacement,
+    clip, shortcutsOpen, expanded, pendingOpenClipPath, replacement,
     pendingCaptionsChoice, pendingStaleCaptionsChoice, selectedHudId,
     handleOpenDialog, handleUndo, handleRedo, handleExport, handleTogglePlay,
     handlePauseForEdit, handleSeek, handleStepFrame, commitSnapshot,
@@ -2030,67 +2019,6 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
             </Dialog.Portal>
           </Dialog.Root>
         )}
-        {shortsOpen && clip && (
-          <ShortsDialog
-            clip={clip.metadata}
-            outputDir={exportSettings.outputDir}
-            onPickFolder={handlePickOutputFolder}
-            onClearFolder={handleClearOutputFolder}
-            active={shorts.before.length}
-            rows={listShorts(shorts, toEdit(sessionParts))}
-            canTranscribe={canTranscribe}
-            unchecked={excludedShorts}
-            setUnchecked={setExcludedShorts}
-            onReviewCaptions={() => setInspectorTab('captions')}
-            fresh={() => {
-              const edit = toEdit(buildInitialState(clip, presets, { session: null, captionLanguage, autoCaptions }).parts)
-              edit.captionSourceIndex = captionSourceIndex
-              edit.captions = matchingTranscript(listShorts(shorts, toEdit(sessionParts)), edit, activeModelId)
-              return edit
-            }}
-            onClose={() => setShortsOpen(false)}
-            onBusy={setQueueBusy}
-            onComplete={async () => {
-              if (!sessionKey) return
-              const rev = await saveDraft(sessionKey, clip, sessionParts)
-              if (rev !== false) {
-                setHasEditsSinceExport(false)
-                await markClipExported(sessionKey, rev)
-              }
-            }}
-            onChange={(rows, index, edited, isFresh) => {
-              const next = selectShort(rows, index)
-              const { fps, bitrateMbps, ...edit } = rows[index].edit
-              const restored = switchShortHistory(otherHistories.current, rows, shorts.id, history, next.id, edit)
-              setShorts(next)
-              if (edited) setHasEditsSinceExport(true)
-              if (next.id === shorts.id) return
-              const snapshot = restored.present
-              if (snapshot.captions && capabilities?.installedModels.includes(snapshot.captions.modelId)) {
-                setActiveModelId(snapshot.captions.modelId)
-              }
-              setExportSettings(prev => ({ ...prev, fps, bitrateMbps }))
-              setHistory(restored)
-              liveSnapshotRef.current = snapshot
-              setLiveSnapshot(snapshot)
-              setSoloTrack(null)
-              setSelectedHudId(null)
-              setRestoredFramingLayout(null)
-              setFacecamLayout(null)
-              setSuggestedCamera(null)
-              setFacecamStatus('idle')
-              setReplacedEditsNote(false)
-              setTranscribeError(null)
-              clearPendingChoices()
-              setExportResult(null)
-              setExportError(null)
-              handleSeek(snapshot.trim.startSec)
-              if (isFresh && canTranscribe && snapshot.captionStyle.enabled && !snapshot.captions) {
-                void transcribeSnapshot(clip, snapshot, activeModelId, false)
-              }
-            }}
-          />
-        )}
         <ShortcutReference
           open={shortcutsOpen}
           onClose={() => setShortcutsOpen(false)}
@@ -2098,26 +2026,21 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
         />
         <TitleBar
           updateBlocked={updateBlockReason}
-          shortName={shorts.name}
-          shortCount={1 + shorts.before.length + shorts.after.length}
-          shortsDisabled={Boolean(importProgress || transcribeProgress || modelDownloadProgress ||
-            facecamStatus === 'searching' || exportProgress)}
-          onShorts={() => {
-            handlePauseForEdit()
-            setPreviewCut(undefined)
-            setShortsOpen(true)
-          }}
           onShortcuts={(event) => {
             shortcutFocus.current = event.currentTarget
             setShortcutsOpen(true)
           }}
           draftStatus={clip ? draftStatus : null}
           fileName={clip?.metadata.fileName ?? null}
+          earlierName={legacyShorts && (legacyShorts.before.length || legacyShorts.after.length)
+            ? legacyShorts.name : undefined}
           canUndo={history.past.length > 0}
           canRedo={history.future.length > 0}
           details={clip ? {
-            source: clip.metadata.filePath, dir: exportSettings.outputDir, name: exportName(shorts.name, multiple),
-            length: formatCompactDuration(outputDuration(liveSnapshot.trim)),
+            source: clip.metadata.filePath, dir: exportSettings.outputDir, name: exportName(legacyShorts),
+            fps: exportSettings.fps, bitrateMbps: exportSettings.bitrateMbps,
+            lowQuality: exportSettings.bitrateMbps < qualityRange(clip.metadata, exportSettings.fps).warnBelow,
+            length: formatShortDuration(outputDuration(liveSnapshot.trim)),
             captions: transcribeProgress && liveSnapshot.captionStyle.enabled
               ? 'Generating captions…' : captionSummary(liveSnapshot, canTranscribe),
             onPickFolder: handlePickOutputFolder, onClearFolder: handleClearOutputFolder
@@ -2414,7 +2337,7 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
 
                     <ExportToast
                       key={exportResult?.outputPath}
-                      onRetry={exportSource?.shortId === shorts.id ? handleExport : undefined}
+                      onRetry={exportSource?.clipId === clip.id ? handleExport : undefined}
                       onPickFolder={handlePickOutputFolder}
                       sourceName={exportSource?.fileName}
                       length={exportSource?.length}
@@ -2502,7 +2425,7 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
 
               <div className={expanded ? 'hidden' : 'contents'}>
                 <Inspector
-                  key={shorts.id}
+                  key={clip.id}
                   preparing={!clip.proxyUrl}
                   activeTab={inspectorTab}
                   onSelectTab={(tab) => {
@@ -2550,8 +2473,7 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
                     />
                   }
                   layout={liveSnapshot.layout}
-                  sourceFps={clip.metadata.fps}
-                  audioTracks={clip.metadata.audioTracks}
+                  metadata={clip.metadata}
                   audioAnalysis={clip.audioAnalysis}
                   initialMix={clip.recommendedAudioMix}
                   audioMix={audioMix}
@@ -2581,7 +2503,8 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
                   onAudioMixLive={handleAudioMixLive}
                   onAudioMixChange={handleAudioMixChange}
                   onExportSettingsChange={(next) => {
-                    if (next.fps !== exportSettings.fps || next.bitrateMbps !== exportSettings.bitrateMbps) {
+                    if (next.fps !== exportSettings.fps || next.bitrateMbps !== exportSettings.bitrateMbps ||
+                        next.qualityRatio !== exportSettings.qualityRatio) {
                       setHasEditsSinceExport(true)
                     }
                     setExportSettings(next)
@@ -2594,12 +2517,12 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
             </div>
 
             <TrimBar
-              key={shorts.id}
+              key={clip.id}
               fps={clip.metadata.fps}
               previewFps={clip.proxyFps}
               pauseControls={(onSuggestions) => (
                 <PauseControls
-                  key={shorts.id}
+                  key={clip.id}
                   onSuggestions={onSuggestions}
                   previewCut={previewCut}
                   onPreview={previewJoin}

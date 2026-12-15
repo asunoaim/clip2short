@@ -62,9 +62,9 @@ import {
   COPY_BYTE_LIMIT,
   hasSeekableCadence,
   previewCopyTiming,
-  type CopyTiming,
-  type PreviewStream
+  type CopyTiming
 } from './preview-copy'
+import { sourceVideoBitrate, type FfprobeOutput } from './source-bitrate'
 import { parsePictureDuration } from './thumbnail-cache'
 import { SpeechCache, audioKey, transcriptKey } from './speech-cache'
 import { publishShort, outputCandidates } from './short-output'
@@ -109,19 +109,6 @@ type EngineRequest = RequestBase &
 
 interface ProbedClip extends ClipMetadata {
   copyTiming?: CopyTiming
-}
-
-interface FfprobeStream extends PreviewStream {
-  index: number
-  codec_type?: string
-  channels?: number
-  sample_rate?: string
-  tags?: { title?: string }
-}
-
-interface FfprobeOutput {
-  streams?: FfprobeStream[]
-  format?: { duration?: string }
 }
 
 interface UtilityPortLike {
@@ -429,10 +416,14 @@ function parseOptionalNumber(val?: string): number | undefined {
 }
 
 async function probeClip(ffprobePath: string, filePath: string, jobId: string, bytes = 0): Promise<ProbedClip> {
+  // Matroska often omits per-track rates. Sample one second of packet sizes in the same pass.
+  const sample = /\.(mkv|webm)$/i.test(filePath)
+    ? ['-read_intervals', '%+1', '-show_entries', 'packet=stream_index,size,duration_time']
+    : []
   const { stdout } = await execFileTracked(
     `${jobId}:probe`,
     ffprobePath,
-    ['-v', 'quiet', '-print_format', 'json', '-show_format', '-show_streams', filePath],
+    ['-v', 'quiet', '-print_format', 'json', '-show_format', '-show_streams', ...sample, filePath],
     { timeout: 15000, maxBuffer: 4 * 1024 * 1024 }
   )
   const data = JSON.parse(stdout) as FfprobeOutput
@@ -462,6 +453,7 @@ async function probeClip(ffprobePath: string, filePath: string, jobId: string, b
     fps: parseFrameRate(video.avg_frame_rate !== '0/0' ? video.avg_frame_rate : video.r_frame_rate),
     durationSec: Number(data.format?.duration ?? '0') || 0,
     videoCodec: video.codec_name ?? 'unknown',
+    videoBitrateBps: sourceVideoBitrate(data, bytes),
     isHdr: video.color_transfer === 'smpte2084' || video.color_transfer === 'arib-std-b67',
     audioTracks,
     copyTiming: previewCopyTiming(video, bytes),
@@ -1015,7 +1007,7 @@ async function handleThumb(
 }
 
 interface CachedProbeMeta {
-  version: 1
+  version: 2
   filePath: string
   size: number
   mtimeMs: number
@@ -1049,7 +1041,7 @@ function readCachedProbeMeta(probeMetaPath: string, filePath: string, size: numb
   try {
     const parsed = JSON.parse(readFileSync(probeMetaPath, 'utf8')) as Partial<CachedProbeMeta>
     if (
-      parsed.version !== 1 || parsed.filePath !== filePath || parsed.size !== size || parsed.mtimeMs !== mtimeMs ||
+      parsed.version !== 2 || parsed.filePath !== filePath || parsed.size !== size || parsed.mtimeMs !== mtimeMs ||
       !parsed.metadata || typeof parsed.metadata.width !== 'number' || typeof parsed.metadata.height !== 'number' ||
       !Array.isArray(parsed.metadata.audioTracks)
     ) {
@@ -1111,7 +1103,7 @@ async function handleImport(
       metadata = await probeClip(caps.ffprobePath, filePath, jobId, fileStat.size)
       throwIfCancelled(jobId)
       writeJsonAtomicBestEffort(probeMetaPath, {
-        version: 1, filePath, size: fileStat.size, mtimeMs: fileStat.mtimeMs, metadata
+        version: 2, filePath, size: fileStat.size, mtimeMs: fileStat.mtimeMs, metadata
       } satisfies CachedProbeMeta)
     }
     if (probeMetaMemCache.size >= MAX_PROBE_MEM_CACHE) {
@@ -1570,12 +1562,9 @@ async function handleExport(
       captionOverlay
     })
     throwIfCancelled(jobId)
-    if (request.shortName) {
-      await publishShort(partOutput, outputPath)
-      await unlinkWithRetry(partOutput)
-    } else {
-      await renameWithRetry(partOutput, outputPath, 6, 80)
-    }
+    // A file can appear between choosing a free name and finishing the export.
+    await publishShort(partOutput, outputPath)
+    await unlinkWithRetry(partOutput)
   } catch (err) {
     await unlinkWithRetry(partOutput)
     throw err

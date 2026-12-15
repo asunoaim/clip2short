@@ -8,24 +8,6 @@ export function createHistory<T>(initial: T): HistoryStack<T> {
   return { past: [], present: initial, future: [] }
 }
 
-/** Park the active stack while editing another Short in the same recording. */
-export function switchShortHistory<T>(
-  inactive: Map<string, HistoryStack<T>>,
-  rows: { id: string }[],
-  activeId: string,
-  active: HistoryStack<T>,
-  nextId: string,
-  initial: T
-): HistoryStack<T> {
-  const remaining = new Set(rows.map(row => row.id))
-  for (const id of inactive.keys()) if (!remaining.has(id)) inactive.delete(id)
-  if (nextId === activeId) return active
-  if (remaining.has(activeId)) inactive.set(activeId, active)
-  const next = inactive.get(nextId) ?? createHistory(initial)
-  inactive.delete(nextId)
-  return next
-}
-
 export function pushHistory<T>(stack: HistoryStack<T>, next: T, maxEntries = 60): HistoryStack<T> {
   const past = [...stack.past, stack.present]
   if (past.length > maxEntries) {

@@ -11,7 +11,8 @@ import type {
   WhisperModelId
 } from './types'
 import { exportFrameRates, isCaptionLanguage, SPEECH_MODELS } from './types'
-import { clamp, isNum, isObj } from './layout'
+import { isNum, isObj } from './layout'
+import { videoMbps } from './quality'
 import { sanitizeStoredLayout } from './framing-memory'
 import { validPauseEdit } from './pauses'
 import { sanitizeCaptionStyle } from './captions'
@@ -29,7 +30,7 @@ export interface NamedShort {
   edit: ShortEdit
 }
 
-// The active edit stays in the original draft fields.
+// Only older drafts contain this list. The active edit stays in the original draft fields.
 export interface ShortList {
   id: string
   name: string
@@ -46,6 +47,16 @@ export function listShorts(list: ShortList, edit: ShortEdit): NamedShort[] {
   return [...list.before, { id: list.id, name: list.name, edit }, ...list.after]
 }
 
+/** Reopen a saved edit from Home. Keep the others in their original order. */
+export function openEarlierShort(session: ClipSession, id: string): ClipSession | null {
+  const { version, metadata, shorts, ...current } = session
+  if (!shorts) return null
+  const rows = listShorts(shorts, current)
+  const index = rows.findIndex(row => row.id === id)
+  if (index < 0) return null
+  return { version, metadata, ...rows[index].edit, shorts: selectShort(rows, index) }
+}
+
 export interface ShortEdit {
   layout: LayoutConfig
   trim: TrimRange
@@ -57,6 +68,8 @@ export interface ShortEdit {
   captionLanguage: CaptionLanguage
   fps: ExportFrameRate
   bitrateMbps: number
+  /** Missing on older drafts, which keep their fixed target until the user changes it. */
+  qualityRatio?: number
 }
 
 const MODELS = new Set(Object.keys(SPEECH_MODELS))
@@ -169,7 +182,9 @@ function sanitizeEdit(raw: Raw, metadata: ClipMetadata, onLoss?: () => void): Sh
     captionSourceIndex: isNum(raw.captionSourceIndex) ? raw.captionSourceIndex : 0,
     captionLanguage: isCaptionLanguage(raw.captionLanguage) ? raw.captionLanguage : 'auto',
     fps: exportFrameRates(metadata.fps).find(rate => rate === raw.fps) ?? 60,
-    bitrateMbps: isNum(raw.bitrateMbps) ? clamp(raw.bitrateMbps, 4, 40) : 16
+    bitrateMbps: isNum(raw.bitrateMbps) ? videoMbps(raw.bitrateMbps) : 16,
+    ...(isNum(raw.qualityRatio) && raw.qualityRatio > 0 && raw.qualityRatio <= 1
+      ? { qualityRatio: raw.qualityRatio } : {})
   }
 }
 
@@ -202,18 +217,4 @@ export function captionExportIssue(
   if (!edit.captionStyle.enabled) return null
   if (!edit.captions) return canTranscribe ? 'missing' : null
   return coversTrim(edit.captions, edit.trim) ? null : 'partial'
-}
-
-/** Add Short can share an automatic transcript. Only Duplicate should copy manual edits. */
-export function matchingTranscript(
-  rows: NamedShort[], edit: ShortEdit, modelId: WhisperModelId
-): CaptionDocument | null {
-  for (const row of rows) {
-    const source = row.edit
-    if (!source.captions || source.captions.edited) continue
-    if (canReuseTranscript({ ...source, trim: edit.trim }, {
-      modelId, language: edit.captionLanguage, audioIndex: edit.captionSourceIndex
-    })) return source.captions
-  }
-  return null
 }

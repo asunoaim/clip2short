@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react'
 import { Trash2 } from 'lucide-react'
-import { middleTruncateFilename } from '@shared/timecode'
+import { formatCompactDuration, formatShortDuration, middleTruncateFilename } from '@shared/timecode'
 import type { RecentDraft } from '@shared/library'
 
-export type LocateDraft = (path: string, key: string, onMismatch: () => void) => void
+export type LocateDraft = (path: string, key: string, onMismatch: () => void, earlierId?: string) => void
 
 export function RecentDrafts({ disabled, onOpen, onLocate }: {
   onLocate: LocateDraft
@@ -12,14 +12,15 @@ export function RecentDrafts({ disabled, onOpen, onLocate }: {
 }) {
   const [drafts, setDrafts] = useState<RecentDraft[]>([])
   const [error, setError] = useState('')
-  const [missing, setMissing] = useState<RecentDraft>()
+  const [missing, setMissing] = useState<{ draft: RecentDraft; earlierId?: string }>()
   const [busy, setBusy] = useState(false)
 
-  useEffect(() => {
-    window.clip2short.recentDrafts().then(setDrafts).catch(() => setError('Could not load drafts.'))
-  }, [])
+  function loadDrafts() {
+    void window.clip2short.recentDrafts().then(setDrafts).catch(() => setError('Could not load drafts.'))
+  }
+  useEffect(loadDrafts, [])
 
-  async function locate(draft: RecentDraft) {
+  async function locate({ draft, earlierId }: { draft: RecentDraft; earlierId?: string }) {
     setBusy(true)
     try {
       const picked = await window.clip2short.openFileDialog()
@@ -27,7 +28,7 @@ export function RecentDrafts({ disabled, onOpen, onLocate }: {
         setError('')
         onLocate(picked, draft.key, () => {
           setError('Could not match this file to ' + draft.name + '. Choose the original recording. Your draft is unchanged.')
-        })
+        }, earlierId)
       }
     } catch {
       setError('Could not open the file picker. Try again.')
@@ -36,7 +37,7 @@ export function RecentDrafts({ disabled, onOpen, onLocate }: {
     }
   }
 
-  async function select(draft: RecentDraft, remove: boolean) {
+  async function select(draft: RecentDraft, remove: boolean, earlierId?: string) {
     setMissing(undefined)
     setBusy(true)
     setError('')
@@ -47,10 +48,16 @@ export function RecentDrafts({ disabled, onOpen, onLocate }: {
         }
       } else {
         const path = await window.clip2short.draftSource(draft.key)
-        if (path) onOpen(path)
-        else {
-          setMissing(draft)
+        if (!path) {
+          setMissing({ draft, earlierId })
           setError(draft.name + ' is missing or changed. Locate the original recording to reopen this draft.')
+        } else if (earlierId !== undefined) {
+          onLocate(path, draft.key, () => {
+            setError('Could not open that Short. Choose an edit from the updated list.')
+            loadDrafts()
+          }, earlierId)
+        } else {
+          onOpen(path)
         }
       }
     } catch {
@@ -66,30 +73,52 @@ export function RecentDrafts({ disabled, onOpen, onLocate }: {
       <h2 className="mb-1 font-medium text-[var(--text-secondary)]">Recent drafts</h2>
       <ul className="max-h-32 overflow-y-auto">
         {drafts.map((draft) => (
-          <li key={draft.key} className="flex items-center gap-1">
-            <button
-              type="button"
-              disabled={disabled || busy}
-              title={draft.path}
-              onClick={() => void select(draft, false)}
-              className="flex h-8 min-w-0 flex-1 items-center justify-between gap-3 rounded px-2 hover:bg-[var(--surface-hover)] focus-visible:-outline-offset-2"
-            >
-              <span className="truncate">{middleTruncateFilename(draft.name, 44)}</span>
-              <span className="shrink-0 tabular-nums text-[var(--text-muted)]">
-                {(draft.shortCount ?? 1) > 1 && <span className="mr-3 text-[var(--text-secondary)]">{draft.shortCount} Shorts</span>}
-                {new Date(draft.savedAt).toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'short' })}
-              </span>
-            </button>
-            <button
-              type="button"
-              disabled={busy || disabled}
-              aria-label={`Remove draft for ${draft.name}`}
-              title="Remove draft"
-              onClick={() => void select(draft, true)}
-              className="grid size-8 shrink-0 place-items-center rounded text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] focus-visible:-outline-offset-2"
-            >
-              <Trash2 className="size-4" strokeWidth={1.5} />
-            </button>
+          <li key={draft.key}>
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                disabled={disabled || busy}
+                title={draft.path}
+                onClick={() => void select(draft, false)}
+                className="flex h-8 min-w-0 flex-1 items-center justify-between gap-3 rounded px-2 hover:bg-[var(--surface-hover)] focus-visible:-outline-offset-2"
+              >
+                <span className="truncate">{middleTruncateFilename(draft.name, 44)}{draft.activeName && ` · ${draft.activeName}`}</span>
+                <span className="shrink-0 tabular-nums text-[var(--text-muted)]">
+                  {new Date(draft.savedAt).toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'short' })}
+                </span>
+              </button>
+              <button
+                type="button"
+                disabled={busy || disabled}
+                aria-label={`Remove draft for ${draft.name}`}
+                title="Remove draft"
+                onClick={() => void select(draft, true)}
+                className="grid size-8 shrink-0 place-items-center rounded text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] focus-visible:-outline-offset-2"
+              >
+                <Trash2 className="size-4" strokeWidth={1.5} />
+              </button>
+            </div>
+            {draft.earlierShorts && (
+              <details className="px-2">
+                <summary className="w-fit cursor-pointer leading-6 text-[var(--text-secondary)] hover:text-[var(--text-primary)]">
+                  Earlier Shorts
+                </summary>
+                {draft.earlierShorts.map(short => (
+                  <button
+                    key={short.id}
+                    type="button"
+                    disabled={disabled || busy}
+                    onClick={() => void select(draft, false, short.id)}
+                    className="flex h-7 w-full items-center justify-between gap-3 rounded pr-2 pl-4 hover:bg-[var(--surface-hover)] focus-visible:-outline-offset-2"
+                  >
+                    <span className="truncate">Open {short.name}</span>
+                    <span className="shrink-0 tabular-nums text-[var(--text-secondary)]">
+                      Start {formatCompactDuration(short.startSec)} · Length {formatShortDuration(short.lengthSec)}
+                    </span>
+                  </button>
+                ))}
+              </details>
+            )}
           </li>
         ))}
       </ul>

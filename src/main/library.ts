@@ -34,7 +34,9 @@ import {
   type LibraryRecord,
   type LibraryThumb
 } from '@shared/library'
-import { sanitizeSession } from '@shared/session'
+import { sanitizeSession, type ShortList } from '@shared/session'
+import { outputDuration } from '@shared/pauses'
+import { isObj } from '@shared/layout'
 import { errorMessage, writeAtomic, writeAtomicSync } from './fs-utils'
 import { ThumbnailCache } from './thumbnail-cache'
 
@@ -77,9 +79,18 @@ interface LibraryOptions {
   makeThumb: (path: string, jobId: string) => Promise<{ durationSec: number; jpeg: Uint8Array }>
 }
 
-function countShorts(session: object) {
-  const shorts = (session as { shorts?: { before?: unknown; after?: unknown } }).shorts
-  return Array.isArray(shorts?.before) && Array.isArray(shorts.after)
+function parseDraft(text: string) {
+  try {
+    const raw: unknown = JSON.parse(text)
+    return isObj(raw) ? raw : null
+  } catch {
+    return null
+  }
+}
+
+function countShorts(session: unknown) {
+  const shorts = isObj(session) && session.shorts
+  return isObj(shorts) && Array.isArray(shorts.before) && Array.isArray(shorts.after)
     ? 1 + shorts.before.length + shorts.after.length : 1
 }
 
@@ -370,11 +381,17 @@ export class Library {
   }
 
   private async backUpSession(key: string): Promise<void> {
-    await copyFile(
-      this.sessionPath(key),
-      `${this.sessionPath(key)}.${Date.now()}.bak`,
-      constants.COPYFILE_EXCL
-    )
+    const original = this.sessionPath(key)
+    const bytes = await readFile(original)
+    // Retrying a failed save can reuse a verified copy of the exact same draft.
+    const digest = createHash('sha256').update(bytes).digest('hex').slice(0, 16)
+    const backup = `${original}.${digest}.bak`
+    try {
+      await copyFile(original, backup, constants.COPYFILE_EXCL)
+    } catch (err) {
+      if (errorCode(err) !== 'EEXIST') throw err
+    }
+    if (!(await readFile(backup)).equals(bytes)) throw new Error('Could not verify the draft backup.')
   }
 
   /** The saved session, after setting aside a copy of anything that can't be read completely. */
@@ -387,12 +404,7 @@ export class Library {
       if (errorCode(err) !== 'ENOENT') this.unreadable.add(key)
       return null
     }
-    let raw: unknown = null
-    try {
-      raw = JSON.parse(text)
-    } catch {
-      // Damaged: backed up below
-    }
+    const raw = parseDraft(text)
     let lost = false
     const clean = sanitizeSession(raw, path, { onLoss: () => { lost = true } })
     if (!clean || lost) {
@@ -459,16 +471,24 @@ export class Library {
 
   async recentDrafts(): Promise<RecentDraft[]> {
     await this.flush()
-    const drafts = Object.entries(this.file.clips)
+    const drafts: RecentDraft[] = Object.entries(this.file.clips)
       .flatMap(([key, record]) => record.edited && record.savedAt
         ? [{ key, path: record.path, name: basename(record.path), savedAt: record.savedAt, shortCount: record.shortCount }]
         : [])
       .sort((a, b) => b.savedAt - a.savedAt)
-    // Older versions only stored the count inside the draft. Read those once per session.
+    // Only read older drafts that may contain more than one edit.
     for (const draft of drafts) {
-      if (draft.shortCount !== undefined) continue
+      if (draft.shortCount === 1) continue
       try {
-        draft.shortCount = countShorts(JSON.parse(await readFile(this.sessionPath(draft.key), 'utf8')))
+        const raw = parseDraft(await readFile(this.sessionPath(draft.key), 'utf8'))
+        draft.shortCount = countShorts(raw)
+        const list = sanitizeSession(raw, draft.path)?.shorts
+        if (list && (list.before.length || list.after.length)) {
+          draft.activeName = list.name
+          draft.earlierShorts = [...list.before, ...list.after].map(({ id, name, edit }) => ({
+            id, name, startSec: edit.trim.startSec, lengthSec: outputDuration(edit.trim)
+          }))
+        }
         const record = this.file.clips[draft.key]
         if (record?.savedAt === draft.savedAt) record.shortCount = draft.shortCount
       } catch {
@@ -569,18 +589,61 @@ export class Library {
     if (!stillEdited) {
       try {
         // A missing or unknown mark (older sessions) counts as edited
-        stillEdited = JSON.parse(await readFile(this.sessionPath(key), 'utf8')).edited !== false
+        stillEdited = parseDraft(await readFile(this.sessionPath(key), 'utf8'))?.edited !== false
       } catch (err) {
         stillEdited = errorCode(err) !== 'ENOENT'
       }
     }
-    await writeAtomic(this.sessionPath(key), JSON.stringify({ ...session, edited: stillEdited }))
-    const rev = edited ? (record.rev ?? 0) + 1 : (record.rev ?? 1)
     const shortCount = countShorts(session)
+    const { saved, switched } = (record.shortCount ?? 1) > 1 || shortCount > 1
+      ? await this.preserveEarlierShorts(key, session)
+      : { saved: session, switched: false }
+    await writeAtomic(this.sessionPath(key), JSON.stringify({ ...saved, edited: stillEdited }))
+    // An earlier edit should never inherit the Exported label from the one it replaced.
+    const rev = edited || switched ? (record.rev ?? 0) + 1 : (record.rev ?? 1)
     await this.patchRecord(key, { rev, shortCount, ...(stillEdited ? { edited: true, savedAt: Date.now() } : {}) })
     if (this.commitFailed) return false
     void this.pruneSessions()
     return rev
+  }
+
+  /** Keep inactive edits exactly as saved, including fields this version doesn't read. */
+  private async preserveEarlierShorts(key: string, session: object) {
+    const unchanged = { saved: session, switched: false }
+    const text = await readFile(this.sessionPath(key), 'utf8').catch(err => {
+      if (errorCode(err) !== 'ENOENT') throw err
+      return null
+    })
+    if (text === null) return unchanged
+    const previous = parseDraft(text)
+    if (!previous) {
+      // The index can still list several edits after readSession recovered a broken file.
+      await this.backUpSession(key)
+      return unchanged
+    }
+    if (countShorts(previous) <= 1) return unchanged
+    const next = (session as { shorts?: ShortList }).shorts
+    let damaged = false
+    const saved = sanitizeSession(previous, this.file.clips[key].path, { onLoss: () => { damaged = true } })?.shorts
+    // readSession already backed up the damaged file before recovering its valid edits.
+    if (!saved || damaged) return { saved: { ...session, earlierShortsBackedUp: true }, switched: false }
+    const expected = new Set([saved.id, ...saved.before.map(row => row.id), ...saved.after.map(row => row.id)])
+    if (!next || !expected.delete(next.id)) throw new Error('The saved Short has changed.')
+    const inactive = [...next.before, ...next.after]
+    if (inactive.some(row => !expected.delete(row.id)) || expected.size) {
+      throw new Error('Could not keep all earlier Shorts.')
+    }
+    if (previous.earlierShortsBackedUp !== true) await this.backUpSession(key)
+    const list = previous.shorts as ShortList
+    const original = new Map([...list.before, ...list.after].map(row => [row.id, row]))
+    const preserve = (rows: ShortList['before']) => rows.map(row => original.get(row.id) ?? row)
+    return {
+      switched: next.id !== saved.id,
+      saved: {
+        ...session, earlierShortsBackedUp: true,
+        shorts: { ...next, before: preserve(next.before), after: preserve(next.after) }
+      }
+    }
   }
 
   markExported(key: string, rev: number): Promise<void> {

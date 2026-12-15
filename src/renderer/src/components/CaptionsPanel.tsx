@@ -191,7 +191,7 @@ export const CaptionsPanel = memo(function CaptionsPanel({
         </div>
         <label
           className="flex min-h-7 items-center gap-2 text-[var(--text-secondary)]"
-          title="Generate and include captions for new recordings and Add Short. Drafts and duplicates keep their own settings."
+          title="Generate and include captions for new recordings. Drafts keep their own settings."
         >
           <input
             type="checkbox"
@@ -199,7 +199,7 @@ export const CaptionsPanel = memo(function CaptionsPanel({
             checked={autoCaptions}
             onChange={(e) => onAutoCaptionsChange(e.target.checked)}
           />
-          Auto-caption new clips and Shorts
+          Auto-caption new recordings
         </label>
       </div>
       <div

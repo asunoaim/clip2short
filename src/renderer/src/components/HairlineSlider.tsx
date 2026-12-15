@@ -8,6 +8,7 @@ interface SliderInputProps {
   max: number
   step: number
   fineStep?: number
+  warnBelow?: number
   display: string
   defaultValue: number
   onChange: (val: number) => void
@@ -35,6 +36,7 @@ export function SliderInput({
   max,
   step,
   fineStep,
+  warnBelow,
   display,
   defaultValue,
   onChange,
@@ -59,10 +61,17 @@ export function SliderInput({
           onChange(defaultValue)
           onCommit?.(defaultValue)
         }}
-        className="flex h-6 w-full cursor-pointer items-center"
+        className={`flex h-6 w-full cursor-pointer items-center${warnBelow === undefined ? '' : ' px-2'}`}
       >
         <Slider.Track className="relative h-1 w-full rounded-full bg-[var(--surface-raised)]">
           <Slider.Indicator className="h-full rounded-full bg-[var(--accent)]" />
+          {warnBelow !== undefined && (
+            <span
+              aria-hidden="true"
+              className={`pointer-events-none absolute inset-y-0 left-0 rounded-l-full ${value < warnBelow ? 'bg-[var(--warning)]' : 'bg-[color-mix(in_srgb,var(--warning)_65%,var(--surface-raised))]'}`}
+              style={{ width: `${100 * (warnBelow - step / 2 - min) / (max - min)}%` }}
+            />
+          )}
           <Slider.Thumb
             aria-label={label}
             aria-valuetext={display}
