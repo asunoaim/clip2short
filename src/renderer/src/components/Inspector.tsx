@@ -1,21 +1,22 @@
-import { Activity, memo, type ReactNode } from 'react'
+import { Activity, memo, useState, type ReactNode } from 'react'
 import { FileText, FolderOpen, Headphones, Mic, Volume2, VolumeX, X } from 'lucide-react'
 import type {
   AudioMixEntry,
   AudioTrackAnalysis,
-  AudioTrackInfo,
+  ClipMetadata,
   EngineCapabilities,
   ExportSettings,
   LayoutConfig
 } from '@shared/types'
 import { exportFrameRates } from '@shared/types'
+import { MIN_VIDEO_MBPS, qualityFor, qualityRange } from '@shared/quality'
 import { formatEncoderLabel } from '@shared/ffmpeg-args'
 import { MAX_HUD_CUTOUTS } from '@shared/hud'
 import { layoutShowsCam } from '@shared/layout'
 import { cropDescription } from '../lib/layoutLabels'
 import { navigateOptions } from '../lib/editorKeys'
 import { cn } from '@renderer/lib/cn'
-import { HairlineSlider } from './HairlineSlider'
+import { HairlineSlider, SliderInput } from './HairlineSlider'
 import { optionPill } from './StatusPrimitives'
 
 export type InspectorTab = 'layout' | 'captions' | 'export'
@@ -28,8 +29,7 @@ interface InspectorProps {
   captionsPanel: ReactNode
   captionTabStatus: { percent: number } | 'partial' | null
   layout: LayoutConfig
-  sourceFps: number
-  audioTracks: AudioTrackInfo[]
+  metadata: ClipMetadata
   audioAnalysis?: AudioTrackAnalysis[]
   initialMix?: AudioMixEntry[]
   audioMix: AudioMixEntry[]
@@ -68,18 +68,72 @@ const ROLE_BADGES: Partial<Record<AudioTrackAnalysis['role'], string>> = {
 
 function frameRateHint(sourceFps: number, canExport120: boolean): string {
   if (canExport120) {
-    return `120 fps ${sourceFps === 120 ? 'matches' : 'is closest to'} the recording. It can take longer to export.`
+    return Math.round(sourceFps) === 120
+      ? '120 fps matches your recording. It takes longer to export.'
+      : '120 fps keeps more motion detail than 60 fps. It takes longer to export.'
   }
-  if (sourceFps <= 0) return '60 frames per second can show smoother motion if the recording has enough frames.'
-  if (sourceFps < 29.5) return 'Both options repeat frames. Choose 30 to repeat fewer.'
-  if (sourceFps <= 30.5) return 'At 60 frames per second, most extra frames repeat what you already see at 30.'
-  if (sourceFps < 59.5) return 'At 30 frames per second, some frames drop. At 60, some frames repeat.'
-  return 'Choose 60 frames per second for smoother motion in fast footage.'
+  if (!Number.isFinite(sourceFps) || sourceFps <= 0) {
+    return 'Could not read the recording’s frame rate. Try 30 fps or 60 fps.'
+  }
+  const tip = sourceFps <= 30.5
+    ? '60 fps would repeat frames.'
+    : 'Choose 60 fps for smoother motion.'
+  return tip + ' To export at 120 fps, record at 120 fps or higher.'
 }
 
-function closestFrameRate(sourceFps: number) {
-  if (sourceFps <= 0 || sourceFps === 45) return null
-  return sourceFps < 45 ? 30 : 60
+function QualityControl({ metadata, exportSettings, onExportSettingsChange }: Pick<
+  InspectorProps, 'metadata' | 'exportSettings' | 'onExportSettingsChange'
+>) {
+  const { fps, bitrateMbps, qualityRatio } = exportSettings
+  const { recommended, warnBelow } = qualityRange(metadata, fps)
+  // Older drafts can start above today's recommendation. Keep the scale still during a drag.
+  const [maximum, setMaximum] = useState(Math.max(bitrateMbps, recommended))
+  const low = bitrateMbps < warnBelow
+  const reset = () => {
+    setMaximum(recommended)
+    onExportSettingsChange({ ...exportSettings, ...qualityFor(metadata, fps) })
+  }
+  const setQuality = (value: number) => {
+    const next = value > recommended
+      ? { bitrateMbps: value, qualityRatio: undefined }
+      : qualityFor(metadata, fps, value / recommended)
+    onExportSettingsChange({ ...exportSettings, ...next })
+  }
+
+  return (
+    <section className="border-t border-[var(--border-hairline)] pt-3">
+      <div className="flex h-6 items-center justify-between">
+        <h2 className="font-medium text-[var(--text-primary)]">Quality</h2>
+        {qualityRatio !== 1 && (
+          <button type="button" className="h-6 text-[var(--accent)] hover:underline" onClick={reset}>
+            Use recommended
+          </button>
+        )}
+      </div>
+      <SliderInput
+        label="Quality"
+        value={bitrateMbps}
+        min={MIN_VIDEO_MBPS}
+        max={maximum}
+        step={1}
+        warnBelow={warnBelow}
+        defaultValue={recommended}
+        display={qualityRatio === 1 ? 'Recommended' : `${bitrateMbps} Mbps${low ? '. Fast motion may look blocky.' : ''}`}
+        onChange={setQuality}
+        onCommit={(value) => { if (value <= recommended) setMaximum(recommended) }}
+      />
+      <div className="flex justify-between">
+        <span>Smaller file</span>
+        <span>{maximum > recommended ? 'Saved setting' : 'Recommended'}</span>
+      </div>
+      <p role="status" className="mt-2 text-pretty">
+        {low ? <span className="text-[var(--warning)]">Fast motion may look blocky.</span>
+          : bitrateMbps > recommended ? 'This draft uses a higher setting than recommended.'
+          : qualityRatio === 1 ? 'Set for this recording. Drag left to save space.'
+          : 'Drag right to keep more detail.'}
+      </p>
+    </section>
+  )
 }
 
 const smallButton =
@@ -104,7 +158,7 @@ const inspectorTab = cn(
 
 export const Inspector = memo(function Inspector({
   activeTab, onSelectTab, captionsPanel, captionTabStatus,
-  layout, sourceFps, audioTracks, audioAnalysis, audioMix, initialMix, soloTrack, onSoloTrack,
+  layout, metadata, audioAnalysis, audioMix, initialMix, soloTrack, onSoloTrack,
   captionSourceIndex, exportSettings, capabilities,
   facecamStatus, onFindFacecam, onApplySuggestedCam, onDismissSuggestedCam, framingNote, onResetFraming,
   selectedHudId, onSelectHud, onAddHud, onRemoveHud,
@@ -129,6 +183,8 @@ export const Inspector = memo(function Inspector({
       audioMix.map((entry) => (entry.audioIndex === audioIndex ? { ...entry, gain } : entry))
     )
 
+  const { fps: sourceFps, audioTracks } = metadata
+  const { qualityRatio } = exportSettings
   const frameRates = exportFrameRates(sourceFps)
   const canExport120 = frameRates.includes(120)
 
@@ -534,7 +590,10 @@ export const Inspector = memo(function Inspector({
                   type="button"
                   key={fps}
                   aria-pressed={exportSettings.fps === fps}
-                  onClick={() => onExportSettingsChange({ ...exportSettings, fps })}
+                  onClick={() => onExportSettingsChange({
+                    ...exportSettings, fps,
+                    ...(qualityRatio == null ? {} : qualityFor(metadata, fps, qualityRatio))
+                  })}
                   className={cn(
                     'h-7 rounded border tabular-nums',
                     exportSettings.fps === fps
@@ -543,26 +602,13 @@ export const Inspector = memo(function Inspector({
                   )}
                 >
                   {fps} fps
-                  {!canExport120 && (sourceFps === fps ? ' (match)' : closestFrameRate(sourceFps) === fps && ' (closest)')}
                 </button>
               ))}
             </div>
             <p className="text-pretty">{frameRateHint(sourceFps, canExport120)}</p>
           </section>
-          <HairlineSlider
-            label="Target bitrate"
-            value={exportSettings.bitrateMbps}
-            min={8}
-            max={28}
-            step={2}
-            fineStep={1}
-            defaultValue={16}
-            display={`${exportSettings.bitrateMbps} Mbps`}
-            onChange={(v) => onExportSettingsChange({ ...exportSettings, bitrateMbps: v })}
-          />
-          <p className="-mt-2 text-pretty">
-            Higher rates save more data each second. They can preserve detail and increase file size.
-          </p>
+          <QualityControl key={exportSettings.fps} metadata={metadata} exportSettings={exportSettings}
+            onExportSettingsChange={onExportSettingsChange} />
           <details className="border-t border-[var(--border-hairline)] pt-2">
             <summary className="cursor-pointer py-1 font-medium text-[var(--text-primary)]">Diagnostics</summary>
             <dl className="mt-1 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 [overflow-wrap:anywhere]">

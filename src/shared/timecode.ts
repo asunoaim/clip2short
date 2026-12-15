@@ -2,9 +2,8 @@ import { clamp } from './layout'
 
 export const SHORT_MAX_DURATION_SEC = 180
 
-export const initialSelection = (durationSec: number) => lastSeconds(durationSec, SHORT_MAX_DURATION_SEC)
-export const lastSeconds = (durationSec: number, seconds: number) =>
-  clampTrimRange(durationSec - seconds, durationSec, durationSec)
+export const initialSelection = (durationSec: number) =>
+  clampTrimRange(durationSec - SHORT_MAX_DURATION_SEC, durationSec, durationSec)
 
 const pad2 = (n: number) => String(n).padStart(2, '0')
 
@@ -25,6 +24,16 @@ export function formatTimecode(seconds: number): string {
 
 export function formatCompactDuration(seconds: number): string {
   return formatHms(Math.round(Number.isFinite(seconds) ? Math.max(0, seconds) : 0), false)
+}
+
+/** Keep fractions when rounding would hide a short clip or put it on the wrong side of 3:00. */
+export function formatShortDuration(seconds: number): string {
+  const ms = Math.round(seconds * 1000)
+  if (ms > 0 && (ms < 1000 || Math.round(seconds) === SHORT_MAX_DURATION_SEC) && ms % 1000) {
+    const fraction = String(ms % 1000).padStart(3, '0').replace(/0+$/, '')
+    return `${formatHms(Math.floor(ms / 1000), false)}.${fraction}`
+  }
+  return formatCompactDuration(seconds)
 }
 
 export function middleTruncateFilename(name: string, maxChars = 42): string {

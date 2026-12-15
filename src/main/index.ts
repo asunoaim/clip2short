@@ -48,7 +48,7 @@ import {
   isRecoverableEncoderError
 } from '@shared/ffmpeg-args'
 import { checkForUpdates, downloadUpdate } from './updates'
-import { planOutputs } from './short-output'
+import { planOutput } from './short-output'
 import { releasePage, UpdateLimit } from './release'
 import { ErrorLog } from './error-log'
 import { PresetsStore } from './presets-store'
@@ -634,7 +634,7 @@ function registerIpcHandlers({ errorLog, presetsStore, modelManager, library }: 
   })
 
   ipcMain.handle('engine:capabilities', () => callEngine({ type: 'capabilities' }))
-  ipcMain.handle('engine:plan-outputs', (_ev, ...args: Parameters<typeof planOutputs>) => planOutputs(...args))
+  ipcMain.handle('engine:plan-output', (_ev, ...args: Parameters<typeof planOutput>) => planOutput(...args))
   ipcMain.handle('engine:import-clip', (_ev, filePath: string, jobId: string) =>
     callEngine({ type: 'import', filePath, jobId })
   )
@@ -695,7 +695,9 @@ function registerIpcHandlers({ errorLog, presetsStore, modelManager, library }: 
     const { response } = await dialog.showMessageBox(mainWindow, {
       type: 'warning',
       message: `Remove the draft for ${draft.name}?`,
-      detail: 'This deletes the saved edits for every Short in this recording. The recording and exported videos stay on disk.',
+      detail: draft.earlierShorts?.length
+        ? 'This removes all Shorts in this draft. The recording, exported videos and any backup copies stay on disk.'
+        : 'This deletes your saved edits. The recording and exported videos stay on disk.',
       buttons: ['Cancel', 'Remove draft'],
       defaultId: 0,
       cancelId: 0

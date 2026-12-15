@@ -211,7 +211,7 @@ export function PauseControls({
           : 'Shorten pauses'}
       </Popover.Trigger>
       <Popover.Portal>
-        <Popover.Positioner side="top" align="end" alignOffset={144} sideOffset={8} className="z-50">
+        <Popover.Positioner side="top" align="end" sideOffset={8} className="z-50">
           <Popover.Popup
             data-pause-controls=""
             className="flex max-h-[var(--available-height)] w-[360px] flex-col overflow-y-auto gap-2 rounded-md border border-[var(--border-strong)] bg-[var(--surface-base)] p-3 text-[12px] text-[var(--text-primary)]"

@@ -1,3 +1,4 @@
+import { videoMbps } from './quality'
 import { CUT_RATE, validPauseEdit } from './pauses'
 import type { AudioMixEntry, AudioTrackInfo, ClipMetadata, ExportSettings, LayoutConfig, PixelRect, TrimRange, VideoEncoderId } from './types'
 import { BLUR_GBLUR_STEPS, OUTPUT_HEIGHT, OUTPUT_WIDTH, clamp, getBlurSigma, getPipDestRect, getSplitDimensions, getWideBlurLayoutRects, rectToEvenPixels } from './layout'
@@ -67,7 +68,7 @@ export function getEncoderFlags(
   purpose: 'export' | 'proxy' = 'export'
 ): string[] {
   const proxy = purpose === 'proxy'
-  const mbps = clamp(Math.round(bitrateMbps), 4, 40)
+  const mbps = videoMbps(bitrateMbps)
   const br = `${mbps}M`
   const maxRate = `${Math.round(mbps * 1.35)}M`
   const extra =

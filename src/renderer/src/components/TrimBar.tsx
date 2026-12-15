@@ -3,7 +3,7 @@ import { Pause, Play, Square, SkipBack, SkipForward, Volume1, Volume2, VolumeX, 
 import type { SpeechRange, TrimRange } from '@shared/types'
 import { clamp } from '@shared/layout'
 import { outputDuration } from '@shared/pauses'
-import { SHORT_MAX_DURATION_SEC, lastSeconds, formatCompactDuration } from '@shared/timecode'
+import { SHORT_MAX_DURATION_SEC, formatShortDuration } from '@shared/timecode'
 import { moveEdge, position, rulerTicks, stepFrame, timelineView, trimTime, visiblePeaks, zoomAt, type Edge } from '@shared/timeline'
 import { cn } from '@renderer/lib/cn'
 import { blurActive } from '@renderer/lib/editorKeys'
@@ -234,7 +234,11 @@ export const TrimBar = memo(function TrimBar({
   }
 
   const clipLength = Math.max(0, outputDuration(trim))
-  const overShortLimit = clipLength > SHORT_MAX_DURATION_SEC + 0.05
+  const overShortLimit = Math.round(clipLength * 1000) > SHORT_MAX_DURATION_SEC * 1000
+  const lastThreeMinutes = durationSec > SHORT_MAX_DURATION_SEC && trim.endSec === durationSec &&
+    Math.abs(trim.startSec - (durationSec - SHORT_MAX_DURATION_SEC)) < 0.001
+  const [showInitialTrim, setShowInitialTrim] = useState(lastThreeMinutes)
+  if (showInitialTrim && !lastThreeMinutes) setShowInitialTrim(false)
 
   const clientXToSec = (clientX: number): number => {
     const rect = trackRef.current?.getBoundingClientRect()
@@ -359,53 +363,13 @@ export const TrimBar = memo(function TrimBar({
           {previewVolume && <PreviewVolume {...previewVolume} />}
         </div>
 
-        <div className="flex items-center gap-2 text-[12px] xl:gap-4">
+        {ratesDiffer && (
+          <span className="text-[12px] tabular-nums text-[var(--text-muted)]" title={'Step by source frame.' + stepHint}>
+            Source {Math.round(fps)} fps · Preview {Math.round(previewFps)} fps
+          </span>
+        )}
+        <div className="flex items-center gap-2 text-[12px]">
           {pauseControls(setSuggestions)}
-          <div role="group" aria-label="Select end of recording" className="flex items-center gap-1">
-            <span className="mr-1 text-[var(--text-secondary)]">Last</span>
-            {[15, 30, 60].map((seconds) => {
-              const range = lastSeconds(durationSec, seconds)
-              const selected = trim.startSec === range.startSec && trim.endSec === range.endSec
-              return (
-                <button
-                  key={seconds}
-                  type="button"
-                  aria-label={`Select last ${seconds} seconds`}
-                  aria-pressed={selected && durationSec >= seconds}
-                  disabled={durationSec < seconds}
-                  className="pressable h-7 min-w-10 rounded border border-[var(--border-strong)] px-2 tabular-nums hover:bg-[var(--surface-hover)] aria-pressed:border-[var(--accent)] disabled:pointer-events-none disabled:opacity-40"
-                  onClick={() => {
-                    if (!selected) onTrimCommit(range)
-                    if (view.span < safeDur) setView(timelineView(safeDur, range.startSec, seconds))
-                    onSeek(range.startSec)
-                  }}
-                >
-                  {seconds}s
-                </button>
-              )
-            })}
-          </div>
-          {durationSec > SHORT_MAX_DURATION_SEC && trim.endSec === durationSec &&
-            Math.abs(trim.startSec - (durationSec - SHORT_MAX_DURATION_SEC)) < 0.001 && (
-            <span title="Last 3 minutes selected" className="text-[var(--text-secondary)]">
-              Last 3 min<span className="max-xl:sr-only"> selected</span>
-            </span>
-          )}
-          <div
-            title={
-              overShortLimit
-                ? "Longer than 3 minutes: YouTube and Instagram won't post this as a Short or Reel"
-                : 'YouTube Shorts and Instagram Reels allow up to 3 minutes'
-            }
-            className={cn(
-              'rounded border px-2 py-0.5 font-mono text-[12px] tabular-nums',
-              overShortLimit
-                ? 'border-[var(--warning)]/50 bg-[var(--warning)]/10 text-[var(--warning)]'
-                : 'border-[var(--border-hairline)] bg-[var(--surface-raised)] text-[var(--text-primary)]'
-            )}
-          >
-            Export {formatCompactDuration(clipLength)}{overShortLimit && ' · over 3 min'}
-          </div>
         </div>
       </div>
 
@@ -421,10 +385,14 @@ export const TrimBar = memo(function TrimBar({
             duration={durationSec}
           />
         ))}
+        <span className={cn('shrink-0 tabular-nums', overShortLimit && 'text-[var(--warning)]')}>
+          Length {formatShortDuration(clipLength)}
+          {!!trim.pauses?.cuts.length && ' after cuts'}
+          {overShortLimit && ' · Over 3 min'}
+          {showInitialTrim && ' · Last 3 minutes selected'}
+        </span>
         {view.span >= safeDur ? (
-          <span className="min-w-0 flex-1 truncate text-center text-[var(--text-muted)]" title={'Step by source frame.' + stepHint}>
-            {ratesDiffer ? 'Source ' + Math.round(fps) + ' fps · Preview ' + Math.round(previewFps) + ' fps' : ''}
-          </span>
+          <div className="flex-1" />
         ) : (
           <input
             type="range"

@@ -13,7 +13,7 @@ import {
   isCloseGuardActive,
   sanitizeCloseGuardState
 } from '../close-guard'
-import { initialSelection, lastSeconds, SHORT_MAX_DURATION_SEC, formatCompactDuration } from '../timecode'
+import { initialSelection, formatShortDuration, SHORT_MAX_DURATION_SEC, formatCompactDuration } from '../timecode'
 
 describe('Shorts length limit', () => {
   it('keeps the entire recording up to three minutes', () => {
@@ -24,9 +24,15 @@ describe('Shorts length limit', () => {
     expect(initialSelection(240)).toEqual({ startSec: 60, endSec: 240 })
   })
 
-  it.each([15, 30, 60])('selects the final %i seconds without rounding', (seconds) => {
-    expect(lastSeconds(204.25, seconds)).toEqual({ startSec: 204.25 - seconds, endSec: 204.25 })
-    expect(lastSeconds(12, seconds)).toEqual({ startSec: 0, endSec: 12 })
+  it('keeps the fraction when rounding would hide a short duration or an overrun', () => {
+    expect(initialSelection(204.25)).toEqual({ startSec: 24.25, endSec: 204.25 })
+    expect(formatShortDuration(0.5)).toBe('0:00.5')
+    expect(formatShortDuration(12)).toBe('0:12')
+    expect(formatShortDuration(179.96)).toBe('2:59.96')
+    expect(formatShortDuration(180)).toBe('3:00')
+    expect(formatShortDuration(180.001)).toBe('3:00.001')
+    expect(formatShortDuration(180.2)).toBe('3:00.2')
+    expect(formatShortDuration(191.99)).toBe('3:12')
   })
 })
 

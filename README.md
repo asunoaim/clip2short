@@ -9,16 +9,26 @@ Turn widescreen gameplay into vertical clips for Shorts, Reels or TikTok. Keep y
 ## Make your first Short
 
 1. **Open a recording.** Drop a clip onto the window or press `Ctrl+O`. Clip2Short accepts MP4, MKV, MOV, WebM, AVI and M4V files.
-2. **Pick the moment.** Press `I` and `O` to set the start and end. For a highlight near the end, pick the last 15, 30 or 60 seconds.
+2. **Pick the moment.** Drag the edges of the blue selection or press `I` and `O` to set the start and end. **Length** shows how long the finished video will be after any pause cuts.
 3. **Frame the action.** Drag the blue box over the part you want to keep. Check the vertical preview as you move it. Use **Add cutout** to bring a score or minimap back into view.
 4. **Check the sound.** If OBS recorded your mic and game separately, adjust each track. Open **Captions** to transcribe the selection and correct individual words.
-5. **Export.** Press `Ctrl+E`. Clip2Short reads the original recording and saves a 1080 × 1920 MP4 beside it. Open the **Export** tab to change the folder, frame rate or bitrate. Your folder choice applies to every recording until you choose **Use recording folder**.
+5. **Export.** Press `Ctrl+E`. Clip2Short reads the original recording and saves a 1080 × 1920 MP4 beside it. Open the **Export** tab to change the folder, frame rate or quality. Your folder choice applies to every recording until you choose **Use recording folder**.
 
-If the timeline shows **Source 120 fps**, you can choose **120 fps** in the Export tab. This includes 119.88 fps recordings. New Shorts on these recordings start at 60 fps. Each Short remembers your choice.
+Clip2Short keeps one editable Short per recording. To save another moment, change the selection and press `Ctrl+E` again. Clip2Short adds a number to the filename so both videos stay on disk. Choose **Show in folder** to find them.
 
 Press `?` or click the keyboard icon in the title bar to see the editor shortcuts. Press `Esc` to return to the editor.
 
+## Choose export settings
+
+**Frame rate** controls how many frames the video shows each second. Clip2Short starts at 30 fps for recordings below 50 fps and 60 fps for faster ones. You can also choose **120 fps** when the original recording averages about 120 fps or more, including 119.88, 144 and 240 fps. Raising the frame rate above the recording’s rate repeats frames.
+
+**Quality** starts at **Recommended** for each new recording. Clip2Short uses the original video’s data rate, picture size and frame rate to choose a setting for the vertical video. If the file only reports a total data rate, Clip2Short subtracts the audio when it can. Otherwise it uses the frame rate to pick a starting point. Exporting compresses the picture again, so the result may lose some detail.
+
+Drag toward **Smaller file** to save space. In the amber part of the slider, fast motion may look blocky. Choose **Use recommended** to reset. The arrow beside **Export Short** shows the filename, folder, length, frame rate and target data rate in megabits per second (Mbps).
+
 ## Trim a long recording
+
+For recordings longer than three minutes, Clip2Short starts with the last three minutes selected. Drag either edge to choose a different range. You can still export a longer selection.
 
 Scroll over the waveform to zoom around the pointer. Hold Shift and scroll to pan, or drag the bar above the time markers. **Zoom to selection** fills the timeline with the selected range. **Zoom out to full clip** shows the entire recording. Neither changes the export.
 
@@ -32,23 +42,15 @@ Clip2Short saves edits on your PC even when you drop a recording into the editor
 
 Clip2Short matches moved recordings by file size, modification time and duration. If the original folder still exists, opening the moved recording can also restore its draft automatically. To discard saved edits, use the trash button beside the draft. The recording and exported videos stay on disk.
 
-## Make several Shorts from one recording
-
-Open **Manage Shorts** beside **Export Short**. In narrow windows, look for **Shorts** and the down arrow. Type a name in the list. Choose **Add Short** to start a new selection or **Duplicate** to copy an existing edit. Choose **Edit** to switch. Each Short keeps its own trim, framing, sound, pause cuts and captions. Older drafts open as **Short 1**.
-
-While the recording stays open, each Short keeps its own undo history. If a new transcript would replace words you edited, choose **Keep edits** or **Replace captions**. Press Ctrl+Z to restore the previous words and speech settings together.
-
-Check the Shorts you want and choose **Export selected**. If captions are missing or cover only part of a Short, choose **Review captions** to open that Short or **Export anyway** to use the available text. For a single Short with missing captions, **Generate & Export** creates them before saving.
-
-Keep the list open while the app saves each video. You can cancel a waiting or running item and retry it when the queue finishes. Saved Shorts automatically uncheck. Check them again to make another copy. The list remembers your selection while the recording stays open.
-
-Choose **Show in folder** to find a finished video. If a name already exists, the app adds a number. **Export Short** and Ctrl+E still export only the active Short.
+If a draft from an older version contains several Shorts, it opens on the last one you edited. Go to **Home** and expand **Earlier Shorts** under that draft to open a different one. Clip2Short keeps the other edits and backs up the original draft before saving changes. Removing a draft leaves that backup on disk. Older drafts keep their saved quality setting until you change it.
 
 ## Edit captions
 
 Open **Captions** and download one speech model. Small uses less space. Try Turbo if Small misses words. Both run on your PC. Under **Speech**, pick a language if automatic detection gets it wrong. Switching models or languages transcribes the selection again.
 
-**Include in this Short** controls the preview and the exported video. Turn it off to keep your words for later. **Auto-caption new clips and Shorts** sets the starting choice for a new recording or **Add Short**. Drafts and duplicates keep their own choice. Applying a preset changes the style and keeps that choice.
+**Include in this Short** controls the preview and the exported video. Turn it off to keep your words for later. **Auto-caption new recordings** sets the starting choice for a new recording. Drafts keep their own choice, even when you apply a preset.
+
+If a new transcript would replace words you edited, choose **Keep edits** or **Replace captions**. Press `Ctrl+Z` to restore the previous words and speech settings together. If you export before generating captions, choose **Generate & Export** to create them or **Skip Captions** to export without them.
 
 Double-click a word to correct it. Check words with a dotted underline. **Hide text** keeps the audio. Select a long word and choose **Split**, or choose **Merge** and select a neighbor. Check the preview before pressing **OK**.
 

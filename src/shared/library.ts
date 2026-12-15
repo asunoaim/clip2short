@@ -42,6 +42,8 @@ export interface RecentDraft {
   path: string
   name: string
   shortCount?: number
+  activeName?: string
+  earlierShorts?: { id: string; name: string; startSec: number; lengthSec: number }[]
   savedAt: number
 }
 

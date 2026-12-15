@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import {
   existsSync,
   mkdirSync,
@@ -16,8 +17,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { getDefaultCaptionStyle } from '@shared/captions'
-import { planOutputs, publishShort, shortSuffix } from '../short-output'
-import { listShorts, selectShort, sanitizeSession } from '@shared/session'
+import { planOutput, publishShort, shortSuffix } from '../short-output'
+import { listShorts, openEarlierShort, selectShort, sanitizeSession } from '@shared/session'
 import { getDefaultLayout } from '@shared/layout'
 import { Library, clipKey } from '../library'
 
@@ -388,6 +389,95 @@ it('keeps overlapping Shorts through rapid saves and reopens the last active edi
   expect(listShorts(reopened.shorts!, reopened)).toMatchObject(rows)
 })
 
+it('protects the original once and keeps all earlier edits across saves, restarts and moves', async () => {
+  const { key } = (await library.openClip(clip, 5))!
+  const { version, metadata, ...edit } = sanitizeSession(session(), clip)!
+  const intro = {
+    ...edit,
+    trim: { ...edit.trim, pauses: { audioIndex: 0, paddingSec: 0, cuts: [{ startSec: 2, endSec: 3 }] } },
+    captions: { ...edit.captions!, edited: true }, bitrateMbps: 24
+  }
+  const finish = { ...edit, fps: 30, audioMix: [{ audioIndex: 0, enabled: true, gain: 0.6 }], extra: 'keep' }
+  const shorts = {
+    id: 'b', name: 'Middle', before: [{ id: 'a', name: 'Intro', edit: intro }],
+    after: [{ id: 'c', name: 'Finish', edit: finish }]
+  }
+  await library.saveSession(key, { version, metadata, ...edit, shorts }, true)
+  const folder = join(root, 'sessions')
+  const original = readFileSync(join(folder, `${key}.json`))
+  const restarted = make()
+  expect(await restarted.recentDrafts()).toMatchObject([{
+    activeName: 'Middle',
+    earlierShorts: [{ id: 'a', name: 'Intro', lengthSec: 4 }, { id: 'c', name: 'Finish', lengthSec: 5 }]
+  }])
+  const active = sanitizeSession((await restarted.openClip(clip, 5))!.session, clip)!
+  expect(readdirSync(folder).filter(n => n.endsWith('.bak'))).toHaveLength(0)
+  active.trim.startSec = 1
+  expect(await restarted.saveSession(key, active, true)).toBe(2)
+  const updated = (await restarted.openClip(clip, 5))!.session
+  expect(updated).toMatchObject({ shorts })
+  expect(await restarted.saveSession(key, { ...active, shorts: undefined }, true)).toBe(false)
+  const earlier = openEarlierShort(active, 'a')!
+  await restarted.markExported(key, 2)
+  expect((await restarted.list([], false)).clips[0].mark).toBe('exported')
+  expect(await restarted.saveSession(key, earlier, false)).toBe(3)
+  expect((await restarted.list([], false)).clips[0].mark).toBe('edited')
+  const moved = join(root, 'new-name.mkv')
+  renameSync(clip, moved)
+  const next = make()
+  const reopened = (await next.openClip(moved, 5, key))!
+  const restored = sanitizeSession(reopened.session, moved)!
+  expect(restored).toMatchObject({ ...intro, shorts: { id: 'a', after: [
+    { name: 'Middle', edit: { trim: { startSec: 1 } } }, { name: 'Finish', edit: { fps: 30, audioMix: finish.audioMix } }
+  ] } })
+  expect(await next.saveSession(reopened.key, restored, true)).toBe(4)
+  expect((await next.openClip(moved, 5))!.session).toMatchObject({
+    shorts: { after: [{ name: 'Middle' }, { edit: finish }] }
+  })
+  const copies = readdirSync(folder).filter(n => n.endsWith('.bak'))
+  expect(copies).toHaveLength(1)
+  expect(readFileSync(join(folder, copies[0]))).toEqual(original)
+})
+
+it('leaves the old file untouched if its backup fails and allows a retry', async () => {
+  const { key } = (await library.openClip(clip, 5))!
+  const shorts = { id: 'a', name: 'Intro', before: [], after: [{ id: 'b', name: 'Finish', edit: session() }] }
+  await library.saveSession(key, { ...session(), shorts }, true)
+  const file = join(root, 'sessions', `${key}.json`)
+  const before = readFileSync(file)
+  const active = sanitizeSession((await library.openClip(clip, 5))!.session, clip)!
+  active.bitrateMbps = 22
+  const backup = `${file}.${createHash('sha256').update(before).digest('hex').slice(0, 16)}.bak`
+  writeFileSync(backup, 'incomplete')
+  expect(await library.saveSession(key, active, true)).toBe(false)
+  expect(readFileSync(file)).toEqual(before)
+  rmSync(backup)
+  // Simulate a failed write after the backup succeeded.
+  mkdirSync(file + '.tmp')
+  expect(await library.saveSession(key, active, true)).toBe(false)
+  expect(readFileSync(file)).toEqual(before)
+  expect(readFileSync(backup)).toEqual(before)
+  rmSync(file + '.tmp', { recursive: true })
+  expect(await library.saveSession(key, active, true)).toBe(2)
+  expect(readdirSync(join(root, 'sessions')).filter(n => n.endsWith('.bak'))).toHaveLength(1)
+  expect((await library.openClip(clip, 5))!.session).toMatchObject({ bitrateMbps: 22, shorts })
+})
+
+it.each(['{"version":1,', 'null'])('can save again after backing up an unreadable list (%s)', async (text) => {
+  const { key } = (await library.openClip(clip, 5))!
+  const shorts = { id: 'a', name: 'Intro', before: [], after: [{ id: 'b', name: 'Finish', edit: session() }] }
+  await library.saveSession(key, { ...session(), shorts }, true)
+  const folder = join(root, 'sessions')
+  writeFileSync(join(folder, `${key}.json`), text)
+  const restarted = make()
+  expect((await restarted.openClip(clip, 5))?.session).toBeNull()
+  expect(await restarted.saveSession(key, session(), true)).toBe(2)
+  const copies = readdirSync(folder).filter(n => n.endsWith('.bak'))
+  expect(copies).toHaveLength(1)
+  expect(readFileSync(join(folder, copies[0]), 'utf8')).toBe(text)
+  expect((await make().openClip(clip, 5))?.session).toMatchObject(session())
+})
+
 it('backs up a draft before skipping a damaged sibling', async () => {
   const { key } = (await library.openClip(clip, 5))!
   const shorts = { id: 'a', name: 'Goal', before: [], after: [{ id: 'b', name: 'Replay', edit: {} }] }
@@ -397,15 +487,15 @@ it('backs up a draft before skipping a damaged sibling', async () => {
   expect(readdirSync(join(root, 'sessions')).some(name => name.endsWith('.bak'))).toBe(true)
 })
 
-it('previews custom names, collisions and duplicate rows without reserving any files', async () => {
+it('previews one free filename for new recordings and older custom names', async () => {
+  const clip = join(rec, 'Lap.mkv')
+  expect(await planOutput(clip)).toEqual({ dir: rec, file: 'Lap_short.mp4' })
+  writeFileSync(join(rec, 'Lap_short.mp4'), 'saved')
+  expect((await planOutput(clip)).file).toBe('Lap_short_2.mp4')
   writeFileSync(join(rec, 'Lap_short_Final turn.mp4'), 'saved')
   writeFileSync(join(rec, 'Lap_short_Final turn_2.mp4.part.mp4'), 'working')
-  const planned = await planOutputs(join(rec, 'Lap.mkv'), undefined,
-    [undefined, 'Final turn', 'Final turn', 'Short 2'])
-  expect(planned.dir).toBe(rec)
-  expect(planned.files).toEqual([
-    'Lap_short.mp4', 'Lap_short_Final turn_3.mp4', 'Lap_short_Final turn_4.mp4', 'Lap_Short 2.mp4'
-  ])
+  expect((await planOutput(clip, undefined, 'Final turn')).file).toBe('Lap_short_Final turn_3.mp4')
+  expect((await planOutput(clip, undefined, 'Short 2')).file).toBe('Lap_Short 2.mp4')
   expect(readdirSync(rec)).not.toContain('Lap_short_Final turn_3.mp4')
 })
 

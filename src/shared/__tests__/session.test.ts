@@ -1,15 +1,15 @@
 import { describe, expect, it } from 'vitest'
 import { getDefaultCaptionStyle } from '../captions'
 import { getDefaultLayout } from '../layout'
-import { canReuseTranscript, captionExportIssue, matchingTranscript, sanitizeSession, type ClipSession } from '../session'
-import { createHistory, pushHistory, redoHistory, switchShortHistory, undoHistory } from '../history'
+import { canReuseTranscript, captionExportIssue, openEarlierShort, sanitizeSession, type ClipSession } from '../session'
+import { createHistory, pushHistory, redoHistory, undoHistory } from '../history'
 import { exportFrameRates } from '../types'
 
-it('offers 120 fps only when the timeline reports a 120 fps source', () => {
-  for (const fps of [120, 120000 / 1001, 120.01]) {
+it('offers 120 fps for recordings that round to 120 fps or faster', () => {
+  for (const fps of [119.5, 120, 120000 / 1001, 120.01, 121, 144, 165, 240]) {
     expect(exportFrameRates(fps)).toEqual([30, 60, 120])
   }
-  for (const fps of [0, 30, 60, 100, 119, 121, 144, 240]) {
+  for (const fps of [NaN, Infinity, 0, 15, 24, 25, 29.97, 30, 50, 59.94, 60, 90, 100, 119.49]) {
     expect(exportFrameRates(fps)).toEqual([30, 60])
   }
 })
@@ -46,23 +46,16 @@ describe('clip sessions', () => {
     bitrateMbps: 16
   }
 
-  it('protects edited words and their input settings across Short switches and removal', () => {
+  it('restores edited words and their input settings together on undo', () => {
     const original = { ...session, captions: { ...session.captions!, edited: true } }
     const replacement = {
       ...session, captionSourceIndex: 0, captionLanguage: 'en' as const,
       captions: { ...session.captions!, audioIndex: 0, words: [] }
     }
     const first = pushHistory(createHistory<ClipSession>(original), replacement)
-    const parked = new Map<string, typeof first>()
-    const rows = [{ id: 'a' }, { id: 'b' }]
-    const second = switchShortHistory(parked, rows, 'a', first, 'b', session)
-    expect(second.past).toHaveLength(0)
-    const back = switchShortHistory(parked, rows, 'b', second, 'a', replacement)
-    const restored = undoHistory(back)
+    const restored = undoHistory(first)
     expect(restored.present).toEqual(original)
     expect(redoHistory(restored).present).toEqual(replacement)
-    expect(switchShortHistory(parked, [rows[0]], 'a', restored, 'a', original)).toBe(restored)
-    expect(parked.size).toBe(0)
   })
 
   it('distinguishes missing captions from silence, disabled captions and incomplete coverage', () => {
@@ -76,27 +69,38 @@ describe('clip sessions', () => {
     expect(captionExportIssue({ ...session, trim: { startSec: 0, endSec: 120.5 } }, true)).toBeNull()
   })
 
-  it('shares only a matching unedited transcript with a fresh Short', () => {
-    const rows = [{ id: 'one', name: 'Intro', edit: session }]
-    const fresh = { ...session, captions: null }
-    expect(matchingTranscript(rows, fresh, 'small-q5_1')).toBe(session.captions)
-    expect(matchingTranscript(rows, { ...fresh, captionSourceIndex: 0 }, 'small-q5_1')).toBeNull()
-    expect(matchingTranscript(rows, { ...fresh, captionLanguage: 'en' }, 'small-q5_1')).toBeNull()
-    expect(matchingTranscript(rows, fresh, 'large-v3-turbo-q5_0')).toBeNull()
-    expect(matchingTranscript(rows, { ...fresh, trim: { startSec: 0, endSec: 122 } }, 'small-q5_1')).toBeNull()
-    const edited = { ...session, captions: { ...session.captions!, edited: true } }
-    expect(matchingTranscript([{ ...rows[0], edit: edited }], fresh, 'small-q5_1')).toBeNull()
+  it('opens an earlier edit without nesting the session or losing the active edit', () => {
+    const { version, metadata, ...edit } = session
+    const saved = {
+      version, metadata, ...edit, captionStyle: { ...edit.captionStyle, enabled: false },
+      shorts: {
+        id: 'two', name: 'Middle',
+        before: [{ id: 'one', name: 'Intro', edit }],
+        after: [{ id: 'three', name: 'Finish', edit: { ...edit, bitrateMbps: 24 } }]
+      }
+    }
+    const earlier = openEarlierShort(saved, 'one')!
+    expect(earlier.captionStyle.enabled).toBe(true)
+    expect(earlier.shorts?.after.map(row => row.name)).toEqual(['Middle', 'Finish'])
+    expect(earlier.shorts?.after[0].edit).not.toHaveProperty('shorts')
+    expect(openEarlierShort(earlier, 'two')).toEqual(saved)
+    expect(openEarlierShort(saved, 'stale')).toBeNull()
+    expect(openEarlierShort(session, 'one')).toBeNull()
   })
 
-  it('reuses matching words without changing the saved caption choice for either Short', () => {
-    const off = { ...session, captionStyle: { ...session.captionStyle, enabled: false } }
-    const rows = [{ id: 'one', name: 'Intro', edit: session }]
-    expect(matchingTranscript(rows, { ...off, captions: null }, 'small-q5_1')).toBe(session.captions)
-    const saved = { ...off, shorts: { id: 'two', name: 'Finish', before: rows, after: [] } }
-    const restored = sanitizeSession(JSON.parse(JSON.stringify(saved)), 'clip.mkv')
-    expect(restored?.captionStyle.enabled).toBe(false)
-    expect(restored?.captions).toEqual(session.captions)
-    expect(restored?.shorts?.before[0].edit.captionStyle.enabled).toBe(true)
+  it('preserves older targets and only accepts a valid relative quality setting', () => {
+    for (const bitrateMbps of [8, 16, 24]) {
+      const restored = sanitizeSession({ ...session, bitrateMbps }, 'clip.mkv')!
+      expect(restored.bitrateMbps).toBe(bitrateMbps)
+      expect(restored.qualityRatio).toBeUndefined()
+      expect(restored.shorts).toBeUndefined()
+    }
+    for (const qualityRatio of [-1, 0, 1.1, NaN, '0.5']) {
+      expect(sanitizeSession({ ...session, qualityRatio }, 'clip.mkv')?.qualityRatio).toBeUndefined()
+    }
+    for (const qualityRatio of [0.5, 1]) {
+      expect(sanitizeSession({ ...session, qualityRatio }, 'clip.mkv')?.qualityRatio).toBe(qualityRatio)
+    }
   })
 
   it('survives a round trip and always uses the current file path', () => {
