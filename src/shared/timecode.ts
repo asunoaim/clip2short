@@ -46,9 +46,10 @@ export function middleTruncateFilename(name: string, maxChars = 42): string {
   return `${chars.slice(0, headLen).join('')}…${chars.slice(chars.length - tailLen).join('')}`
 }
 
-export function formatFileSize(bytes: number): string {
+export function formatFileSize(bytes: number, { approximate = false } = {}): string {
   const mb = (Number.isFinite(bytes) ? Math.max(0, bytes) : 0) / (1024 * 1024)
-  return mb >= 1024 ? `${(mb / 1024).toFixed(2)} GB` : `${mb.toFixed(1)} MB`
+  if (mb >= 1024) return `${(mb / 1024).toFixed(2)} GB`
+  return `${mb.toFixed(approximate && mb >= 10 ? 0 : 1)} MB`
 }
 
 export function clampTrimRange(startSec: number, endSec: number, durationSec: number, minLengthSec = 0.5) {

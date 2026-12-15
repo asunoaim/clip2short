@@ -1,4 +1,4 @@
-import { Activity, memo, useState, type ReactNode } from 'react'
+import { Activity, memo, useRef, useState, type ReactNode } from 'react'
 import { FileText, FolderOpen, Headphones, Mic, Volume2, VolumeX, X } from 'lucide-react'
 import type {
   AudioMixEntry,
@@ -9,8 +9,9 @@ import type {
   LayoutConfig
 } from '@shared/types'
 import { exportFrameRates } from '@shared/types'
-import { MIN_VIDEO_MBPS, qualityFor, qualityRange } from '@shared/quality'
-import { formatEncoderLabel } from '@shared/ffmpeg-args'
+import { MIN_VIDEO_MBPS, estimateExportSize, qualityFor, qualityRange } from '@shared/quality'
+import { exportAudioTracks, formatEncoderLabel } from '@shared/ffmpeg-args'
+import { formatFileSize, formatShortDuration } from '@shared/timecode'
 import { MAX_HUD_CUTOUTS } from '@shared/hud'
 import { layoutShowsCam } from '@shared/layout'
 import { cropDescription } from '../lib/layoutLabels'
@@ -37,6 +38,7 @@ interface InspectorProps {
   onSoloTrack?: (index: number | null) => void
   captionSourceIndex: number
   exportSettings: ExportSettings
+  exportDurationSec: number
   capabilities: EngineCapabilities | null
   facecamStatus: FacecamStatus
   onFindFacecam: () => void
@@ -81,17 +83,37 @@ function frameRateHint(sourceFps: number, canExport120: boolean): string {
   return tip + ' To export at 120 fps, record at 120 fps or higher.'
 }
 
-function QualityControl({ metadata, exportSettings, onExportSettingsChange }: Pick<
-  InspectorProps, 'metadata' | 'exportSettings' | 'onExportSettingsChange'
+function QualityControl({ metadata, audioMix, exportDurationSec, exportSettings, capabilities, onExportSettingsChange }: Pick<
+  InspectorProps, 'metadata' | 'audioMix' | 'exportDurationSec' | 'exportSettings' | 'capabilities' | 'onExportSettingsChange'
 >) {
   const { fps, bitrateMbps, qualityRatio } = exportSettings
   const { recommended, warnBelow } = qualityRange(metadata, fps)
+  const slider = useRef<HTMLInputElement>(null)
   // Older drafts can start above today's recommendation. Keep the scale still during a drag.
   const [maximum, setMaximum] = useState(Math.max(bitrateMbps, recommended))
-  const low = bitrateMbps < warnBelow
+  const hasAudio = exportAudioTracks(metadata.audioTracks.length, audioMix).length > 0
+  const { bytes, savingsPercent } = estimateExportSize(exportDurationSec, bitrateMbps, recommended, hasAudio)
+  const size = formatFileSize(bytes, { approximate: true })
+  const warning = bitrateMbps < warnBelow ? 'Fast motion may look blocky.' : ''
+  // Software exports at 120 fps can use almost twice the target rate.
+  const software120 = fps === 120 && capabilities?.selectedEncoder === 'libopenh264'
+  const sizeNote = software120 ? 'Files can exceed this estimate at 120 fps.' : ''
+  let hint: string
+  if (bitrateMbps < recommended) {
+    hint = software120 ? `Below the recommended ${recommended} Mbps.`
+      : `${savingsPercent}% smaller than the recommended ${recommended} Mbps.`
+  } else if (bitrateMbps > recommended) {
+    hint = `This draft exceeds the recommended ${recommended} Mbps.`
+  } else if (qualityRatio !== 1) {
+    hint = 'Matches the recommended rate.'
+  } else {
+    hint = metadata.videoBitrateBps ? 'Recommended for this recording.' : `Recommended for ${fps} fps.`
+  }
+
   const reset = () => {
     setMaximum(recommended)
     onExportSettingsChange({ ...exportSettings, ...qualityFor(metadata, fps) })
+    requestAnimationFrame(() => slider.current?.focus())
   }
   const setQuality = (value: number) => {
     const next = value > recommended
@@ -101,7 +123,7 @@ function QualityControl({ metadata, exportSettings, onExportSettingsChange }: Pi
   }
 
   return (
-    <section className="border-t border-[var(--border-hairline)] pt-3">
+    <section className="border-t border-[var(--border-hairline)] pt-3 tabular-nums">
       <div className="flex h-6 items-center justify-between">
         <h2 className="font-medium text-[var(--text-primary)]">Quality</h2>
         {qualityRatio !== 1 && (
@@ -110,7 +132,16 @@ function QualityControl({ metadata, exportSettings, onExportSettingsChange }: Pi
           </button>
         )}
       </div>
+      <div className="flex items-baseline justify-between gap-2">
+        <span>
+          <span className="text-[var(--text-primary)]">Estimated {size}</span> for {formatShortDuration(exportDurationSec)}
+        </span>
+        <span className="shrink-0 font-mono text-[var(--text-primary)]" title="Target video data rate in megabits per second">
+          {bitrateMbps} Mbps
+        </span>
+      </div>
       <SliderInput
+        inputRef={slider}
         label="Quality"
         value={bitrateMbps}
         min={MIN_VIDEO_MBPS}
@@ -118,20 +149,17 @@ function QualityControl({ metadata, exportSettings, onExportSettingsChange }: Pi
         step={1}
         warnBelow={warnBelow}
         defaultValue={recommended}
-        display={qualityRatio === 1 ? 'Recommended' : `${bitrateMbps} Mbps${low ? '. Fast motion may look blocky.' : ''}`}
+        display={[`${bitrateMbps} Mbps, estimated ${size}.`, hint, sizeNote, warning].filter(Boolean).join(' ')}
         onChange={setQuality}
         onCommit={(value) => { if (value <= recommended) setMaximum(recommended) }}
       />
       <div className="flex justify-between">
         <span>Smaller file</span>
-        <span>{maximum > recommended ? 'Saved setting' : 'Recommended'}</span>
+        <span>{maximum > recommended ? 'Saved setting' : 'More detail'}</span>
       </div>
-      <p role="status" className="mt-2 text-pretty">
-        {low ? <span className="text-[var(--warning)]">Fast motion may look blocky.</span>
-          : bitrateMbps > recommended ? 'This draft uses a higher setting than recommended.'
-          : qualityRatio === 1 ? 'Set for this recording. Drag left to save space.'
-          : 'Drag right to keep more detail.'}
-      </p>
+      <p className="mt-2 text-pretty">{hint}</p>
+      {sizeNote && <p className="text-pretty">{sizeNote}</p>}
+      {warning && <p className="text-[var(--warning)]">{warning}</p>}
     </section>
   )
 }
@@ -159,7 +187,7 @@ const inspectorTab = cn(
 export const Inspector = memo(function Inspector({
   activeTab, onSelectTab, captionsPanel, captionTabStatus,
   layout, metadata, audioAnalysis, audioMix, initialMix, soloTrack, onSoloTrack,
-  captionSourceIndex, exportSettings, capabilities,
+  captionSourceIndex, exportSettings, exportDurationSec, capabilities,
   facecamStatus, onFindFacecam, onApplySuggestedCam, onDismissSuggestedCam, framingNote, onResetFraming,
   selectedHudId, onSelectHud, onAddHud, onRemoveHud,
   onLayoutLiveChange, onLayoutCommit, onAudioMixLive, onAudioMixChange,
@@ -607,7 +635,8 @@ export const Inspector = memo(function Inspector({
             </div>
             <p className="text-pretty">{frameRateHint(sourceFps, canExport120)}</p>
           </section>
-          <QualityControl key={exportSettings.fps} metadata={metadata} exportSettings={exportSettings}
+          <QualityControl key={exportSettings.fps} metadata={metadata} audioMix={audioMix}
+            exportDurationSec={exportDurationSec} exportSettings={exportSettings} capabilities={capabilities}
             onExportSettingsChange={onExportSettingsChange} />
           <details className="border-t border-[var(--border-hairline)] pt-2">
             <summary className="cursor-pointer py-1 font-medium text-[var(--text-primary)]">Diagnostics</summary>

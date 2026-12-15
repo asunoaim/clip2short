@@ -354,6 +354,7 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
   )
   const [liveSnapshot, setLiveSnapshot] = useState<EditorSnapshot>(history.present)
   const { audioMix, captionSourceIndex, captionLanguage } = liveSnapshot
+  const exportDurationSec = outputDuration(liveSnapshot.trim)
   const [expanded, setExpanded] = useState(false)
   const [exportSettings, setExportSettings] = useState<ExportSettings>(() => ({
     fps: 60,
@@ -2040,7 +2041,7 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
             source: clip.metadata.filePath, dir: exportSettings.outputDir, name: exportName(legacyShorts),
             fps: exportSettings.fps, bitrateMbps: exportSettings.bitrateMbps,
             lowQuality: exportSettings.bitrateMbps < qualityRange(clip.metadata, exportSettings.fps).warnBelow,
-            length: formatShortDuration(outputDuration(liveSnapshot.trim)),
+            length: formatShortDuration(exportDurationSec),
             captions: transcribeProgress && liveSnapshot.captionStyle.enabled
               ? 'Generating captions…' : captionSummary(liveSnapshot, canTranscribe),
             onPickFolder: handlePickOutputFolder, onClearFolder: handleClearOutputFolder
@@ -2481,6 +2482,7 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
                   onSoloTrack={hasMultiTrackPreview ? setSoloTrack : undefined}
                   captionSourceIndex={captionSourceIndex}
                   exportSettings={exportSettings}
+                  exportDurationSec={exportDurationSec}
                   capabilities={capabilities}
                   facecamStatus={facecamStatus}
                   onFindFacecam={handleFindFacecam}

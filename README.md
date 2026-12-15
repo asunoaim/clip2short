@@ -2,7 +2,7 @@
 
 Turn widescreen gameplay into vertical clips for Shorts, Reels or TikTok. Keep your facecam in frame, balance your mic and game audio, and add captions. Your recordings stay on your computer. Exports have no watermark.
 
-**[Download Clip2Short](https://github.com/asunoaim/clip2short/releases/download/v0.3.2/Clip2Short-Setup-0.3.2-x64.exe)** · Windows 11 x64 · [Release notes and checksum](https://github.com/asunoaim/clip2short/releases/tag/v0.3.2) · [Report a problem](https://github.com/asunoaim/clip2short/issues/new/choose)
+**[Download Clip2Short](https://github.com/asunoaim/clip2short/releases/download/v0.3.3/Clip2Short-Setup-0.3.3-x64.exe)** · Windows 11 x64 · [Release notes and checksum](https://github.com/asunoaim/clip2short/releases/tag/v0.3.3) · [Report a problem](https://github.com/asunoaim/clip2short/issues/new/choose)
 
 ![Clip2Short shows a widescreen rally clip on the left. The blue crop keeps the car centered in the vertical preview on the right.](docs/editor.png)
 
@@ -24,7 +24,9 @@ Press `?` or click the keyboard icon in the title bar to see the editor shortcut
 
 **Quality** starts at **Recommended** for each new recording. Clip2Short uses the original video’s data rate, picture size and frame rate to choose a setting for the vertical video. If the file only reports a total data rate, Clip2Short subtracts the audio when it can. Otherwise it uses the frame rate to pick a starting point. Exporting compresses the picture again, so the result may lose some detail.
 
-Drag toward **Smaller file** to save space. In the amber part of the slider, fast motion may look blocky. Choose **Use recommended** to reset. The arrow beside **Export Short** shows the filename, folder, length, frame rate and target data rate in megabits per second (Mbps).
+The slider shows the target video data rate in megabits per second (Mbps) and an estimated file size for the finished Short. The estimate accounts for trims, pause cuts and audio. The saved file can be larger or smaller. At 120 fps, the file can reach nearly twice the estimate when Clip2Short uses your computer's main processor to compress the video.
+
+Drag toward **Smaller file** to save space. If the slider reaches the amber range, fast motion may look blocky. Move back toward **More detail** or choose **Use recommended** to reset. The arrow beside **Export Short** shows the filename, folder, length, frame rate and target data rate.
 
 ## Trim a long recording
 
