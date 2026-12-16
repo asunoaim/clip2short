@@ -83,8 +83,8 @@ function frameRateHint(sourceFps: number, canExport120: boolean): string {
   return tip + ' To export at 120 fps, record at 120 fps or higher.'
 }
 
-function QualityControl({ metadata, audioMix, exportDurationSec, exportSettings, capabilities, onExportSettingsChange }: Pick<
-  InspectorProps, 'metadata' | 'audioMix' | 'exportDurationSec' | 'exportSettings' | 'capabilities' | 'onExportSettingsChange'
+function QualityControl({ metadata, audioMix, exportDurationSec, exportSettings, onExportSettingsChange }: Pick<
+  InspectorProps, 'metadata' | 'audioMix' | 'exportDurationSec' | 'exportSettings' | 'onExportSettingsChange'
 >) {
   const { fps, bitrateMbps, qualityRatio } = exportSettings
   const { recommended, warnBelow } = qualityRange(metadata, fps)
@@ -95,13 +95,9 @@ function QualityControl({ metadata, audioMix, exportDurationSec, exportSettings,
   const { bytes, savingsPercent } = estimateExportSize(exportDurationSec, bitrateMbps, recommended, hasAudio)
   const size = formatFileSize(bytes, { approximate: true })
   const warning = bitrateMbps < warnBelow ? 'Fast motion may look blocky.' : ''
-  // Software exports at 120 fps can use almost twice the target rate.
-  const software120 = fps === 120 && capabilities?.selectedEncoder === 'libopenh264'
-  const sizeNote = software120 ? 'Files can exceed this estimate at 120 fps.' : ''
   let hint: string
   if (bitrateMbps < recommended) {
-    hint = software120 ? `Below the recommended ${recommended} Mbps.`
-      : `${savingsPercent}% smaller than the recommended ${recommended} Mbps.`
+    hint = `${savingsPercent}% smaller than the recommended ${recommended} Mbps.`
   } else if (bitrateMbps > recommended) {
     hint = `This draft exceeds the recommended ${recommended} Mbps.`
   } else if (qualityRatio !== 1) {
@@ -149,7 +145,7 @@ function QualityControl({ metadata, audioMix, exportDurationSec, exportSettings,
         step={1}
         warnBelow={warnBelow}
         defaultValue={recommended}
-        display={[`${bitrateMbps} Mbps, estimated ${size}.`, hint, sizeNote, warning].filter(Boolean).join(' ')}
+        display={[`${bitrateMbps} Mbps, estimated ${size}.`, hint, warning].filter(Boolean).join(' ')}
         onChange={setQuality}
         onCommit={(value) => { if (value <= recommended) setMaximum(recommended) }}
       />
@@ -158,7 +154,6 @@ function QualityControl({ metadata, audioMix, exportDurationSec, exportSettings,
         <span>{maximum > recommended ? 'Saved setting' : 'More detail'}</span>
       </div>
       <p className="mt-2 text-pretty">{hint}</p>
-      {sizeNote && <p className="text-pretty">{sizeNote}</p>}
       {warning && <p className="text-[var(--warning)]">{warning}</p>}
     </section>
   )
@@ -636,7 +631,7 @@ export const Inspector = memo(function Inspector({
             <p className="text-pretty">{frameRateHint(sourceFps, canExport120)}</p>
           </section>
           <QualityControl key={exportSettings.fps} metadata={metadata} audioMix={audioMix}
-            exportDurationSec={exportDurationSec} exportSettings={exportSettings} capabilities={capabilities}
+            exportDurationSec={exportDurationSec} exportSettings={exportSettings}
             onExportSettingsChange={onExportSettingsChange} />
           <details className="border-t border-[var(--border-hairline)] pt-2">
             <summary className="cursor-pointer py-1 font-medium text-[var(--text-primary)]">Diagnostics</summary>

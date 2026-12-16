@@ -7,7 +7,7 @@ export const MIN_VIDEO_MBPS = 4
 export const MAX_VIDEO_MBPS = 40
 export const EXPORT_AUDIO_KBPS = 192
 
-/** The encoder accepts whole Mbps. Keep the saved target and the actual request in sync. */
+/** The slider and saved drafts use whole Mbps for the target video rate. */
 export function videoMbps(target: number): number {
   return clamp(Math.round(target), MIN_VIDEO_MBPS, MAX_VIDEO_MBPS)
 }

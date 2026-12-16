@@ -24,7 +24,7 @@ Press `?` or click the keyboard icon in the title bar to see the editor shortcut
 
 **Quality** starts at **Recommended** for each new recording. Clip2Short uses the original video’s data rate, picture size and frame rate to choose a setting for the vertical video. If the file only reports a total data rate, Clip2Short subtracts the audio when it can. Otherwise it uses the frame rate to pick a starting point. Exporting compresses the picture again, so the result may lose some detail.
 
-The slider shows the target video data rate in megabits per second (Mbps) and an estimated file size for the finished Short. The estimate accounts for trims, pause cuts and audio. The saved file can be larger or smaller. At 120 fps, the file can reach nearly twice the estimate when Clip2Short uses your computer's main processor to compress the video.
+The slider shows the target video data rate in megabits per second (Mbps) and an estimated file size for the finished Short. The estimate accounts for trims, pause cuts and audio. The saved file can be larger or smaller.
 
 Drag toward **Smaller file** to save space. If the slider reaches the amber range, fast motion may look blocky. Move back toward **More detail** or choose **Use recommended** to reset. The arrow beside **Export Short** shows the filename, folder, length, frame rate and target data rate.
 

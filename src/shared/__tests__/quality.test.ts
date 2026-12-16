@@ -1,3 +1,6 @@
+import { execFileSync } from 'node:child_process'
+import { existsSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { expect, it } from 'vitest'
 import { estimateExportSize, qualityFor, qualityRange, videoMbps } from '../quality'
 import { exportAudioTracks, getEncoderFlags } from '../ffmpeg-args'
@@ -5,6 +8,19 @@ import { outputDuration } from '../pauses'
 import { formatFileSize } from '../timecode'
 
 const source = { width: 1920, height: 1080, videoCodec: 'h264', fps: 120 }
+
+// Check the resulting video too, in case a future OpenH264 build lifts its 60 fps limit.
+const ffmpeg = resolve('vendor/ffmpeg/bin/ffmpeg.exe')
+it.runIf(process.platform === 'win32' && existsSync(ffmpeg))('keeps 120 fps software video near 4 Mbps', () => {
+  const video = execFileSync(ffmpeg, [
+    '-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=640x360:rate=120:duration=2',
+    ...getEncoderFlags('libopenh264', { fps: 120, bitrateMbps: 4 }),
+    '-f', 'h264', 'pipe:1'
+  ], { maxBuffer: 4 * 1024 * 1024, timeout: 15_000 })
+  const mbps = video.length * 8 / 2 / 1e6
+  expect(mbps).toBeGreaterThan(3.2)
+  expect(mbps).toBeLessThan(4.8)
+}, 20_000)
 
 it('estimates the finished size after trimming and cutting pauses, with one mixed audio stream', () => {
   const seconds = outputDuration({
@@ -74,7 +90,6 @@ it('warns for low settings and never for the recommendation', () => {
       const { recommended, warnBelow } = qualityRange({ ...source, videoBitrateBps }, fps)
       expect(recommended).toBeGreaterThan(warnBelow)
       expect(warnBelow).toBeGreaterThan(videoMbps(0))
-      expect(getEncoderFlags('libopenh264', recommended)).toContain(`${recommended}M`)
     }
   }
 })
