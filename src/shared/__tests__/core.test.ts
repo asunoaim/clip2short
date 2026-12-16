@@ -195,6 +195,31 @@ describe('ffmpeg filter and argument generation', () => {
     expect(args[args.length - 1]).toBe('C:\\Clips\\valorant_ace_short.mp4')
   })
 
+  it.each([
+    ['libopenh264', 30, 4, '4M'],
+    ['libopenh264', 60, 21, '21M'],
+    ['libopenh264', 120, 4, '2M'],
+    ['libopenh264', 120, 21, '10.5M'],
+    ['libopenh264', 120, 40, '20M'],
+    ['h264_nvenc', 120, 21, '21M'],
+    ['h264_amf', 120, 21, '21M'],
+    ['h264_qsv', 120, 21, '21M'],
+    ['h264_mf', 120, 21, '21M']
+  ] as const)('requests the correct rate for %s at %i fps and %i Mbps', (encoder, fps, bitrateMbps, rate) => {
+    const args = buildExportArgs({
+      clip: { ...sampleClip, fps: 119.88 },
+      layout: getDefaultLayout('full', 1920, 1080),
+      trim: { startSec: 0, endSec: 10 },
+      audioMix: [{ audioIndex: 0, enabled: true, gain: 1 }],
+      settings: { fps, bitrateMbps },
+      encoder,
+      outputPath: 'short.mp4'
+    })
+    expect(args[args.indexOf('-b:v') + 1]).toBe(rate)
+    expect(args[args.indexOf('-filter_complex') + 1]).toContain(`fps=${fps},`)
+    expect(args[args.indexOf('-b:a') + 1]).toBe('192k')
+  })
+
   it.each([30, 60, 120] as const)('cuts video and mixed audio on the same grid at %i fps', (fps) => {
     const args = buildExportArgs({
       clip: { ...sampleClip, fps: 120 },
@@ -233,7 +258,7 @@ describe('ffmpeg filter and argument generation', () => {
   })
 
   it('clamps low bitrates consistently so maxrate is never below target bitrate', () => {
-    const flags = getEncoderFlags('h264_nvenc', 1)
+    const flags = getEncoderFlags('h264_nvenc', { fps: 60, bitrateMbps: 1 })
     const bvIdx = flags.indexOf('-b:v')
     const maxIdx = flags.indexOf('-maxrate')
     expect(flags[bvIdx + 1]).toBe('4M')
@@ -367,6 +392,12 @@ describe('wave 2 reliability helpers', () => {
 })
 
 describe('preview encoding', () => {
+  it('keeps software previews at 30 fps and 5 Mbps', () => {
+    const args = buildProxyArgs({ encoder: 'libopenh264', inputPath: 'in', outputPath: 'out', hasAudio: false })
+    expect(args[args.indexOf('-vf') + 1]).toContain('fps=30,')
+    expect(args[args.indexOf('-b:v') + 1]).toBe('5M')
+  })
+
   it.each([
     ['h264_nvenc', 'p1', 'p4'],
     ['h264_amf', 'speed', 'balanced'],
@@ -374,7 +405,7 @@ describe('preview encoding', () => {
   ] as const)('uses the fast %s preset only for proxies', (encoder, fast, normal) => {
     const args = buildProxyArgs({ encoder, inputPath: 'in', outputPath: 'out', hasAudio: true })
     expect(args).toContain(fast)
-    expect(getEncoderFlags(encoder, 10)).toContain(normal)
+    expect(getEncoderFlags(encoder, { fps: 60, bitrateMbps: 10 })).toContain(normal)
   })
 
   const stereo = {

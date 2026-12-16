@@ -8,6 +8,7 @@ const HDR_TO_SDR_CHAIN =
   'zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,tonemap=tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv'
 const BT709_COLOR_TAGS = ['-color_primaries', 'bt709', '-color_trc', 'bt709', '-colorspace', 'bt709']
 const PROGRESS_HEAD = ['-y', '-hide_banner', '-nostats', '-progress', 'pipe:1']
+const OPENH264_MAX_FPS = 60
 
 export interface CaptionOverlaySpec {
   bandY: number
@@ -64,19 +65,24 @@ export function formatEncoderLabel(encoder: VideoEncoderId | null | undefined): 
 
 export function getEncoderFlags(
   encoder: VideoEncoderId,
-  bitrateMbps: number,
+  { bitrateMbps, fps }: Pick<ExportSettings, 'bitrateMbps' | 'fps'>,
   purpose: 'export' | 'proxy' = 'export'
 ): string[] {
   const proxy = purpose === 'proxy'
+  const codec = LGPL_FALLBACK_ORDER.includes(encoder) ? encoder : 'libopenh264'
   const mbps = videoMbps(bitrateMbps)
-  const br = `${mbps}M`
+  // OpenH264 budgets bits per frame at up to 60 fps, but encodes every frame we send.
+  // Scale after rounding the user's target so odd rates keep their half-Mbps precision.
+  const encoderMbps = codec === 'libopenh264' && fps > OPENH264_MAX_FPS
+    ? mbps * OPENH264_MAX_FPS / fps
+    : mbps
+  const br = `${encoderMbps}M`
   const maxRate = `${Math.round(mbps * 1.35)}M`
   const extra =
     encoder === 'h264_nvenc' ? ['-preset', proxy ? 'p1' : 'p4', '-rc', 'vbr', '-b:v', br, '-maxrate', maxRate, '-bufsize', `${Math.round(mbps * 2)}M`]
     : encoder === 'h264_amf' ? ['-quality', proxy ? 'speed' : 'balanced', '-rc', 'vbr_peak', '-b:v', br, '-maxrate', maxRate]
     : encoder === 'h264_qsv' ? ['-preset', proxy ? 'veryfast' : 'medium', '-b:v', br, '-maxrate', maxRate]
     : ['-b:v', br]
-  const codec = encoder === 'h264_nvenc' || encoder === 'h264_amf' || encoder === 'h264_qsv' || encoder === 'h264_mf' ? encoder : 'libopenh264'
   return ['-c:v', codec, ...extra, '-pix_fmt', 'yuv420p']
 }
 
@@ -259,7 +265,7 @@ export function buildExportArgs(params: {
     '-map', '[vout]',
     ...(audio.mapLabel ? ['-map', audio.mapLabel] : []),
     '-fps_mode', 'cfr',
-    ...getEncoderFlags(encoder, settings.bitrateMbps),
+    ...getEncoderFlags(encoder, settings),
     ...BT709_COLOR_TAGS,
     ...(audio.mapLabel ? ['-c:a', 'aac', '-b:a', `${EXPORT_AUDIO_KBPS}k`, '-ar', '48000', '-ac', '2'] : ['-an']),
     '-movflags', '+faststart', outputPath
@@ -279,7 +285,7 @@ export function buildProxyArgs(params: {
   const vf = `fps=${PROXY_FPS},${isHdr ? HDR_TO_SDR_CHAIN + ',' : ''}scale=-2:720:flags=bilinear,format=yuv420p`
   return previewArgs(inputPath, outputPath, hasAudio, [
     '-vf', vf, '-fps_mode', 'cfr', '-g', '15', '-bf', '0',
-    ...getEncoderFlags(encoder, 5, 'proxy'), ...BT709_COLOR_TAGS
+    ...getEncoderFlags(encoder, { fps: PROXY_FPS, bitrateMbps: 5 }, 'proxy'), ...BT709_COLOR_TAGS
   ])
 }
 
