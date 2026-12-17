@@ -1,0 +1,63 @@
+---
+name: Clip2Short
+description: A calm, precise Windows editor for gameplay highlights.
+colors:
+  surface-backdrop: "oklch(0.145 0.005 260)"
+  surface-base: "oklch(0.18 0.005 260)"
+  surface-raised: "oklch(0.22 0.006 260)"
+  accent: "oklch(0.66 0.165 245)"
+  facecam: "oklch(0.77 0.145 78)"
+  hud: "oklch(0.76 0.13 165)"
+typography:
+  body:
+    fontFamily: "Segoe UI Variable Text"
+    fontSize: "13px"
+    lineHeight: 1.4
+---
+
+## Overview
+
+**Approachable at first glance. Precise when needed.** The creator should notice the play, see what fits in the Short and know what to adjust next.
+
+Refine the existing editor. Draw on Screen Studio for the prominence of the footage, Linear for hierarchy, Raycast for keyboard interaction and Zed for compact desktop controls. Keep the Windows conventions users already know.
+
+This guide describes the intended experience. Some interactions below are design targets. See the [README](README.md) for current behavior and [PRODUCT.md](PRODUCT.md) for the workflows behind these choices.
+
+## Colors
+
+Keep the dark, neutral workspace. Blue gives Clip2Short personality and makes the active tab, selected layout, trim range and export action easy to find. Use a subtle blue tint for selection and a stronger fill for the primary action.
+
+Carry the same cues from layout diagrams to crop handles. Blue identifies gameplay, amber identifies the camera and mint identifies screen cutouts. Pair color with labels, shapes or outlines. Keep keyboard focus distinct from selection.
+
+The values above come from the [editor stylesheet](src/renderer/src/index.css). Reuse its variables in the app.
+
+## Typography
+
+Use the Segoe UI family. Give active values and frequent labels enough size and contrast to read quickly. Reserve muted text for secondary details. The timeline should be as easy to read as the rest of the editor.
+
+Use equal-width digits so times stay steady during playback. Show a short time such as `0:22.4` at rest and the exact `0:22.350` when editing. Preserve the underlying value. Near a duration limit, show enough precision to explain any warning.
+
+## Layout
+
+Keep compact layout diagrams on the left, the source and vertical preview side by side, editing controls on the right and trimming below. The preview already shows the actual clip. Simple diagrams let people compare arrangements quickly.
+
+Group controls with spacing and alignment. Use subtle dividers where groups need separation. At small window sizes, move occasional settings behind a clear control before shrinking the footage or text.
+
+## Components
+
+| Area | Design direction |
+| --- | --- |
+| Framing | Drag directly on the video. Offer center snapping, keyboard nudges and a temporary magnified view while adjusting an edge. A thin strip of stray gameplay should be easy to spot and remove. |
+| Camera suggestions | If a camera is detected, offer a quiet way to try Split. Keep the chosen layout until the creator accepts. |
+| Audio | Lead with recognizable names such as Mic, Game 1 and Game 2 when known. Keep volume and mute visible. Put less frequent track settings one step away. Distinguish listening volume from the exported mix. |
+| Timeline | Prioritize playback, start, end and finished length. Keep frame stepping available. Show technical details such as preview frame rate when they help explain what the creator sees. |
+| Captions | Suggest a position clear of the crosshair and camera. Adapt it to layout changes until the creator moves it manually. Preserve that placement afterward. |
+| Help | Put routine explanations behind a help control that works with mouse and keyboard. Keep warnings and important changes visible. Name the action and its consequence. |
+
+For example, help for **Fill frame** could say “Drag the blue box on the original video. The Short shows the area inside the box. The same crop applies from start to finish.”
+
+## Do's and Don'ts
+
+Explore better wording, spacing, grouping, motion and control placement. Use motion to explain a change, such as where a crop landed. Give larger workflow changes a specific usability reason.
+
+Compare changes with the same clip at both a comfortable size and the smallest supported window. Can someone spot the selected layout, trim quickly and correct a camera edge without hunting through settings? Can they still see the moment that made the clip worth sharing?
