@@ -1,4 +1,4 @@
-import { memo, useEffect, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useRef, useState } from 'react'
 import type { LayoutConfig, NormalizedRect } from '@shared/types'
 import { clamp, getTargetAspect, layoutShowsCam, resizeCamRect, snapRectPosition, type BoxHandle } from '@shared/layout'
 import { resizeFreeRect } from '@shared/hud'
@@ -6,6 +6,8 @@ import { blurActive, boxStep } from '@renderer/lib/editorKeys'
 import { cn } from '@renderer/lib/cn'
 import { observePreviewWidth } from '@renderer/lib/previewSize'
 import { subscribeVideoFrames } from '@renderer/lib/videoFrames'
+import { MAGNIFICATION } from '../lib/cropLens'
+import { CropLens } from './CropLens'
 import { ALL_HANDLES, CORNER_HANDLES, ResizeHandles, normRectStyle, useBoxInteraction } from './OverlayBox'
 
 interface CropCanvasProps {
@@ -45,6 +47,25 @@ export const CropCanvas = memo(function CropCanvas({
   const containerRef = useRef<HTMLDivElement | null>(null)
   const [guides, setGuides] = useState<{ x?: number; y?: number }>({})
   const [activeRegion, setActiveRegion] = useState<Region | null>(null)
+  const [lens, setLens] = useState<{ region: Region; handle: BoxHandle; along: number } | null>(null)
+  const hideTimer = useRef<number | undefined>(undefined)
+  const hideLens = useCallback(() => {
+    window.clearTimeout(hideTimer.current)
+    setLens(null)
+  }, [])
+  useEffect(() => {
+    hideLens()
+    window.addEventListener('blur', hideLens)
+    videoEl?.addEventListener('play', hideLens)
+    videoEl?.addEventListener('seeking', hideLens)
+    return () => {
+      window.clearTimeout(hideTimer.current)
+      window.removeEventListener('blur', hideLens)
+      videoEl?.removeEventListener('play', hideLens)
+      videoEl?.removeEventListener('seeking', hideLens)
+    }
+  }, [clipId, paused, layout.mode, videoEl, hideLens])
+
   const srcAspect = sourceWidth / Math.max(1, sourceHeight)
 
   useEffect(() => {
@@ -134,10 +155,12 @@ export const CropCanvas = memo(function CropCanvas({
   const { latestRef, startDrag, markKeyEdit, commitKey, pointerHandlers } = useBoxInteraction<DragPayload, LayoutConfig>({
     latest: layout,
     containerRef,
+    dragScale: (drag, event) => event.altKey && drag.kind !== 'move' ? 1 / MAGNIFICATION : 1,
     onMove: (drag, dxPx, dyPx) => adjustBox(drag, dxPx / Math.max(1, drag.boxW), dyPx / Math.max(1, drag.boxH), true),
     onCommit: onCommitChange,
     onEnd: () => {
       setGuides({})
+      hideLens()
       setActiveRegion(null)
     }
   })
@@ -148,6 +171,14 @@ export const CropCanvas = memo(function CropCanvas({
       e,
       { region, kind, startRect: { ...rect }, startLayout: latestRef.current },
       (el) => {
+        hideLens()
+        if (kind !== 'move') {
+          const bounds = el.getBoundingClientRect()
+          const along = kind === 'n' || kind === 's'
+            ? (e.clientX - bounds.left) / bounds.width
+            : (e.clientY - bounds.top) / bounds.height
+          setLens({ region, handle: kind, along: clamp(along, 0, 1) })
+        }
         setActiveRegion(region)
         onSelectHud(region.startsWith('hud:') ? region.slice(4) : null)
         if (region.startsWith('hud:')) el.closest<HTMLElement>('[data-crop-box]')?.focus({ preventScroll: true })
@@ -165,6 +196,12 @@ export const CropCanvas = memo(function CropCanvas({
     const step = boxStep(e)
     if (!step) return
     const kind = !e.shiftKey ? 'move' : region !== 'facecam' ? 'se' : step.dx ? 'e' : 's'
+    hideLens()
+    if (kind !== 'move') {
+      setLens({ region, handle: kind, along: 0.5 })
+      step.dx = Math.sign(step.dx) * 2 / sourceWidth
+      step.dy = Math.sign(step.dy) * 2 / sourceHeight
+    }
     markKeyEdit()
     adjustBox({ region, startRect: rect, startLayout: layout, kind }, step.dx, step.dy, false)
   }
@@ -183,8 +220,17 @@ export const CropCanvas = memo(function CropCanvas({
         aria-label={label + ' source area. Arrows move it. Shift and arrows resize it.' + (hudId ? ' Delete removes it.' : '')}
         onFocus={hudId ? () => onSelectHud(hudId) : undefined}
         onKeyDown={(e) => handleBoxKey(e, region, rect)}
-        onKeyUp={commitKey}
-        onBlur={commitKey}
+        onKeyUp={() => {
+          commitKey()
+          if (lens && !activeRegion) {
+            window.clearTimeout(hideTimer.current)
+            hideTimer.current = window.setTimeout(hideLens, 600)
+          }
+        }}
+        onBlur={() => {
+          commitKey()
+          hideLens()
+        }}
         // The mouse must not leave focus here, or the arrow keys stop stepping frames
         onMouseDown={!hudId ? (e) => e.preventDefault() : undefined}
         onPointerDown={(e) => beginDrag(e, region, rect, 'move')}
@@ -201,10 +247,15 @@ export const CropCanvas = memo(function CropCanvas({
         >
           {label}
         </span>
+        {lens?.region === region && !paused && (
+          <CropLens source={containerRef} video={videoEl} poster={poster} width={sourceWidth} height={sourceHeight}
+            rect={rect} handle={lens.handle} along={lens.along} label={label} color={colorVar} />
+        )}
         <ResizeHandles
           handles={isCam ? ALL_HANDLES : CORNER_HANDLES}
           colorVar={colorVar}
           size="lg"
+          activeHandle={lens?.region === region ? lens.handle : undefined}
           onStart={(e, handle) => beginDrag(e, region, rect, handle)}
           pointerHandlers={pointerHandlers}
         />

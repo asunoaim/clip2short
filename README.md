@@ -84,6 +84,8 @@ Open the pause panel again and choose **Restore pause** beside a cut to bring it
 
 When Clip2Short spots a camera on a new recording, a dashed amber box marks it on the original video. Choose **Use in Split** to put the camera above the game, or **No cam** to dismiss the suggestion. You can also keep editing. The suggestion alone never changes the Short.
 
+Grab a crop handle on the original video to see an 8× close-up. The dimmed area falls outside the crop. Hold Alt while dragging for finer control, or focus the crop and press Shift with an arrow key to resize it. The close-up uses the preview video and stays out of the export.
+
 Framing applies throughout the Short. Clip2Short remembers framing for recordings of the same size. Choose **Save preset** to reuse a layout with its crops, cutouts and caption style on another clip. Use **Undo delete** to restore the last preset you removed.
 
 Expand the preview to hide editing boxes and guides. Press Esc to return. Turn on the Shorts, Reels or TikTok guides to check where platform controls might cover the action. The guides stay out of the export.
