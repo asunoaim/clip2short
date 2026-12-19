@@ -30,7 +30,7 @@ import type {
   TrimRange,
   WhisperModelId
 } from '@shared/types'
-import { clamp, getDefaultLayout, layoutShowsCam, normalizeLayoutForSource, rectIou } from '@shared/layout'
+import { clamp, getDefaultLayout, layoutShowsCam, normalizeLayoutForSource } from '@shared/layout'
 import { getResolutionKey, parseFramingStore, recallFraming, rememberFraming } from '@shared/framing-memory'
 import { MAX_HUD_CUTOUTS, createHudCutout, sanitizeHudCutouts } from '@shared/hud'
 import { computeMixedWaveform, previewAudioMix } from '@shared/audio-analysis'
@@ -48,6 +48,7 @@ import {
 import { ShortcutReference } from './components/ShortcutReference'
 import { TitleBar } from './components/TitleBar'
 import { DropZone } from './components/DropZone'
+import { cameraAction } from './lib/cameraAction'
 import { LayoutRail } from './components/LayoutRail'
 import { CropCanvas } from './components/CropCanvas'
 import { VerticalPreview } from './components/VerticalPreview'
@@ -368,7 +369,6 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
   const [presetLayout, setPresetLayout] = useState<LayoutConfig | null>(null)
   // The layout produced by camera detection (null when none was found for this clip)
   const [facecamLayout, setFacecamLayout] = useState<LayoutConfig | null>(null)
-  // Pending box-search (handcam) suggestion waiting for the user to apply or dismiss
   const [suggestedCamera, setSuggestedCamera] = useState<FacecamDetection | null>(null)
   const [facecamStatus, setFacecamStatus] = useState<FacecamStatus>('idle')
   const facecamSearchRef = useRef<string | null>(null)
@@ -884,23 +884,6 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
     }
   }, [])
 
-  const searchFacecam = useCallback(async (target: ImportedClip) => {
-    const search = crypto.randomUUID()
-    cancelFacecamSearch()
-    facecamSearchRef.current = search
-    setSuggestedCamera(null)
-    setFacecamStatus('searching')
-    const { width, height, durationSec } = target.metadata
-    const result = await window.clip2short
-      .detectFacecam(search, { proxyPath: target.proxyPath, durationSec, sourceWidth: width, sourceHeight: height })
-      .catch(() => ({ status: 'none' as const }))
-    // Drop the answer if another search started or another clip was opened meanwhile
-    if (search !== facecamSearchRef.current || clipRef.current?.id !== target.id) return null
-    facecamSearchRef.current = null
-    setFacecamStatus(result.status === 'none' ? 'none' : 'idle')
-    return result.status === 'found' ? result.facecam : null
-  }, [cancelFacecamSearch])
-
   const commitDetectedCamera = useCallback(
     (target: ImportedClip, found: FacecamDetection, snap: EditorSnapshot) => {
       const framed = applyFacecam(snap.layout, found, target.metadata.width, target.metadata.height)
@@ -912,51 +895,37 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
     [commitSnapshot]
   )
 
-  /**
-   * Frames a freshly opened clip around its camera. Bordered face detections replace the untouched
-   * default layout silently without adding an undo step; box-only (handcam) matches stay a
-   * suggestion for the user to accept until validated on unseen real footage.
-   */
-  const autoFrameFacecam = useCallback(
-    async (target: ImportedClip, defaultLayout: LayoutConfig) => {
-      const found = await searchFacecam(target)
-      // Nobody asked for this search, so a miss stays silent
-      if (!found) {
-        if (clipRef.current?.id === target.id) setFacecamStatus((prev) => (prev === 'none' ? 'idle' : prev))
-        return
-      }
-      if (liveSnapshotRef.current.layout !== defaultLayout) return
-      if (found.source === 'box' || !found.hasBorder) {
-        setSuggestedCamera(found)
-        setFacecamStatus('suggested')
-        return
-      }
-      const framed = applyFacecam(defaultLayout, found, target.metadata.width, target.metadata.height)
-      lastSeenLayoutRef.current = framed
-      setFacecamLayout(framed)
-      patchHistorySilently((snap) => (snap.layout === defaultLayout ? withLayout(snap, framed) : snap))
-    },
-    [searchFacecam, patchHistorySilently]
-  )
-
-  const handleFindFacecam = useCallback(async () => {
-    const target = clipRef.current
-    if (!target?.proxyPath) return
-    const previousLayout = liveSnapshotRef.current.layout
-    const found = await searchFacecam(target)
-    if (!found || liveSnapshotRef.current.layout !== previousLayout) return
+  const searchFacecam = useCallback(async (target: ImportedClip, layout: LayoutConfig, trigger: 'open' | 'manual') => {
+    const search = crypto.randomUUID()
+    cancelFacecamSearch()
+    facecamSearchRef.current = search
+    setSuggestedCamera(null)
+    setFacecamStatus('searching')
+    const { width, height, durationSec } = target.metadata
+    const result = await window.clip2short
+      .detectFacecam(search, { proxyPath: target.proxyPath, durationSec, sourceWidth: width, sourceHeight: height })
+      .catch(() => ({ status: 'none' as const }))
+    if (search !== facecamSearchRef.current || clipRef.current?.id !== target.id) return
+    facecamSearchRef.current = null
     const snap = liveSnapshotRef.current
-    if (layoutShowsCam(snap.layout) && rectIou(snap.layout.camBox ?? snap.layout.facecamRect, found.rect) > 0.95) {
-      setFacecamStatus('same')
+    // A crop edit or preset can finish while detection is running.
+    if (snap.layout !== layout || result.status !== 'found') {
+      setFacecamStatus(snap.layout === layout && trigger === 'manual' && result.status === 'none' ? 'none' : 'idle')
       return
     }
-    if (found.source === 'box' || !found.hasBorder) {
-      setSuggestedCamera(found)
-      setFacecamStatus('suggested')
-      return
+    const action = cameraAction(layout, result.facecam, trigger)
+    if (action === 'apply') {
+      commitDetectedCamera(target, result.facecam, snap)
+    } else {
+      if (action === 'suggested') setSuggestedCamera(result.facecam)
+      setFacecamStatus(action)
     }
-    commitDetectedCamera(target, found, snap)
-  }, [searchFacecam, commitDetectedCamera])
+  }, [cancelFacecamSearch, commitDetectedCamera])
+
+  const handleFindFacecam = useCallback(() => {
+    const target = clipRef.current
+    if (target?.proxyPath) void searchFacecam(target, liveSnapshotRef.current.layout, 'manual')
+  }, [searchFacecam])
 
   const handleApplySuggestedCamera = useCallback(() => {
     const target = clipRef.current
@@ -1116,7 +1085,7 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
           }
         }
         if (framing === 'default' && (!mounted || liveSnapshotRef.current.layout === initialLayout)) {
-          void autoFrameFacecam(imported, initialLayout)
+          void searchFacecam(imported, initialLayout, 'open')
         }
 
         // Auto-transcribe in background whenever Whisper + a model are ready
@@ -1148,7 +1117,7 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
         }
       }
     },
-    [presets, autoCaptions, activeModelId, captionLanguage, transcribeSnapshot, autoFrameFacecam, cancelFacecamSearch, clearPendingChoices, patchHistorySilently, playbackClock, clearPreparingClip]
+    [presets, autoCaptions, activeModelId, captionLanguage, transcribeSnapshot, searchFacecam, cancelFacecamSearch, clearPendingChoices, patchHistorySilently, playbackClock, clearPreparingClip]
   )
 
   const handleCancelJob = useCallback((jobId: string) => {
