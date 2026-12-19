@@ -466,7 +466,7 @@ export const TrimBar = memo(function TrimBar({
           <div style={{ width: `${100 - visible(endPct)}%` }} className="pointer-events-none absolute inset-y-0 right-0 bg-black/55" />
           <div
             style={{ left: `${visible(startPct)}%`, width: `${visible(endPct) - visible(startPct)}%` }}
-            className="pointer-events-none absolute inset-y-0 border-y-2 border-[var(--accent)]"
+            className="pointer-events-none absolute inset-y-0 border-y-2 border-[var(--accent)] bg-[var(--accent)]/10"
           />
         </div>
 

@@ -47,7 +47,7 @@
   }
 
   :focus-visible {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--text-primary);
     outline-offset: 1px;
   }
 }
@@ -80,11 +80,54 @@
 .preview-stage {
   container-type: size;
   --output-aspect: calc(9 / 16);
-  --pane-gap: 32px;
+  --pane-gap: 20px;
   --toolbar-height: 28px;
   --toolbar-gap: 8px;
   --toolbar-space: calc(var(--toolbar-height) + var(--toolbar-gap));
   gap: var(--pane-gap);
+}
+
+.layout-options-toggle {
+  display: none;
+}
+
+.layout-settings {
+  display: contents;
+}
+
+@media (width < 1200px) {
+  .editor-rail[data-panel="layout"] {
+    width: 144px;
+    padding-inline: 8px;
+  }
+
+  .preview-stage {
+    padding: 10px;
+    --pane-gap: 16px;
+  }
+}
+
+@media (height < 800px) {
+  .layout-options {
+    gap: 4px;
+  }
+
+  .layout-options [role="radio"] {
+    padding-block: 4px;
+  }
+
+  .layout-diagram {
+    width: 20px;
+    height: 36px;
+  }
+
+  .layout-options-toggle {
+    display: inline-flex;
+  }
+
+  .layout-settings[data-open="false"] {
+    display: none;
+  }
 }
 
 /* Match picture heights for narrow sources. A wide source gets twice
