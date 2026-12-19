@@ -1,5 +1,5 @@
-import { Activity, memo, useRef, useState, type ReactNode } from 'react'
-import { ChevronDown, FileText, FolderOpen, Headphones, Mic, Volume2, VolumeX, X } from 'lucide-react'
+import { Activity, memo, useId, useRef, useState, type ReactNode } from 'react'
+import { ChevronDown, CircleHelp, FileText, FolderOpen, Headphones, Mic, Volume2, VolumeX, X } from 'lucide-react'
 import type {
   AudioMixEntry,
   AudioTrackAnalysis,
@@ -14,7 +14,7 @@ import { exportAudioTracks, formatEncoderLabel } from '@shared/ffmpeg-args'
 import { formatFileSize, formatShortDuration } from '@shared/timecode'
 import { MAX_HUD_CUTOUTS } from '@shared/hud'
 import { layoutShowsCam } from '@shared/layout'
-import { cropDescription } from '../lib/layoutLabels'
+import { framingHelp } from '../lib/layoutLabels'
 import { navigateOptions } from '../lib/editorKeys'
 import { cn } from '@renderer/lib/cn'
 import { HairlineSlider, SliderInput } from './HairlineSlider'
@@ -188,6 +188,8 @@ export const Inspector = memo(function Inspector({
   onLayoutLiveChange, onLayoutCommit, onAudioMixLive, onAudioMixChange,
   onExportSettingsChange, onPickOutputFolder, onClearOutputFolder, onSelectCaptionSource, preparing
 }: InspectorProps) {
+  const helpId = useId()
+  const [helpOpen, setHelpOpen] = useState(false)
   const [optionsOpen, setOptionsOpen] = useState(false)
   const hudCutouts = layout.hudCutouts ?? []
   const usesFacecam = layoutShowsCam(layout)
@@ -259,16 +261,35 @@ export const Inspector = memo(function Inspector({
       {activeTab === 'layout' && (
         <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto overflow-x-hidden -ml-1 px-1 pb-1 [scrollbar-width:thin]">
           <section>
-            <div className="flex items-center justify-between gap-2">
-              <h2 className="mr-auto text-[13px] font-semibold">Framing</h2>
+            <div className="flex flex-wrap items-center gap-1">
+              <div className="mr-auto flex items-center gap-1">
+                <h2 className="text-[13px] font-semibold">Framing</h2>
+                <button
+                  type="button"
+                  aria-label="Framing help"
+                  aria-expanded={helpOpen}
+                  aria-controls={helpId}
+                  className="grid size-6 place-items-center rounded focus-visible:-outline-offset-2 text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] aria-expanded:bg-[var(--accent)]/15 aria-expanded:text-[var(--accent)]"
+                  onClick={() => setHelpOpen((open) => !open)}
+                  onKeyDown={(event) => {
+                    if (helpOpen && event.key === 'Escape') {
+                      event.stopPropagation()
+                      setHelpOpen(false)
+                    }
+                  }}
+                >
+                  <CircleHelp className="size-4" aria-hidden />
+                </button>
+              </div>
               {layout.mode !== 'blur' && (
                 <button
                   type="button"
                   className={smallButton}
+                  aria-label="Reset framing"
                   title="Reset framing for this layout. Keep the cutouts, captions and sound."
                   onClick={onResetFraming}
                 >
-                  Reset framing
+                  Reset
                 </button>
               )}
               <button
@@ -308,16 +329,11 @@ export const Inspector = memo(function Inspector({
               ) : null}
             </div>
 
-            <div className="mt-2 flex flex-col gap-1">
-              <p className="text-pretty text-[12px] text-[var(--text-muted)]">
-                {layout.mode === 'blur' ? 'Keeps the whole picture. Blur fills any space around it.'
-                  : layout.mode === 'full' ? cropDescription(layout.gameplayRect)
-                  : layout.mode === 'split' ? 'Frame the cam in the source. Drag the divider in the preview to change its height above the game.'
-                  : usesFacecam ? 'Crop the cam in the source. Move or resize it in the preview.'
-                  : 'Adjust the game height over the blurred background. Turn on Show cam to add a camera.'}
-                {layout.mode !== 'blur' && ' Framing stays the same throughout this Short.'}
-              </p>
+            <p id={helpId} hidden={!helpOpen} className="mt-2 text-pretty leading-relaxed text-[var(--text-secondary)]">
+              {framingHelp(layout)}
+            </p>
 
+            <div className="flex flex-col gap-1">
               {(layout.mode === 'pip' || layout.mode === 'wide-blur' || layout.mode === 'blur') && (
                 <button
                   type="button"
