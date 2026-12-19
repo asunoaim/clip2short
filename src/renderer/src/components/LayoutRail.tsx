@@ -4,6 +4,7 @@ import { Bookmark, Plus, Trash2 } from 'lucide-react'
 import type { LayoutMode, SavedPreset } from '@shared/types'
 import { fillDescription, layoutNames } from '../lib/layoutLabels'
 import { navigateOptions } from '../lib/editorKeys'
+import { useInlineHelp } from './useInlineHelp'
 import { cn } from '@renderer/lib/cn'
 
 interface LayoutRailProps {
@@ -71,6 +72,9 @@ export const LayoutRail = memo(function LayoutRail({
   const [removed, setRemoved] = useState<SavedPreset | null>(null)
   const [adding, setAdding] = useState(false)
   const [presetName, setPresetName] = useState('')
+
+  const presetHelp = useInlineHelp('Save preset',
+    'Reuse this layout, crops, cutouts and caption style on other clips.')
 
   const descriptions = {
     split: 'Cam on top', pip: 'Over game', 'wide-blur': wideCam ? 'Cam on' : 'Cam off',
@@ -146,21 +150,21 @@ export const LayoutRail = memo(function LayoutRail({
             })}
           </div>
 
-          <div className="mt-4 flex items-center justify-between border-t border-[var(--border-hairline)] pt-3">
+          <div className="mt-4 flex items-center gap-1 border-t border-[var(--border-hairline)] pt-3">
             <button
               type="button"
               aria-expanded={adding}
-              title="Save the layout, crops, cutouts and caption style"
               onClick={() => setAdding((v) => !v)}
-              className="pressable inline-flex h-6 w-full items-center justify-center gap-1.5 rounded border border-[var(--border-strong)] text-[12px] font-medium text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]"
+              className="pressable inline-flex h-6 flex-1 items-center justify-center gap-1 whitespace-nowrap rounded border border-[var(--border-strong)] text-[12px] font-medium text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]"
             >
               <Plus className="size-3.5" strokeWidth={1.5} />Save preset
             </button>
+            {presetHelp.button}
           </div>
+          {presetHelp.description}
 
           {adding && (
             <form onSubmit={handleSubmit} ref={revealForm} className="mt-2 flex flex-col gap-1.5">
-              <p className="text-[12px] text-[var(--text-secondary)]">Saves the layout, crops, cutouts and caption style.</p>
               <input
                 type="text"
                 autoFocus
@@ -204,48 +208,42 @@ export const LayoutRail = memo(function LayoutRail({
               }}>Undo delete</button>
           )}
           <div className="mt-2 flex flex-col gap-1">
-            {!adding && presets.length === 0 ? (
-              <p className="text-pretty text-[12px] text-[var(--text-muted)]">
-                Reuse your layout, cutouts and caption style on other clips.
-              </p>
-            ) : (
-              presets.map((p) => (
-                <div
-                  key={p.id}
-                  className="group flex min-h-7 items-center justify-between rounded px-1.5 hover:bg-[var(--surface-raised)]"
-                >
-                  <Tooltip.Root>
-                    <Tooltip.Trigger
-                      type="button"
-                      onClick={() => onApplyPreset(p)}
-                      className="flex min-w-0 flex-1 items-center gap-1.5 text-left text-[12px] text-[var(--text-secondary)] group-hover:text-[var(--text-primary)]"
-                    >
-                      <Bookmark className="size-3 shrink-0 text-[var(--text-muted)]" strokeWidth={1.5} />
-                      <span className="line-clamp-2 min-w-0 py-0.5 [overflow-wrap:anywhere]">{p.name}</span>
-                    </Tooltip.Trigger>
-                    <Tooltip.Portal>
-                      <Tooltip.Positioner side="right" sideOffset={28} className="z-50">
-                        <Tooltip.Popup className="max-w-64 rounded border border-[var(--border-strong)] bg-[var(--surface-raised)] px-2 py-1 text-[12px] text-[var(--text-primary)] [overflow-wrap:anywhere]">
-                          {p.name}
-                        </Tooltip.Popup>
-                      </Tooltip.Positioner>
-                    </Tooltip.Portal>
-                  </Tooltip.Root>
-                  <button
+            {presets.map((p) => (
+              <div
+                key={p.id}
+                className="group flex min-h-7 items-center justify-between rounded px-1.5 hover:bg-[var(--surface-raised)]"
+              >
+                <Tooltip.Root>
+                  <Tooltip.Trigger
                     type="button"
-                    aria-label={`Delete preset ${p.name}`}
-                    title="Delete preset"
-                    onClick={async () => {
-                      await onDeletePreset(p.id)
-                      setRemoved(p)
-                    }}
-                    className="hidden size-6 shrink-0 items-center justify-center rounded text-[var(--text-muted)] hover:text-[var(--danger)] focus-visible:inline-flex group-hover:inline-flex group-focus-within:inline-flex"
+                    onClick={() => onApplyPreset(p)}
+                    className="flex min-w-0 flex-1 items-center gap-1.5 text-left text-[12px] text-[var(--text-secondary)] group-hover:text-[var(--text-primary)]"
                   >
-                    <Trash2 className="size-3" strokeWidth={1.5} />
-                  </button>
-                </div>
-              ))
-            )}
+                    <Bookmark className="size-3 shrink-0 text-[var(--text-muted)]" strokeWidth={1.5} />
+                    <span className="line-clamp-2 min-w-0 py-0.5 [overflow-wrap:anywhere]">{p.name}</span>
+                  </Tooltip.Trigger>
+                  <Tooltip.Portal>
+                    <Tooltip.Positioner side="right" sideOffset={28} className="z-50">
+                      <Tooltip.Popup className="max-w-64 rounded border border-[var(--border-strong)] bg-[var(--surface-raised)] px-2 py-1 text-[12px] text-[var(--text-primary)] [overflow-wrap:anywhere]">
+                        {p.name}
+                      </Tooltip.Popup>
+                    </Tooltip.Positioner>
+                  </Tooltip.Portal>
+                </Tooltip.Root>
+                <button
+                  type="button"
+                  aria-label={`Delete preset ${p.name}`}
+                  title="Delete preset"
+                  onClick={async () => {
+                    await onDeletePreset(p.id)
+                    setRemoved(p)
+                  }}
+                  className="hidden size-6 shrink-0 items-center justify-center rounded text-[var(--text-muted)] hover:text-[var(--danger)] focus-visible:inline-flex group-hover:inline-flex group-focus-within:inline-flex"
+                >
+                  <Trash2 className="size-3" strokeWidth={1.5} />
+                </button>
+              </div>
+            ))}
           </div>
         </div>
       )}

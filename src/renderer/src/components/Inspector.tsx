@@ -1,5 +1,5 @@
-import { Activity, memo, useId, useRef, useState, type ReactNode } from 'react'
-import { ChevronDown, CircleHelp, FileText, FolderOpen, Headphones, Mic, Volume2, VolumeX, X } from 'lucide-react'
+import { Activity, memo, useRef, useState, type ReactNode } from 'react'
+import { ChevronDown, FileText, FolderOpen, Headphones, Mic, Volume2, VolumeX, X } from 'lucide-react'
 import type {
   AudioMixEntry,
   AudioTrackAnalysis,
@@ -18,6 +18,7 @@ import { framingHelp } from '../lib/layoutLabels'
 import { navigateOptions } from '../lib/editorKeys'
 import { cn } from '@renderer/lib/cn'
 import { HairlineSlider, SliderInput } from './HairlineSlider'
+import { useInlineHelp } from './useInlineHelp'
 import { optionPill } from './StatusPrimitives'
 
 export type InspectorTab = 'layout' | 'captions' | 'export'
@@ -71,15 +72,12 @@ const ROLE_BADGES: Partial<Record<AudioTrackAnalysis['role'], string>> = {
 function frameRateHint(sourceFps: number, canExport120: boolean): string {
   if (canExport120) {
     return Math.round(sourceFps) === 120
-      ? '120 fps matches your recording. It takes longer to export.'
-      : '120 fps keeps more motion detail than 60 fps. It takes longer to export.'
+      ? '120 fps matches your recording.'
+      : '120 fps keeps more motion detail than 60 fps.'
   }
-  if (!Number.isFinite(sourceFps) || sourceFps <= 0) {
-    return 'Could not read the recording’s frame rate. Try 30 fps or 60 fps.'
-  }
-  const tip = sourceFps <= 30.5
-    ? '60 fps would repeat frames.'
-    : 'Choose 60 fps for smoother motion.'
+  const tip = sourceFps > 30.5
+    ? 'Choose 60 fps for smoother motion.'
+    : 'Choose 30 fps for this recording. A higher frame rate cannot add motion detail.'
   return tip + ' To export at 120 fps, record at 120 fps or higher.'
 }
 
@@ -88,6 +86,8 @@ function QualityControl({ metadata, audioMix, exportDurationSec, exportSettings,
 >) {
   const { fps, bitrateMbps, qualityRatio } = exportSettings
   const { recommended, warnBelow } = qualityRange(metadata, fps)
+  const qualityHelp = useInlineHelp('Quality',
+    'Move the slider left for a smaller file or right to keep more detail in fast motion. The final file size can vary.')
   const slider = useRef<HTMLInputElement>(null)
   // Older drafts can start above today's recommendation. Keep the scale still during a drag.
   const [maximum, setMaximum] = useState(Math.max(bitrateMbps, recommended))
@@ -121,13 +121,17 @@ function QualityControl({ metadata, audioMix, exportDurationSec, exportSettings,
   return (
     <section className="border-t border-[var(--border-hairline)] pt-3 tabular-nums">
       <div className="flex h-6 items-center justify-between">
-        <h2 className="font-medium text-[var(--text-primary)]">Quality</h2>
+        <div className="flex items-center gap-1">
+          <h2 className="font-medium text-[var(--text-primary)]">Quality</h2>
+          {qualityHelp.button}
+        </div>
         {qualityRatio !== 1 && (
           <button type="button" className="h-6 text-[var(--accent)] hover:underline" onClick={reset}>
             Use recommended
           </button>
         )}
       </div>
+      {qualityHelp.description}
       <div className="flex items-baseline justify-between gap-2">
         <span>
           <span className="text-[var(--text-primary)]">Estimated {size}</span> for {formatShortDuration(exportDurationSec)}
@@ -188,8 +192,9 @@ export const Inspector = memo(function Inspector({
   onLayoutLiveChange, onLayoutCommit, onAudioMixLive, onAudioMixChange,
   onExportSettingsChange, onPickOutputFolder, onClearOutputFolder, onSelectCaptionSource, preparing
 }: InspectorProps) {
-  const helpId = useId()
-  const [helpOpen, setHelpOpen] = useState(false)
+  const framing = useInlineHelp('Framing', framingHelp(layout))
+  const cutouts = useInlineHelp('Screen cutouts',
+    'Choose Add cutout. Drag the Copy box over a score or minimap on the original video. Move the matching Place box where you want it in the Short.')
   const [optionsOpen, setOptionsOpen] = useState(false)
   const hudCutouts = layout.hudCutouts ?? []
   const usesFacecam = layoutShowsCam(layout)
@@ -212,7 +217,9 @@ export const Inspector = memo(function Inspector({
   const { fps: sourceFps, audioTracks } = metadata
   const { qualityRatio } = exportSettings
   const frameRates = exportFrameRates(sourceFps)
-  const canExport120 = frameRates.includes(120)
+  const frameRate = useInlineHelp('Frame rate', frameRateHint(sourceFps, frameRates.includes(120)))
+  const folder = useInlineHelp('Export folder',
+    'Choose a folder for future exports. If a filename already exists, Clip2Short adds a number to keep both videos.')
 
   return (
     <aside className="flex w-72 shrink-0 flex-col border-l border-[var(--border-hairline)] bg-[var(--surface-base)] p-3">
@@ -264,22 +271,7 @@ export const Inspector = memo(function Inspector({
             <div className="flex flex-wrap items-center gap-1">
               <div className="mr-auto flex items-center gap-1">
                 <h2 className="text-[13px] font-semibold">Framing</h2>
-                <button
-                  type="button"
-                  aria-label="Framing help"
-                  aria-expanded={helpOpen}
-                  aria-controls={helpId}
-                  className="grid size-6 place-items-center rounded focus-visible:-outline-offset-2 text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] aria-expanded:bg-[var(--accent)]/15 aria-expanded:text-[var(--accent)]"
-                  onClick={() => setHelpOpen((open) => !open)}
-                  onKeyDown={(event) => {
-                    if (helpOpen && event.key === 'Escape') {
-                      event.stopPropagation()
-                      setHelpOpen(false)
-                    }
-                  }}
-                >
-                  <CircleHelp className="size-4" aria-hidden />
-                </button>
+                {framing.button}
               </div>
               {layout.mode !== 'blur' && (
                 <button
@@ -329,9 +321,7 @@ export const Inspector = memo(function Inspector({
               ) : null}
             </div>
 
-            <p id={helpId} hidden={!helpOpen} className="mt-2 text-pretty leading-relaxed text-[var(--text-secondary)]">
-              {framingHelp(layout)}
-            </p>
+            {framing.description}
 
             <div className="flex flex-col gap-1">
               {(layout.mode === 'pip' || layout.mode === 'wide-blur' || layout.mode === 'blur') && (
@@ -426,26 +416,25 @@ export const Inspector = memo(function Inspector({
           </section>
 
           <section className="border-t border-[var(--border-hairline)] pt-3">
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-1">
               <h2 className="text-[13px] font-semibold">
                 Screen cutouts · {hudCutouts.length}/{MAX_HUD_CUTOUTS}
               </h2>
+              {cutouts.button}
               <button
                 type="button"
                 disabled={hudCutouts.length >= MAX_HUD_CUTOUTS}
                 title="Copy a piece of the game screen, like the killfeed or minimap, onto the Short"
                 onClick={onAddHud}
-                className={subtleButton}
+                className={cn(subtleButton, 'ml-auto')}
               >
                 Add cutout
               </button>
             </div>
-            <p className="mt-1.5 text-pretty text-[12px] text-[var(--text-muted)]">
-              {hudCutouts.length === 0
-                ? 'Copy a score or minimap into the Short.'
-                : 'Drag the Copy box over the source. Move its matching Place box in the preview.'}
-              {hudCutouts.length >= MAX_HUD_CUTOUTS && ' Remove one to add another.'}
-            </p>
+            {cutouts.description}
+            {hudCutouts.length >= MAX_HUD_CUTOUTS && (
+              <p className="mt-1.5 text-[12px] text-[var(--text-secondary)]">Remove one to add another.</p>
+            )}
             {hudCutouts.length > 0 && (
               <ul className="mt-1.5 flex flex-col gap-0.5">
                 {hudCutouts.map((c, i) => (
@@ -615,11 +604,15 @@ export const Inspector = memo(function Inspector({
       {activeTab === 'export' && (
         <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto -ml-1 px-1 pb-1 text-[12px] text-[var(--text-secondary)] [scrollbar-width:thin]">
           <section>
-            <h2 className="font-medium text-[var(--text-primary)]">Export folder</h2>
+            <div className="flex items-center gap-1">
+              <h2 className="font-medium text-[var(--text-primary)]">Export folder</h2>
+              {folder.button}
+            </div>
             <p className="mt-1">{exportSettings.outputDir ? 'Used for all recordings until you reset it.' : 'Beside each recording.'}</p>
             {exportSettings.outputDir && (
               <p className="mt-1 max-h-20 select-text overflow-y-auto [overflow-wrap:anywhere]">{exportSettings.outputDir}</p>
             )}
+            {folder.description}
             <div className="mt-2 flex flex-wrap items-center gap-2">
               <button type="button" className={cn(smallButton, 'h-7 gap-1.5')} onClick={onPickOutputFolder}>
                 <FolderOpen className="size-3.5" strokeWidth={1.5} />
@@ -634,7 +627,10 @@ export const Inspector = memo(function Inspector({
           </section>
           <section className="border-t border-[var(--border-hairline)] pt-3">
             <div className="flex items-center justify-between gap-2">
-              <h2 className="font-medium text-[var(--text-primary)]">Frame rate</h2>
+              <div className="flex items-center gap-1">
+                <h2 className="font-medium text-[var(--text-primary)]">Frame rate</h2>
+                {frameRate.button}
+              </div>
               {sourceFps > 0 && <span className="tabular-nums">Source {Number(sourceFps.toFixed(2))} fps</span>}
             </div>
             <div className="my-1.5 grid auto-cols-fr grid-flow-col gap-1">
@@ -658,7 +654,13 @@ export const Inspector = memo(function Inspector({
                 </button>
               ))}
             </div>
-            <p className="text-pretty">{frameRateHint(sourceFps, canExport120)}</p>
+            {!Number.isFinite(sourceFps) || sourceFps <= 0 ? (
+              <p>Could not read the recording’s frame rate. Try 30 fps or 60 fps.</p>
+            ) : exportSettings.fps > Math.round(sourceFps) && (
+              <p className="text-[var(--warning)]">{exportSettings.fps} fps will repeat frames.</p>
+            )}
+            {exportSettings.fps === 120 && <p>120 fps takes longer to export.</p>}
+            {frameRate.description}
           </section>
           <QualityControl key={exportSettings.fps} metadata={metadata} audioMix={audioMix}
             exportDurationSec={exportDurationSec} exportSettings={exportSettings}
