@@ -82,6 +82,8 @@ Open the pause panel again and choose **Restore pause** beside a cut to bring it
 | A wide view with room for a camera | **Wide blur** fills the space around the game with blur. |
 | The entire recording | **Fit with blur** keeps all four edges visible. |
 
+When Clip2Short spots a camera on a new recording, a dashed amber box marks it on the original video. Choose **Use in Split** to put the camera above the game, or **No cam** to dismiss the suggestion. You can also keep editing. The suggestion alone never changes the Short.
+
 Framing applies throughout the Short. Clip2Short remembers framing for recordings of the same size. Choose **Save preset** to reuse a layout with its crops, cutouts and caption style on another clip. Use **Undo delete** to restore the last preset you removed.
 
 Expand the preview to hide editing boxes and guides. Press Esc to return. Turn on the Shorts, Reels or TikTok guides to check where platform controls might cover the action. The guides stay out of the export.
