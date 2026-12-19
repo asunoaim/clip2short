@@ -1,7 +1,21 @@
 import { describe, expect, it } from 'vitest'
-import { moveEdge, parseTrimTime, position, rulerTicks, stepFrame, trimError, timelineView, trimTime, visiblePeaks, zoomAt } from '../timeline'
+import { compactTime, timelineLength, moveEdge, parseTrimTime, position, rulerTicks, stepFrame, trimError, timelineView, trimTime, visiblePeaks, zoomAt } from '../timeline'
 
 describe('timeline navigation', () => {
+  it('rounds display times without changing exact trim text', () => {
+    expect(compactTime(22.35)).toBe('0:22.4')
+    expect(trimTime(22.35)).toBe('0:22.350')
+    expect(compactTime(59.96)).toBe('1:00.0')
+    expect(compactTime(3599.96)).toBe('1:00:00.0')
+  })
+
+  it('keeps finished lengths on the correct side of the warning', () => {
+    expect(timelineLength(179.999)).toBe('2:59.999')
+    expect(timelineLength(180)).toBe('3:00.0')
+    expect(timelineLength(180.001)).toBe('3:00.001')
+    expect(timelineLength(180.08)).toBe('3:00.1')
+  })
+
   const hour = timelineView(3600, 0, 3600)
 
   it('keeps the time under the pointer fixed and bounds panning at both ends', () => {
@@ -36,7 +50,7 @@ describe('timeline navigation', () => {
     expect(moveEdge(end, 'end', 3601, 3600)).toEqual(start)
   })
 
-  it.each([30, 60, 60000 / 1001])('steps at the recording rate despite rounded seeks at %s fps', (rate) => {
+  it.each([30, 60, 120, 240, 60000 / 1001])('steps at the recording rate despite rounded seeks at %s fps', (rate) => {
     let time = 0
     for (let i = 0; i < 10; i++) time = stepFrame(Number(time.toFixed(6)), 1, rate)
     expect(time).toBeCloseTo(10 / rate, 9)
@@ -46,7 +60,7 @@ describe('timeline navigation', () => {
   it('explains invalid, out-of-bounds and reversed times before committing', () => {
     const trim = { startSec: 1, endSec: 3 }
     expect(trimError(null, 'start', trim, 4)).toContain('1:02.500')
-    expect(trimError(5, 'end', trim, 4)).toContain('00:04')
+    expect(trimError(5, 'end', trim, 4)).toContain('0:04.000')
     expect(trimError(3, 'start', trim, 4)).toContain('0.5')
     expect(trimError(0.9, 'end', trim, 4)).toContain('0.5')
     expect(trimError(2.5, 'start', trim, 4)).toBeNull()

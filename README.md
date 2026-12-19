@@ -34,6 +34,8 @@ For recordings longer than three minutes, Clip2Short starts with the last three 
 
 Scroll over the waveform to zoom around the pointer. Hold Shift and scroll to pan, or drag the bar above the time markers. **Zoom to selection** fills the timeline with the selected range. **Zoom out to full clip** shows the entire recording. Neither changes the export.
 
+**Start** and **End** show tenths of a second. Select either field to see milliseconds. If you enter `0:22.350`, the field shows `0:22.4` until you select it again. **Length** accounts for pause cuts and shows extra digits when rounding could hide a difference from three minutes.
+
 Type seconds or a time such as `1:02:03.500` into **Start** or **End** and press Enter. Use Up or Down in either field to move one source frame. The player arrows step at the same rate. A lower frame rate preview can show the same image on adjacent steps. Export reads the original recording. You can also select a trim handle and press Left or Right. Hold Shift with Left or Right to move one second.
 
 Choose **Browse folder** to see a folder of recordings. **Show exports** includes the Shorts you saved there. Use **Older** and **Newer** to browse folders with more than 1,000 clips.

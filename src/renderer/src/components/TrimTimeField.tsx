@@ -1,6 +1,6 @@
-import { useId, useRef, useState } from 'react'
+import { useId, useLayoutEffect, useRef, useState } from 'react'
 import type { TrimRange } from '@shared/types'
-import { parseTrimTime, stepFrame, trimError, trimTime, type Edge } from '@shared/timeline'
+import { compactTime, parseTrimTime, stepFrame, trimError, trimTime, type Edge } from '@shared/timeline'
 
 export function TrimTimeField({ edge, seconds, onChange, trim, duration, fps }: {
   edge: Edge
@@ -10,6 +10,12 @@ export function TrimTimeField({ edge, seconds, onChange, trim, duration, fps }: 
   duration: number
   fps: number
 }) {
+  const input = useRef<HTMLInputElement>(null)
+  const [focused, setFocused] = useState(false)
+  useLayoutEffect(() => {
+    if (focused) input.current?.select()
+  }, [focused])
+
   const [text, setText] = useState<string | null>(null)
   const cancel = useRef(false)
   const id = useId()
@@ -24,6 +30,7 @@ export function TrimTimeField({ edge, seconds, onChange, trim, duration, fps }: 
         {edge === 'start' ? 'I' : 'O'}
       </kbd>
       <input
+        ref={input}
         type="text"
         data-trim-time=""
         aria-label={`Trim ${edge} time`}
@@ -31,17 +38,18 @@ export function TrimTimeField({ edge, seconds, onChange, trim, duration, fps }: 
         aria-describedby={message ? id : undefined}
         title="Enter seconds or h:mm:ss.sss. Up and Down move one source frame. Esc cancels."
         className="h-7 w-[110px] rounded border border-[var(--border-strong)] bg-[var(--surface-backdrop)] px-1 text-center font-mono tabular-nums text-[var(--text-primary)] aria-invalid:border-[var(--warning)]"
-        value={text ?? trimTime(seconds)}
-        onFocus={(event) => {
+        value={text ?? (focused ? trimTime(seconds) : compactTime(seconds))}
+        onFocus={() => {
           cancel.current = false
           setNotice(null)
-          event.target.select()
+          setFocused(true)
         }}
         onChange={(event) => {
           setNotice(null)
           setText(event.target.value)
         }}
         onBlur={() => {
+          setFocused(false)
           if (!cancel.current && text !== null && !error && time !== null && time !== seconds) onChange(time)
           setNotice(null)
           setText(null)

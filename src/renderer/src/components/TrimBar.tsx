@@ -3,8 +3,8 @@ import { Pause, Play, Square, SkipBack, SkipForward, Volume1, Volume2, VolumeX, 
 import type { SpeechRange, TrimRange } from '@shared/types'
 import { clamp } from '@shared/layout'
 import { outputDuration } from '@shared/pauses'
-import { SHORT_MAX_DURATION_SEC, formatShortDuration } from '@shared/timecode'
-import { moveEdge, position, rulerTicks, stepFrame, timelineView, trimTime, visiblePeaks, zoomAt, type Edge } from '@shared/timeline'
+import { SHORT_MAX_DURATION_SEC } from '@shared/timecode'
+import { compactTime, timelineLength, moveEdge, position, rulerTicks, stepFrame, timelineView, trimTime, visiblePeaks, zoomAt, type Edge } from '@shared/timeline'
 import { cn } from '@renderer/lib/cn'
 import { blurActive } from '@renderer/lib/editorKeys'
 import type { PlaybackClock } from '@renderer/lib/playbackClock'
@@ -99,7 +99,7 @@ export const TrimBar = memo(function TrimBar({
   const [suggestions, setSuggestions] = useState<SpeechRange[] | null>(null)
   const ticks = rulerTicks(view, width)
   const fractions = ticks.length > 1 && ticks[1] - ticks[0] < 0.999
-  const ratesDiffer = previewFps && Math.abs(previewFps - fps) > 0.1
+  const ratesDiffer = previewFps && Math.round(previewFps) !== Math.round(fps)
   const stepHint = ratesDiffer ? ' The preview can repeat or skip frames.' : ''
   const percent = (sec: number) => 100 * position(view, sec)
   const visible = (pct: number) => clamp(pct, 0, 100)
@@ -182,7 +182,7 @@ export const TrimBar = memo(function TrimBar({
         playheadRef.current.hidden = pct < 0 || pct > 100
         playheadRef.current.style.left = `${pct}%`
       }
-      const formatted = trimTime(clamped)
+      const formatted = isPlaying ? compactTime(clamped) : trimTime(clamped)
       if (timecodeRef.current && formatted !== lastTimecodeTextRef.current) {
         lastTimecodeTextRef.current = formatted
         timecodeRef.current.textContent = formatted
@@ -354,11 +354,11 @@ export const TrimBar = memo(function TrimBar({
             <SkipForward className="size-3.5" strokeWidth={1.5} />
           </button>
 
-          <span ref={timecodeRef} className="ml-2 font-mono text-[12px] tabular-nums text-[var(--text-primary)]">
-            {trimTime(playbackClock.get())}
+          <span ref={timecodeRef} style={{ minWidth: `${trimTime(durationSec).length}ch` }} className="ml-2 text-right font-mono text-[13px] tabular-nums text-[var(--text-primary)]">
+            {isPlaying ? compactTime(playbackClock.get()) : trimTime(playbackClock.get())}
           </span>
           <span className="font-mono text-[12px] tabular-nums text-[var(--text-muted)]">
-            / {trimTime(durationSec)}
+            / {compactTime(durationSec)}
           </span>
           {previewVolume && <PreviewVolume {...previewVolume} />}
         </div>
@@ -386,7 +386,7 @@ export const TrimBar = memo(function TrimBar({
           />
         ))}
         <span className={cn('shrink-0 tabular-nums', overShortLimit && 'text-[var(--warning)]')}>
-          Length {formatShortDuration(clipLength)}
+          Length <strong className={cn('font-medium', !overShortLimit && 'text-[var(--text-primary)]')}>{timelineLength(clipLength)}</strong>
           {!!trim.pauses?.cuts.length && ' after cuts'}
           {overShortLimit && ' · Over 3 min'}
           {showInitialTrim && ' · Last 3 minutes selected'}
