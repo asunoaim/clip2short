@@ -26,10 +26,10 @@ function revealForm(form: HTMLFormElement | null) {
 const MODES: LayoutMode[] = ['split', 'pip', 'wide-blur', 'blur', 'full']
 
 function ModeGlyph({ mode, active, wideCam }: { mode: LayoutMode; active: boolean; wideCam: boolean }) {
-  const accent = active ? 'bg-[var(--accent)]/60' : 'bg-[var(--text-muted)]/35'
-  const cam = active ? 'bg-[var(--facecam)]/75' : 'bg-[var(--text-muted)]/55'
+  const accent = active ? 'bg-[var(--accent)]/60' : 'bg-[var(--accent)]/40'
+  const cam = active ? 'bg-[var(--facecam)]/75' : 'bg-[var(--facecam)]/60'
   return (
-    <div className="relative flex h-11 w-6 shrink-0 flex-col overflow-hidden rounded-[3px] border border-[var(--border-strong)] bg-[var(--surface-backdrop)] p-0.5">
+    <div className="layout-diagram relative flex h-11 w-6 shrink-0 flex-col overflow-hidden rounded-[3px] border border-[var(--border-strong)] bg-[var(--surface-backdrop)] p-0.5">
       {mode === 'split' && (
         <>
           <div className={cn('h-[34%] w-full rounded-[1px]', cam)} />
@@ -38,7 +38,7 @@ function ModeGlyph({ mode, active, wideCam }: { mode: LayoutMode; active: boolea
       )}
       {mode === 'pip' && (
         <div className={cn('relative h-full w-full rounded-[1px]', accent)}>
-          <div className={cn('absolute right-0.5 top-1 h-2.5 w-3 rounded-[1px]', cam)} />
+          <div className={cn('absolute right-0.5 top-1 h-1/4 w-3/5 rounded-[1px]', cam)} />
         </div>
       )}
       {mode === 'wide-blur' && (
@@ -88,7 +88,7 @@ export const LayoutRail = memo(function LayoutRail({
   }
 
   return (
-    <aside className="flex w-40 shrink-0 flex-col border-r border-[var(--border-hairline)] bg-[var(--surface-base)] p-3">
+    <aside data-panel={tab} className="editor-rail flex w-40 shrink-0 flex-col border-r border-[var(--border-hairline)] bg-[var(--surface-base)] p-3">
       <div
         role="tablist"
         aria-label="Left panel"
@@ -106,7 +106,7 @@ export const LayoutRail = memo(function LayoutRail({
             className={cn(
               'flex items-center justify-center gap-1 rounded text-[12px] font-medium transition-colors',
               tab === id
-                ? 'bg-[var(--surface-raised)] text-[var(--text-primary)]'
+                ? 'bg-[var(--accent)]/20 text-[var(--text-primary)]'
                 : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
             )}
           >
@@ -118,7 +118,7 @@ export const LayoutRail = memo(function LayoutRail({
       {tab === 'library' && <div className="mt-2 flex min-h-0 flex-1 flex-col">{libraryPanel}</div>}
       {tab === 'layout' && (
         <div className="-mx-2 min-h-0 flex-1 overflow-y-auto px-2 pb-2 [scrollbar-width:thin]">
-          <div className="mt-2 flex flex-col gap-1.5" role="radiogroup" data-arrow-keys aria-label="Vertical layout mode" onKeyDown={navigateOptions}>
+          <div className="layout-options mt-2 flex flex-col gap-1.5" role="radiogroup" data-arrow-keys aria-label="Vertical layout mode" onKeyDown={navigateOptions}>
             {MODES.map((mode) => {
               const active = activeMode === mode
               return (
@@ -130,16 +130,16 @@ export const LayoutRail = memo(function LayoutRail({
                   aria-checked={active}
                   onClick={() => onSelectMode(mode)}
                   className={cn(
-                    'pressable flex items-center gap-1.5 rounded-md border px-1.5 py-1.5 text-left',
+                    'pressable flex items-center gap-1.5 rounded-md border font-medium px-1.5 py-1.5 text-left',
                     active
-                      ? 'border-[var(--accent)] bg-[var(--surface-raised)] text-[var(--text-primary)]'
+                      ? 'border-[var(--accent)] bg-[var(--accent)]/15 font-semibold text-[var(--text-primary)]'
                       : 'border-transparent bg-transparent text-[var(--text-secondary)] hover:bg-[var(--surface-raised)] hover:text-[var(--text-primary)]'
                   )}
                 >
                   <ModeGlyph mode={mode} active={active} wideCam={wideCam} />
                   <div className="min-w-0">
-                    <div className="truncate text-[13px] font-medium">{layoutNames[mode]}</div>
-                    <div className="truncate text-[12px] text-[var(--text-muted)]">{descriptions[mode]}</div>
+                    <div className="truncate text-[13px]">{layoutNames[mode]}</div>
+                    <div className="truncate text-[12px] font-normal text-[var(--text-muted)]">{descriptions[mode]}</div>
                   </div>
                 </button>
               )

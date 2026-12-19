@@ -1,5 +1,5 @@
 import { Activity, memo, useRef, useState, type ReactNode } from 'react'
-import { FileText, FolderOpen, Headphones, Mic, Volume2, VolumeX, X } from 'lucide-react'
+import { ChevronDown, FileText, FolderOpen, Headphones, Mic, Volume2, VolumeX, X } from 'lucide-react'
 import type {
   AudioMixEntry,
   AudioTrackAnalysis,
@@ -176,7 +176,7 @@ const trackIconButton = (active: boolean) =>
 const inspectorTab = cn(
   'flex flex-col items-center justify-center gap-px rounded whitespace-nowrap text-[12px] leading-none font-medium',
   'text-[var(--text-secondary)] hover:text-[var(--text-primary)]',
-  'aria-selected:bg-[var(--surface-raised)] aria-selected:text-[var(--text-primary)]'
+  'aria-selected:bg-[var(--accent)]/20 aria-selected:text-[var(--text-primary)]'
 )
 
 export const Inspector = memo(function Inspector({
@@ -188,6 +188,7 @@ export const Inspector = memo(function Inspector({
   onLayoutLiveChange, onLayoutCommit, onAudioMixLive, onAudioMixChange,
   onExportSettingsChange, onPickOutputFolder, onClearOutputFolder, onSelectCaptionSource, preparing
 }: InspectorProps) {
+  const [optionsOpen, setOptionsOpen] = useState(false)
   const hudCutouts = layout.hudCutouts ?? []
   const usesFacecam = layoutShowsCam(layout)
   const suggesting = facecamStatus === 'suggested'
@@ -259,7 +260,7 @@ export const Inspector = memo(function Inspector({
         <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto overflow-x-hidden -ml-1 px-1 pb-1 [scrollbar-width:thin]">
           <section>
             <div className="flex items-center justify-between gap-2">
-              <h2 className="mr-auto text-[12px] font-medium text-[var(--text-secondary)]">Framing</h2>
+              <h2 className="mr-auto text-[13px] font-semibold">Framing</h2>
               {layout.mode !== 'blur' && (
                 <button
                   type="button"
@@ -317,87 +318,100 @@ export const Inspector = memo(function Inspector({
                 {layout.mode !== 'blur' && ' Framing stays the same throughout this Short.'}
               </p>
 
-              {layout.mode === 'pip' && (
-                <div className="mt-1">
-                  <div className="mb-1.5 text-[12px] text-[var(--text-secondary)]">Corner</div>
-                  <div className="grid grid-cols-2 gap-1">
-                    {(['top-left', 'top-right', 'bottom-left', 'bottom-right'] as const).map((pos) => (
-                      <button
-                        key={pos}
-                        type="button"
-                        onClick={() => onLayoutCommit({ ...layout, pipPosition: pos, pipX: undefined, pipY: undefined })}
-                        className={cn(
-                          'pressable h-7 rounded border text-[12px] capitalize',
-                          optionPill(layout.pipX === undefined && layout.pipPosition === pos, 'bg-transparent')
-                        )}
-                      >
-                        {pos.replace('-', ' ')}
-                      </button>
-                    ))}
+              {(layout.mode === 'pip' || layout.mode === 'wide-blur' || layout.mode === 'blur') && (
+                <button
+                  type="button"
+                  className="layout-options-toggle mt-1 items-center gap-1 self-start rounded py-1 text-[12px] font-medium"
+                  aria-expanded={optionsOpen}
+                  onClick={() => setOptionsOpen((open) => !open)}
+                >
+                  <ChevronDown className={cn('size-4', !optionsOpen && '-rotate-90')} />
+                  {layout.mode === 'pip' ? 'Camera corner' : layout.mode === 'blur' ? 'Background blur' : 'Wide blur settings'}
+                </button>
+              )}
+              <div className="layout-settings" data-open={optionsOpen}>
+                {layout.mode === 'pip' && (
+                  <div className="mt-1">
+                    <div className="mb-1.5 text-[12px] text-[var(--text-secondary)] [@media(height<800px)]:hidden">Corner</div>
+                    <div className="grid grid-cols-2 gap-1">
+                      {(['top-left', 'top-right', 'bottom-left', 'bottom-right'] as const).map((pos) => (
+                        <button
+                          key={pos}
+                          type="button"
+                          onClick={() => onLayoutCommit({ ...layout, pipPosition: pos, pipX: undefined, pipY: undefined })}
+                          className={cn(
+                            'pressable h-7 rounded border text-[12px] capitalize',
+                            optionPill(layout.pipX === undefined && layout.pipPosition === pos, 'bg-transparent')
+                          )}
+                        >
+                          {pos.replace('-', ' ')}
+                        </button>
+                      ))}
+                    </div>
                   </div>
-                </div>
-              )}
+                )}
 
-              {layout.mode === 'wide-blur' && (
-                <HairlineSlider
-                  label="Gameplay Height"
-                  value={layout.blurGameplayHeight ?? 0.8}
-                  min={0.45}
-                  max={0.92}
-                  step={0.01}
-                  fineStep={0.005}
-                  defaultValue={0.8}
-                  display={`${Math.round((layout.blurGameplayHeight ?? 0.8) * 100)}%`}
-                  onChange={(v) => onLayoutLiveChange({ ...layout, blurGameplayHeight: v })}
-                  onCommit={(v) => onLayoutCommit({ ...layout, blurGameplayHeight: v })}
-                />
-              )}
+                {layout.mode === 'wide-blur' && (
+                  <HairlineSlider
+                    label="Gameplay Height"
+                    value={layout.blurGameplayHeight ?? 0.8}
+                    min={0.45}
+                    max={0.92}
+                    step={0.01}
+                    fineStep={0.005}
+                    defaultValue={0.8}
+                    display={`${Math.round((layout.blurGameplayHeight ?? 0.8) * 100)}%`}
+                    onChange={(v) => onLayoutLiveChange({ ...layout, blurGameplayHeight: v })}
+                    onCommit={(v) => onLayoutCommit({ ...layout, blurGameplayHeight: v })}
+                  />
+                )}
 
-              {(layout.mode === 'wide-blur' || layout.mode === 'blur') && (
-                <HairlineSlider
-                  label="Background Blur"
-                  value={layout.blurStrength}
-                  min={10}
-                  max={42}
-                  step={1}
-                  defaultValue={24}
-                  display={`${layout.blurStrength}px`}
-                  onChange={(v) => onLayoutLiveChange({ ...layout, blurStrength: v })}
-                  onCommit={(v) => onLayoutCommit({ ...layout, blurStrength: v })}
-                />
-              )}
+                {(layout.mode === 'wide-blur' || layout.mode === 'blur') && (
+                  <HairlineSlider
+                    label="Background Blur"
+                    value={layout.blurStrength}
+                    min={10}
+                    max={42}
+                    step={1}
+                    defaultValue={24}
+                    display={`${layout.blurStrength}px`}
+                    onChange={(v) => onLayoutLiveChange({ ...layout, blurStrength: v })}
+                    onCommit={(v) => onLayoutCommit({ ...layout, blurStrength: v })}
+                  />
+                )}
 
-              {layout.mode === 'wide-blur' && (
-                <div className="mt-1 flex items-center justify-between py-0.5">
-                  <span className="text-[12px] text-[var(--text-secondary)]">Show cam</span>
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={layout.wideBlurShowCam !== false}
-                    aria-label="Show cam"
-                    onClick={() => onLayoutCommit({ ...layout, wideBlurShowCam: layout.wideBlurShowCam === false })}
-                    className={cn(
-                      'inline-flex h-4 w-7 items-center rounded-full border p-0.5 transition-colors',
-                      layout.wideBlurShowCam !== false
-                        ? 'border-[var(--accent)] bg-[var(--accent)]'
-                        : 'border-[var(--border-strong)] bg-[var(--surface-raised)]'
-                    )}
-                  >
-                    <span
+                {layout.mode === 'wide-blur' && (
+                  <div className="mt-1 flex items-center justify-between py-0.5">
+                    <span className="text-[12px] text-[var(--text-secondary)]">Show cam</span>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={layout.wideBlurShowCam !== false}
+                      aria-label="Show cam"
+                      onClick={() => onLayoutCommit({ ...layout, wideBlurShowCam: layout.wideBlurShowCam === false })}
                       className={cn(
-                        'size-2.5 rounded-full bg-[var(--text-primary)] transition-transform',
-                        layout.wideBlurShowCam !== false ? 'translate-x-3' : 'translate-x-0'
+                        'inline-flex h-4 w-7 items-center rounded-full border p-0.5 transition-colors',
+                        layout.wideBlurShowCam !== false
+                          ? 'border-[var(--accent)] bg-[var(--accent)]'
+                          : 'border-[var(--border-strong)] bg-[var(--surface-raised)]'
                       )}
-                    />
-                  </button>
-                </div>
-              )}
+                    >
+                      <span
+                        className={cn(
+                          'size-2.5 rounded-full bg-[var(--text-primary)] transition-transform',
+                          layout.wideBlurShowCam !== false ? 'translate-x-3' : 'translate-x-0'
+                        )}
+                      />
+                    </button>
+                  </div>
+                )}
+              </div>
             </div>
           </section>
 
           <section className="border-t border-[var(--border-hairline)] pt-3">
             <div className="flex items-center justify-between gap-2">
-              <h2 className="text-[12px] font-medium text-[var(--text-secondary)]">
+              <h2 className="text-[13px] font-semibold">
                 Screen cutouts · {hudCutouts.length}/{MAX_HUD_CUTOUTS}
               </h2>
               <button
@@ -451,7 +465,7 @@ export const Inspector = memo(function Inspector({
 
           <section className="border-t border-[var(--border-hairline)] pt-3">
             <div className="flex items-center justify-between">
-              <h2 className="text-[12px] font-medium text-[var(--text-secondary)]">Audio Tracks</h2>
+              <h2 className="text-[13px] font-semibold">Audio Tracks</h2>
               <span className="text-[12px] tabular-nums text-[var(--text-muted)]">
                 {soloTrack !== null ? (
                   <button type="button" className={smallButton} onClick={() => onSoloTrack?.(null)}>
