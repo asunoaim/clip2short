@@ -24,8 +24,10 @@ export function destRectStyle(dest: PixelRect, extra?: CSSProperties): CSSProper
 }
 
 type DragMeta = {
-  startX: number
-  startY: number
+  lastX: number
+  lastY: number
+  dx: number
+  dy: number
   boxW: number
   boxH: number
   moved: boolean
@@ -36,11 +38,13 @@ export function useBoxInteraction<TDrag extends object, TState>({
   latest,
   containerRef,
   onMove,
+  dragScale,
   onCommit,
   onEnd
 }: {
   latest: TState
   containerRef: RefObject<HTMLDivElement | null>
+  dragScale?: (drag: TDrag, event: PointerEvent) => number
   onMove: (drag: TDrag & DragMeta, dxPx: number, dyPx: number) => void
   onCommit: (state: TState) => void
   onEnd?: () => void
@@ -64,8 +68,10 @@ export function useBoxInteraction<TDrag extends object, TState>({
     afterCapture?.(el)
     dragRef.current = {
       ...payload,
-      startX: e.clientX,
-      startY: e.clientY,
+      lastX: e.clientX,
+      lastY: e.clientY,
+      dx: 0,
+      dy: 0,
       boxW: bounds.width,
       boxH: bounds.height,
       moved: false
@@ -77,11 +83,17 @@ export function useBoxInteraction<TDrag extends object, TState>({
     e.stopPropagation()
     const drag = dragRef.current
     if (!drag) return
-    const dxPx = e.clientX - drag.startX
-    const dyPx = e.clientY - drag.startY
+    const dxPx = e.clientX - drag.lastX
+    const dyPx = e.clientY - drag.lastY
     if (!drag.moved && Math.hypot(dxPx, dyPx) < 2) return
     drag.moved = true
-    onMove(drag, dxPx, dyPx)
+    // Scale only new movement so changing precision mid-drag cannot jump the box.
+    const scale = dragScale?.(drag, e) ?? 1
+    drag.dx += dxPx * scale
+    drag.dy += dyPx * scale
+    drag.lastX = e.clientX
+    drag.lastY = e.clientY
+    onMove(drag, drag.dx, drag.dy)
   }
 
   const onPointerUp = (e: PointerEvent): void => {
@@ -108,7 +120,7 @@ export function useBoxInteraction<TDrag extends object, TState>({
     startDrag,
     markKeyEdit,
     commitKey,
-    pointerHandlers: { onPointerMove, onPointerUp, onPointerCancel: onPointerUp }
+    pointerHandlers: { onPointerMove, onPointerUp, onPointerCancel: onPointerUp, onLostPointerCapture: onPointerUp }
   }
 }
 
@@ -135,6 +147,7 @@ const HANDLE_POS_SM: Record<'nw' | 'ne' | 'sw' | 'se', string> = {
 
 export function ResizeHandles<H extends BoxHandle>({
   handles,
+  activeHandle,
   colorVar,
   size,
   handleClassName,
@@ -142,6 +155,7 @@ export function ResizeHandles<H extends BoxHandle>({
   pointerHandlers
 }: {
   handles: readonly H[]
+  activeHandle?: H
   colorVar: string
   size: 'sm' | 'lg'
   handleClassName?: string
@@ -156,6 +170,7 @@ export function ResizeHandles<H extends BoxHandle>({
     <>
       {handles.map((handle) => {
         const isCorner = handle.length === 2
+        const color = handle === activeHandle ? 'white' : colorVar
         return (
           <div
             key={handle}
@@ -168,7 +183,7 @@ export function ResizeHandles<H extends BoxHandle>({
             )}
           >
             <span
-              style={isCorner ? { borderColor: colorVar } : { backgroundColor: colorVar }}
+              style={isCorner ? { borderColor: color } : { backgroundColor: color }}
               className={cn(
                 'pointer-events-none rounded-[2px]',
                 isCorner

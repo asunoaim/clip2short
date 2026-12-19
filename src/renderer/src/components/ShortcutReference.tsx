@@ -56,6 +56,7 @@ const groups = [
       ['Hide or restore focused word', 'Delete'],
       ['Move focused crop or cutout', 'Arrows'],
       ['Resize focused crop or cutout', 'Shift + Arrows'],
+      ['Fine crop adjustment', 'Alt + Drag handle'],
       ['Remove focused cutout', 'Delete']
     ]
   }
