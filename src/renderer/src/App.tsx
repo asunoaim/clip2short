@@ -1795,6 +1795,7 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
           setExpanded(false)
           return
         }
+        if (target?.closest('[data-inline-help][aria-expanded="true"]')) return
         if (selectedHudId) {
           e.preventDefault()
           setSelectedHudId(null)
