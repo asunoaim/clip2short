@@ -302,11 +302,11 @@ export const Inspector = memo(function Inspector({
               <>
                 <span>{label}</span>
                 {captionTabStatus && typeof captionTabStatus === 'object' && (
-                  <span className="text-[11px] tabular-nums text-[var(--text-primary)]">
+                  <span className="tabular-nums text-[var(--text-primary)]">
                     {captionTabStatus.percent}%
                   </span>
                 )}
-                {showCaptionPartial && <span className="text-[11px] text-[var(--warning)]">Partial</span>}
+                {showCaptionPartial && <span className="text-[var(--warning)]">Partial</span>}
               </>
             ) : (
               label
@@ -448,7 +448,7 @@ export const Inspector = memo(function Inspector({
                       aria-label="Show cam"
                       onClick={() => onLayoutCommit({ ...layout, wideBlurShowCam: layout.wideBlurShowCam === false })}
                       className={cn(
-                        'inline-flex h-4 w-7 items-center rounded-full border p-0.5 transition-colors',
+                        'inline-flex h-4 w-7 items-center rounded-full border p-0.5 motion-safe:transition-colors',
                         layout.wideBlurShowCam !== false
                           ? 'border-[var(--accent)] bg-[var(--accent)]'
                           : 'border-[var(--border-strong)] bg-[var(--surface-raised)]'
@@ -456,7 +456,7 @@ export const Inspector = memo(function Inspector({
                     >
                       <span
                         className={cn(
-                          'size-2.5 rounded-full bg-[var(--text-primary)] transition-transform',
+                          'size-2.5 rounded-full bg-[var(--text-primary)] motion-safe:transition-transform',
                           layout.wideBlurShowCam !== false ? 'translate-x-3' : 'translate-x-0'
                         )}
                       />
@@ -470,7 +470,7 @@ export const Inspector = memo(function Inspector({
           <section className="border-t border-[var(--border-hairline)] pt-3">
             <div className="flex flex-wrap items-center gap-1">
               <h2 className="text-[13px] font-semibold">
-                Screen cutouts · {hudCutouts.length}/{MAX_HUD_CUTOUTS}
+                Screen cutouts
               </h2>
               {cutouts.button}
               <button
@@ -482,6 +482,9 @@ export const Inspector = memo(function Inspector({
               >
                 Add cutout
               </button>
+              <span className="ml-1 text-[12px] tabular-nums text-[var(--text-secondary)]" role="status">
+                {hudCutouts.length} of {MAX_HUD_CUTOUTS}
+              </span>
             </div>
             {cutouts.description}
             {hudCutouts.length >= MAX_HUD_CUTOUTS && (

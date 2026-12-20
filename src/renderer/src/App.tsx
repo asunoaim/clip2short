@@ -1320,10 +1320,11 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
     (mode: LayoutMode) => {
       cancelFacecamSearch(true)
       if (!clip || mode === liveSnapshot.layout.mode) return
+      handleDismissSuggestedCamera()
       const normalized = normalizeLayoutForSource({ ...liveSnapshot.layout, mode }, clip.metadata.width, clip.metadata.height)
       commitSnapshot({ ...liveSnapshot, layout: normalized })
     },
-    [clip, liveSnapshot, commitSnapshot, cancelFacecamSearch]
+    [clip, liveSnapshot, commitSnapshot, cancelFacecamSearch, handleDismissSuggestedCamera]
   )
 
   const handleLayoutLive = useCallback(
@@ -1875,7 +1876,10 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
   const handleClearSelectedHud = useCallback(() => setSelectedHudId(null), [])
   const handleCropLiveChange = useCallback(
     (next: LayoutConfig) => {
-      if (next.facecamRect !== liveSnapshotRef.current.layout.facecamRect) handleDismissSuggestedCamera()
+      const current = liveSnapshotRef.current.layout
+      if (next.facecamRect !== current.facecamRect || next.gameplayRect !== current.gameplayRect) {
+        handleDismissSuggestedCamera()
+      }
       handleLayoutLive(next)
     },
     [handleDismissSuggestedCamera, handleLayoutLive]
@@ -2209,7 +2213,7 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
                       layout={liveSnapshot.layout}
                       showHint={!hasDraggedCrop && (layoutShowsCam(liveSnapshot.layout) ||
                         liveSnapshot.layout.gameplayRect.w < 0.999 || liveSnapshot.layout.gameplayRect.h < 0.999)}
-                      suggestedCamera={suggestedCamera?.rect ?? null}
+                      suggestedCamera={inspectorTab === 'layout' ? suggestedCamera?.rect : null}
                       onLiveChange={handleCropLiveChange}
                       onCommitChange={handleLayoutCommit}
                       selectedHudId={selectedHudId}

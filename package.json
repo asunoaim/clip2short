@@ -1,6 +1,6 @@
 {
   "name": "clip2short",
-  "version": "0.3.4",
+  "version": "0.3.5",
   "private": true,
   "license": "SEE LICENSE IN LICENSE",
   "author": "Clip2Short Contributors",
@@ -40,14 +40,14 @@
     "@types/node": "^22.15.0",
     "@types/react": "^19.1.4",
     "@types/react-dom": "^19.1.4",
-    "@vitejs/plugin-react": "^4.5.2",
+    "@vitejs/plugin-react": "^6.3.1",
     "electron": "45.5.0",
     "electron-builder": "^26.18.0",
-    "electron-vite": "^3.1.0",
+    "electron-vite": "^6.0.0",
     "onnxruntime-web": "1.23.0",
     "tailwindcss": "^4.1.11",
     "typescript": "^5.8.3",
-    "vite": "^6.3.5",
-    "vitest": "^3.2.2"
+    "vite": "^8.4.4",
+    "vitest": "^5.1.2"
   }
 }
