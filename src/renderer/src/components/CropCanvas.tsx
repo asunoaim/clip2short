@@ -56,15 +56,22 @@ export const CropCanvas = memo(function CropCanvas({
   useEffect(() => {
     hideLens()
     window.addEventListener('blur', hideLens)
-    videoEl?.addEventListener('play', hideLens)
-    videoEl?.addEventListener('seeking', hideLens)
     return () => {
       window.clearTimeout(hideTimer.current)
       window.removeEventListener('blur', hideLens)
-      videoEl?.removeEventListener('play', hideLens)
-      videoEl?.removeEventListener('seeking', hideLens)
     }
   }, [clipId, paused, layout.mode, videoEl, hideLens])
+
+  useEffect(() => {
+    // Looping and skipping cuts seek the video while the pointer is still down.
+    if (!videoEl || activeRegion) return
+    videoEl.addEventListener('play', hideLens)
+    videoEl.addEventListener('seeking', hideLens)
+    return () => {
+      videoEl.removeEventListener('play', hideLens)
+      videoEl.removeEventListener('seeking', hideLens)
+    }
+  }, [activeRegion, videoEl, hideLens])
 
   const srcAspect = sourceWidth / Math.max(1, sourceHeight)
 
