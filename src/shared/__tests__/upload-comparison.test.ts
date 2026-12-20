@@ -1,42 +1,22 @@
-import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { expect, it } from 'vitest'
+import { compareBoxes, compareTrack, inspectExport, runMediaTool as run } from '../../../scripts/compare-exports.mjs'
 import { buildExportArgs, buildVideoFilter, classifyFfmpegBuildConf } from '../ffmpeg-args'
 import { getDefaultLayout } from '../layout'
-
-const binary = (name: string) => process.platform === 'win32' ? resolve('vendor/ffmpeg/bin', name + '.exe') : name
-const run = (name: string, args: string[]) => execFileSync(binary(name), ['-v', 'error', ...args], {
-  encoding: 'utf8', maxBuffer: 8 * 1024 * 1024, timeout: 180_000
-})
-
-interface Packet {
-  codec_type: string
-  pts_time: string
-  duration_time: string
-  data_hash: string
-  size: string
-}
+import { EXPORT_AUDIO_KBPS, qualityFor } from '../quality'
 
 function inspect(file: string) {
-  const result = JSON.parse(run('ffprobe', [
-    '-show_streams', '-show_packets', '-show_data_hash', 'sha256',
-    '-show_entries', 'stream=codec_type,width,height,avg_frame_rate,time_base,sample_rate,extradata_hash:packet=codec_type,pts_time,duration_time,data_hash,size',
-    '-of', 'json', file
-  ]))
-  const video = (result.packets as Packet[]).filter(p => p.codec_type === 'video')
-  const audio = (result.packets as Packet[]).filter(p => p.codec_type === 'audio')
-  expect(result.streams).toMatchObject([
-    { width: 1080, height: 1920, avg_frame_rate: '60/1' }, { sample_rate: '48000' }
-  ])
-  expect(video).toHaveLength(480)
-  expect(audio.length).toBeGreaterThan(370)
-  for (const packet of [...video, ...audio]) expect(packet.data_hash).toMatch(/^SHA256:/)
-  const motionBytes = video.filter(p => Number(p.pts_time) >= 2 && Number(p.pts_time) < 6)
+  const { video, audio } = inspectExport(file)
+  expect(video.stream).toMatchObject({ width: 1080, height: 1920, avg_frame_rate: '60/1' })
+  expect(audio?.stream.sample_rate).toBe('48000')
+  expect(video.packets).toHaveLength(480)
+  expect(audio?.packets.length).toBeGreaterThan(370)
+  const motionBytes = video.packets.filter(p => Number(p.pts_time) >= 2 && Number(p.pts_time) < 6)
     .reduce((sum, p) => sum + Number(p.size), 0)
   return {
-    video, audio, streams: result.streams,
-    summary: { bytes: statSync(file).size, motionMbps: motionBytes * 8 / 4e6, videoClock: result.streams[0].time_base }
+    video, audio,
+    summary: { bytes: statSync(file).size, motionMbps: motionBytes * 8 / 4e6, videoClock: video.stream.time_base }
   }
 }
 
@@ -89,22 +69,37 @@ it.runIf(process.env.C2S_UPLOAD_COMPARISON === '1')('creates and verifies local 
       settings: { fps: 60, bitrateMbps }, encoder: 'libopenh264', outputPath
     }))
   }
-  encode(standard, 12)
+  const recommended = qualityFor(clip, 60).bitrateMbps
+  encode(standard, recommended)
   const baseline = inspect(standard)
-  run('ffmpeg', ['-i', standard, '-map', '0', '-c', 'copy', '-video_track_timescale', '90000', '-movflags', '+faststart', repacked])
+  // Without explicit rates the muxer also rewrites both tracks' declared data rates.
+  run('ffmpeg', [
+    '-i', standard, '-map', '0', '-c', 'copy', '-b:v', `${recommended}M`, '-b:a', `${EXPORT_AUDIO_KBPS}k`,
+    '-video_track_timescale', '90000', '-movflags', '+faststart', repacked
+  ])
   const copy = inspect(repacked)
   expect(copy.summary.videoClock).toBe('1/90000')
   expect(copy.summary.videoClock).not.toBe(baseline.summary.videoClock)
-  expect(copy.streams).toEqual([{ ...baseline.streams[0], time_base: '1/90000' }, baseline.streams[1]])
-  expect(copy.video).toEqual(baseline.video)
+  expect(copy.video.stream).toEqual({ ...baseline.video.stream, time_base: '1/90000' })
+  expect(compareTrack(baseline.video, copy.video)).toMatchObject({
+    samePacketBytes: true, sameDecodedBytes: true, sameTiming: true, sameKeyframePositions: true
+  })
   expect(copy.audio).toEqual(baseline.audio)
+  const boxes = compareBoxes(readFileSync(standard), readFileSync(repacked))
+  expect(boxes).toEqual({
+    identicalFile: false, added: [], removed: [], reordered: false,
+    changed: ['moov/trak/mdia/mdhd', 'moov/trak/mdia/minf/stbl/stts']
+  })
   encode(higher, 20)
   const high = inspect(higher)
   expect(high.audio).toEqual(baseline.audio)
-  expect(high.video.map(p => p.pts_time)).toEqual(baseline.video.map(p => p.pts_time))
+  expect(compareTrack(baseline.video, high.video)).toMatchObject({
+    samePacketBytes: false, sameDecodedBytes: false, sameTiming: true
+  })
   expect(high.summary.motionMbps).toBeGreaterThan(baseline.summary.motionMbps)
   const motionMse = motionError(standard)
   const report = {
+    recommended,
     standard: { ...baseline.summary, motionMse },
     repacked: { ...copy.summary, motionMse },
     higher: { ...high.summary, motionMse: motionError(higher) }
