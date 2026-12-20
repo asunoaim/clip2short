@@ -302,11 +302,11 @@ export const Inspector = memo(function Inspector({
               <>
                 <span>{label}</span>
                 {captionTabStatus && typeof captionTabStatus === 'object' && (
-                  <span className="text-[11px] tabular-nums text-[var(--text-primary)]">
+                  <span className="tabular-nums text-[var(--text-primary)]">
                     {captionTabStatus.percent}%
                   </span>
                 )}
-                {showCaptionPartial && <span className="text-[11px] text-[var(--warning)]">Partial</span>}
+                {showCaptionPartial && <span className="text-[var(--warning)]">Partial</span>}
               </>
             ) : (
               label
@@ -470,7 +470,7 @@ export const Inspector = memo(function Inspector({
           <section className="border-t border-[var(--border-hairline)] pt-3">
             <div className="flex flex-wrap items-center gap-1">
               <h2 className="text-[13px] font-semibold">
-                Screen cutouts · {hudCutouts.length}/{MAX_HUD_CUTOUTS}
+                Screen cutouts
               </h2>
               {cutouts.button}
               <button
@@ -482,6 +482,9 @@ export const Inspector = memo(function Inspector({
               >
                 Add cutout
               </button>
+              <span className="ml-1 text-[12px] tabular-nums text-[var(--text-secondary)]" role="status">
+                {hudCutouts.length} of {MAX_HUD_CUTOUTS}
+              </span>
             </div>
             {cutouts.description}
             {hudCutouts.length >= MAX_HUD_CUTOUTS && (
