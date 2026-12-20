@@ -64,7 +64,7 @@ interface VerticalPreviewProps {
   playbackClock: PlaybackClock
   captionDoc: CaptionDocument | null
   captionStyle: CaptionStyleConfig
-  onCaptionPositionLive?: (positionY: number) => void
+  onCaptionPositionLive?: (positionY: number, manual: boolean) => void
   onCaptionPositionCommit?: (positionY: number) => void
 }
 
@@ -162,7 +162,7 @@ export const VerticalPreview = memo(function VerticalPreview({
   const previewWidthRef = useRef(MIN_PREVIEW_W)
   const [draggingCaptionY, setDraggingCaptionY] = useState(false)
   const [hoveringCaptionBand, setHoveringCaptionBand] = useState(false)
-  const dragStartRef = useRef<{ startClientY: number; startPosY: number; latestPosY: number } | null>(null)
+  const dragStartRef = useRef<{ startClientY: number; startPosY: number; latestPosY: number; wasManual: boolean } | null>(null)
 
   const precomputedCues = useMemo(
     () => (captionDoc ? groupWordsIntoCues(captionDoc.words, captionStyle.maxWordsPerCue, trim) : undefined),
@@ -320,7 +320,7 @@ export const VerticalPreview = memo(function VerticalPreview({
     if (Math.abs(clickFracY - captionStyle.positionY) > 0.16) return
     e.preventDefault()
     e.currentTarget.setPointerCapture(e.pointerId)
-    dragStartRef.current = { startClientY: e.clientY, startPosY: captionStyle.positionY, latestPosY: captionStyle.positionY }
+    dragStartRef.current = { startClientY: e.clientY, startPosY: captionStyle.positionY, latestPosY: captionStyle.positionY, wasManual: captionStyle.manualPosition }
     setDraggingCaptionY(true)
   }
 
@@ -339,7 +339,8 @@ export const VerticalPreview = memo(function VerticalPreview({
     if (Math.abs(nextY - 0.5) < 0.012) nextY = 0.5
     else if (Math.abs(nextY - 0.62) < 0.012) nextY = 0.62
     drag.latestPosY = Number(nextY.toFixed(3))
-    onCaptionPositionLive?.(drag.latestPosY)
+    if (Math.abs(drag.latestPosY - drag.startPosY) <= 0.001) drag.latestPosY = drag.startPosY
+    onCaptionPositionLive?.(drag.latestPosY, drag.wasManual || drag.latestPosY !== drag.startPosY)
   }
 
   const handlePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -348,7 +349,7 @@ export const VerticalPreview = memo(function VerticalPreview({
     dragStartRef.current = null
     setDraggingCaptionY(false)
     if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId)
-    if (Math.abs(drag.latestPosY - drag.startPosY) > 0.001) onCaptionPositionCommit?.(drag.latestPosY)
+    if (drag.latestPosY !== drag.startPosY) onCaptionPositionCommit?.(drag.latestPosY)
   }
 
   return (

@@ -12,7 +12,6 @@ import {
   type CaptionStyleId,
   type EngineCapabilities,
   type JobProgress,
-  type LayoutMode,
   type TrimRange,
   type WhisperModelId
 } from '@shared/types'
@@ -34,7 +33,6 @@ const selectClass =
 
 interface CaptionsPanelProps {
   capabilities: EngineCapabilities | null
-  layoutMode: LayoutMode
   audioTracks: AudioTrackInfo[]
   trackNames: Record<number, string>
   captionSourceIndex: number
@@ -71,7 +69,7 @@ interface CaptionsPanelProps {
 }
 
 export const CaptionsPanel = memo(function CaptionsPanel({
-  capabilities, layoutMode, audioTracks, trackNames, captionSourceIndex, captionLanguage,
+  capabilities, audioTracks, trackNames, captionSourceIndex, captionLanguage,
   activeModelId, captionDoc, autoCaptions, onAutoCaptionsChange, captionStyle, replacedEditsNote,
   trimOutsideTranscript, trim, playbackClock, isPlaying, modelDownloadProgress, modelDownloadError,
   transcribeProgress, transcribeError, onDownloadModel, onCancelJob, onSelectModel, onSelectLanguage,
@@ -81,7 +79,6 @@ export const CaptionsPanel = memo(function CaptionsPanel({
   const [view, setView] = useState<'Transcript' | 'Style' | 'Speech'>('Transcript')
 
   const installedModels = capabilities?.installedModels ?? []
-  const defaultPositionY = layoutMode === 'split' ? 0.62 : 0.72
 
   if (audioTracks.length === 0) {
     return (
@@ -344,7 +341,7 @@ export const CaptionsPanel = memo(function CaptionsPanel({
       )}
 
       {view === 'Style' && (
-        <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto pr-1">
+        <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-2">
           <div className="grid grid-cols-4 gap-1">
             {(['pop', 'pill', 'bold', 'comic'] as CaptionStyleId[]).map((id) => {
               const meta = CAPTION_STYLES[id]
@@ -405,10 +402,21 @@ export const CaptionsPanel = memo(function CaptionsPanel({
             max={0.84}
             step={0.01}
             fineStep={0.002}
-            defaultValue={defaultPositionY}
+            defaultValue={() => onStyleCommit({ ...captionStyle, manualPosition: false })}
+            action={
+              <button
+                type="button"
+                aria-label="Automatic caption position"
+                aria-pressed={!captionStyle.manualPosition}
+                onClick={() => onStyleCommit({ ...captionStyle, manualPosition: !captionStyle.manualPosition })}
+                className={cn('pressable h-6 rounded border px-2', optionPill(!captionStyle.manualPosition))}
+              >
+                Auto
+              </button>
+            }
             display={`${Math.round(captionStyle.positionY * 100)}%`}
-            onChange={(v) => onStyleLiveChange({ ...captionStyle, positionY: v })}
-            onCommit={(v) => onStyleCommit({ ...captionStyle, positionY: v })}
+            onChange={(v) => onStyleLiveChange({ ...captionStyle, positionY: v, manualPosition: true })}
+            onCommit={(v) => onStyleCommit({ ...captionStyle, positionY: v, manualPosition: true })}
           />
 
           <HairlineSlider

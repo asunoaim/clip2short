@@ -1,4 +1,4 @@
-import { useState, type Ref } from 'react'
+import { useState, type Ref, type ReactNode } from 'react'
 import { Slider } from '@base-ui/react/slider'
 
 interface SliderInputProps {
@@ -11,18 +11,19 @@ interface SliderInputProps {
   fineStep?: number
   warnBelow?: number
   display: string
-  defaultValue: number
+  defaultValue: number | (() => void)
   onChange: (val: number) => void
   onCommit?: (val: number) => void
 }
 
-export function HairlineSlider({ label, ariaLabel, ...props }: SliderInputProps & { ariaLabel?: string }) {
+export function HairlineSlider({ label, ariaLabel, action, ...props }: SliderInputProps & { ariaLabel?: string; action?: ReactNode }) {
   return (
     <div className="flex min-w-0 flex-col gap-1 py-1">
       <div className="flex min-w-0 items-center justify-between gap-2 text-[12px]">
         <span title={label} className="min-w-0 truncate text-[var(--text-secondary)]">
           {label}
         </span>
+        {action}
         <span className="shrink-0 font-mono tabular-nums text-[var(--text-primary)]">{props.display}</span>
       </div>
       <SliderInput {...props} label={ariaLabel ?? label} />
@@ -60,6 +61,7 @@ export function SliderInput({
     >
       <Slider.Control
         onDoubleClick={() => {
+          if (typeof defaultValue === 'function') return defaultValue()
           onChange(defaultValue)
           onCommit?.(defaultValue)
         }}

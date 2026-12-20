@@ -367,12 +367,13 @@ export function getActiveCueAtTime(
 }
 
 export function getDefaultCaptionStyle(layoutMode: LayoutMode): CaptionStyleConfig {
-  // Position captions comfortably above bottom Shorts UI chrome; slightly higher in Split mode near the seam
+  // Keep the original defaults so we can recognize custom positions in older saves.
   const positionY = layoutMode === 'split' ? 0.62 : 0.72
   return {
     enabled: true,
     styleId: 'pop',
     positionY,
+    manualPosition: false,
     fontScale: 1.0,
     highlightColor: '#FFE135',
     uppercase: false,
@@ -386,7 +387,7 @@ const CAPTION_STYLE_IDS = new Set<CaptionStyleId>(['pop', 'pill', 'bold', 'comic
 export function sanitizeCaptionStyle(
   raw: Partial<CaptionStyleConfig> | null | undefined,
   fallbackMode: LayoutMode,
-  opts?: { preserveEnabled?: boolean; positionOverride?: number }
+  opts?: { preserveEnabled?: boolean }
 ): CaptionStyleConfig {
   const fallback = getDefaultCaptionStyle(fallbackMode)
   if (!raw || typeof raw !== 'object') return fallback
@@ -400,13 +401,17 @@ export function sanitizeCaptionStyle(
     typeof raw.highlightColor === 'string' && /^#[0-9a-fA-F]{6}$/.test(raw.highlightColor)
       ? raw.highlightColor
       : fallback.highlightColor
-  const rawPosY =
-    typeof opts?.positionOverride === 'number' ? opts.positionOverride : raw.positionY
+  const savedY = typeof raw.positionY === 'number' && Number.isFinite(raw.positionY) ? raw.positionY : null
+  const positionY = savedY === null ? fallback.positionY : clamp(savedY, 0.18, 0.84)
   return {
     enabled:
       opts?.preserveEnabled && typeof raw.enabled === 'boolean' ? raw.enabled : true,
     styleId,
-    positionY: typeof rawPosY === 'number' && Number.isFinite(rawPosY) ? clamp(rawPosY, 0.18, 0.84) : fallback.positionY,
+    positionY,
+    // Older drafts and presets only stored the height.
+    manualPosition: savedY !== null && (typeof raw.manualPosition === 'boolean'
+      ? raw.manualPosition
+      : positionY !== fallback.positionY),
     fontScale: typeof raw.fontScale === 'number' && Number.isFinite(raw.fontScale) ? clamp(raw.fontScale, 0.75, 1.35) : fallback.fontScale,
     highlightColor,
     uppercase: typeof raw.uppercase === 'boolean' ? raw.uppercase : fallback.uppercase,
