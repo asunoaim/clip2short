@@ -188,6 +188,6 @@ Used locally for 1:1 caption preview and export rendering (`licenses/OFL-1.1.txt
 - **React & React DOM** (v19.3.1) — MIT License (`Copyright (c) Meta Platforms, Inc. and affiliates.`)
 - **Base UI (`@base-ui/react`)** (v1.9.0) — MIT License (`Copyright (c) Material-UI SAS`)
 - **Lucide React (`lucide-react`)** (v0.511.0) — ISC License (`Copyright (c) for portions of Lucide are held by Cole Bemis 2013-2022; all other copyright are held by Lucide Contributors 2022`)
-- **Tailwind CSS** (v4.1.11) — MIT License (`Copyright (c) Tailwind Labs, Inc.`)
+- **Tailwind CSS** (v4.3.5) — MIT License (`Copyright (c) Tailwind Labs, Inc.`)
 - **clsx** (v2.1.1) — MIT License (`Copyright (c) Luke Edwards`)
 - **tailwind-merge** (v3.7.1) — MIT License (`Copyright (c) Dany Castillo`)

@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { defineConfig, externalizeDepsPlugin } from 'electron-vite'
+import { defineConfig } from 'electron-vite'
 import type { Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
@@ -59,7 +59,7 @@ function onnxLoaderPlugin(): Plugin {
 
 export default defineConfig({
   main: {
-    plugins: [externalizeDepsPlugin(), onnxLoaderPlugin()],
+    plugins: [onnxLoaderPlugin()],
     resolve: {
       alias: {
         '@shared': resolve('src/shared'),
@@ -68,7 +68,7 @@ export default defineConfig({
       }
     },
     build: {
-      rollupOptions: {
+      rolldownOptions: {
         input: {
           index: resolve('src/main/index.ts'),
           engine: resolve('src/main/engine.ts'),
@@ -78,14 +78,13 @@ export default defineConfig({
     }
   },
   preload: {
-    plugins: [externalizeDepsPlugin()],
     resolve: {
       alias: {
         '@shared': resolve('src/shared')
       }
     },
     build: {
-      rollupOptions: {
+      rolldownOptions: {
         input: {
           index: resolve('src/preload/index.ts'),
           'caption-export': resolve('src/preload/caption-export.ts')
@@ -102,7 +101,7 @@ export default defineConfig({
     },
     plugins: [react(), tailwindcss(), productionCspPlugin()],
     build: {
-      rollupOptions: {
+      rolldownOptions: {
         input: {
           index: resolve('src/renderer/index.html'),
           'caption-export': resolve('src/renderer/caption-export.html')
