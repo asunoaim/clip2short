@@ -23,6 +23,9 @@ jobs:
           package-manager-cache: false
       - run: npm ci
       - run: npm run typecheck
-      - run: npm run fetch:ffmpeg
+      # Keep the download and checksum check in the runner's PowerShell session.
+      - name: Fetch and verify FFmpeg
+        shell: pwsh
+        run: ./scripts/fetch-ffmpeg.ps1
       - run: npm test
       - run: npm run build
