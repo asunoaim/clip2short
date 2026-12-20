@@ -448,7 +448,7 @@ export const Inspector = memo(function Inspector({
                       aria-label="Show cam"
                       onClick={() => onLayoutCommit({ ...layout, wideBlurShowCam: layout.wideBlurShowCam === false })}
                       className={cn(
-                        'inline-flex h-4 w-7 items-center rounded-full border p-0.5 transition-colors',
+                        'inline-flex h-4 w-7 items-center rounded-full border p-0.5 motion-safe:transition-colors',
                         layout.wideBlurShowCam !== false
                           ? 'border-[var(--accent)] bg-[var(--accent)]'
                           : 'border-[var(--border-strong)] bg-[var(--surface-raised)]'
@@ -456,7 +456,7 @@ export const Inspector = memo(function Inspector({
                     >
                       <span
                         className={cn(
-                          'size-2.5 rounded-full bg-[var(--text-primary)] transition-transform',
+                          'size-2.5 rounded-full bg-[var(--text-primary)] motion-safe:transition-transform',
                           layout.wideBlurShowCam !== false ? 'translate-x-3' : 'translate-x-0'
                         )}
                       />
