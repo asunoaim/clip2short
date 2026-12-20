@@ -1,10 +1,10 @@
+import { trackDescription } from '../lib/audioLabels'
 import { Activity, memo, useState } from 'react'
 import { AlertTriangle, Download, RefreshCw, Subtitles } from 'lucide-react'
 import { navigateOptions } from '@renderer/lib/editorKeys'
 import {
   CAPTION_LANGUAGE_OPTIONS,
   SPEECH_MODELS,
-  type AudioTrackAnalysis,
   type AudioTrackInfo,
   type CaptionDocument,
   type CaptionLanguage,
@@ -36,7 +36,7 @@ interface CaptionsPanelProps {
   capabilities: EngineCapabilities | null
   layoutMode: LayoutMode
   audioTracks: AudioTrackInfo[]
-  audioAnalysis?: AudioTrackAnalysis[]
+  trackNames: Record<number, string>
   captionSourceIndex: number
   captionLanguage: CaptionLanguage
   activeModelId: WhisperModelId
@@ -71,7 +71,7 @@ interface CaptionsPanelProps {
 }
 
 export const CaptionsPanel = memo(function CaptionsPanel({
-  capabilities, layoutMode, audioTracks, audioAnalysis, captionSourceIndex, captionLanguage,
+  capabilities, layoutMode, audioTracks, trackNames, captionSourceIndex, captionLanguage,
   activeModelId, captionDoc, autoCaptions, onAutoCaptionsChange, captionStyle, replacedEditsNote,
   trimOutsideTranscript, trim, playbackClock, isPlaying, modelDownloadProgress, modelDownloadError,
   transcribeProgress, transcribeError, onDownloadModel, onCancelJob, onSelectModel, onSelectLanguage,
@@ -159,10 +159,7 @@ export const CaptionsPanel = memo(function CaptionsPanel({
   const isDownloading = modelDownloadProgress !== null
   const isTranscribing = transcribeProgress !== null
   const busy = preparing || isDownloading || isTranscribing
-  const trackLabel = (t: AudioTrackInfo) => {
-    const role = audioAnalysis?.find((a) => a.audioIndex === t.audioIndex)?.role
-    return t.title + (role === 'mic' ? ' (Mic)' : role === 'master' ? ' (Master)' : '')
-  }
+  const trackLabel = (t: AudioTrackInfo) => trackDescription(trackNames[t.audioIndex], t.title)
   const activeTrack = audioTracks.find((t) => t.audioIndex === captionSourceIndex)
 
   return (
