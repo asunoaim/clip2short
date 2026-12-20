@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useLayoutEffect, type RefObject } from 'react'
+import { audioLabels } from './lib/audioLabels'
 import { importProblem, exportProblem, type DraftStatus } from './lib/mediaErrors'
 import { captionSummary, exportName, exportRequest } from './short-export'
 import { joinPreview, outputDuration, retrim, skipPause } from '@shared/pauses'
@@ -414,6 +415,10 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
   const pendingSeekSecRef = useRef<number | null>(null)
   const recoveryCountRef = useRef(0)
   const scrubResumeRef = useRef(false)
+  const trackNames = useMemo(
+    () => audioLabels(clip?.metadata.audioTracks, clip?.audioAnalysis),
+    [clip?.metadata.audioTracks, clip?.audioAnalysis]
+  )
   const [soloTrack, setSoloTrack] = useState<number | null>(null)
   const [previewLevel, setPreviewLevel] = useState(readPreviewVolume)
   const [previewMuted, setPreviewMuted] = useState(false)
@@ -1728,7 +1733,7 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
       const target = e.target as HTMLElement | null
       const ctrl = e.ctrlKey || e.metaKey
       const lower = e.key.toLowerCase()
-      if (target?.closest?.('[data-pause-controls]') && !ctrl) return
+      if (target?.closest?.('[data-pause-controls], [data-track-options]') && !ctrl) return
 
       if (ctrl && lower === 'o' && !pendingOpenClipPath) {
         e.preventDefault()
@@ -2356,7 +2361,7 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
                   poster={poster}
                   expanded={expanded}
                   onToggleExpanded={handleToggleExpanded}
-                  soloName={clip.metadata.audioTracks.find(track => track.audioIndex === soloTrack)?.title}
+                  soloName={soloTrack === null ? undefined : trackNames[soloTrack]}
                   onHearMix={() => setSoloTrack(null)}
                   onBackgroundPointerDown={handleClearSelectedHud}
                   overlay={
@@ -2410,7 +2415,7 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
                       capabilities={capabilities}
                       layoutMode={liveSnapshot.layout.mode}
                       audioTracks={clip.metadata.audioTracks}
-                      audioAnalysis={clip.audioAnalysis}
+                      trackNames={trackNames}
                       captionSourceIndex={captionSourceIndex}
                       captionLanguage={captionLanguage}
                       activeModelId={activeModelId}
@@ -2445,7 +2450,7 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
                   }
                   layout={liveSnapshot.layout}
                   metadata={clip.metadata}
-                  audioAnalysis={clip.audioAnalysis}
+                  trackNames={trackNames}
                   initialMix={clip.recommendedAudioMix}
                   audioMix={audioMix}
                   soloTrack={soloTrack}
@@ -2502,6 +2507,7 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
                   clip={clip.metadata}
                   trim={liveSnapshot.trim}
                   words={liveSnapshot.captions?.words}
+                  trackNames={trackNames}
                   defaultTrack={captionSourceIndex}
                   capabilities={capabilities}
                   preparing={!clip.proxyUrl}

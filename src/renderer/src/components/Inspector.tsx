@@ -1,8 +1,8 @@
 import { Activity, memo, useRef, useState, type ReactNode } from 'react'
-import { ChevronDown, FileText, FolderOpen, Headphones, Mic, Volume2, VolumeX, X } from 'lucide-react'
+import { Popover } from '@base-ui/react/popover'
+import { ChevronDown, Ellipsis, FileText, FolderOpen, Headphones, Mic, Volume2, VolumeX, X } from 'lucide-react'
 import type {
   AudioMixEntry,
-  AudioTrackAnalysis,
   ClipMetadata,
   EngineCapabilities,
   ExportSettings,
@@ -14,6 +14,7 @@ import { exportAudioTracks, formatEncoderLabel } from '@shared/ffmpeg-args'
 import { formatFileSize, formatShortDuration } from '@shared/timecode'
 import { MAX_HUD_CUTOUTS } from '@shared/hud'
 import { layoutShowsCam } from '@shared/layout'
+import { trackSubtitle } from '../lib/audioLabels'
 import { framingHelp } from '../lib/layoutLabels'
 import { navigateOptions } from '../lib/editorKeys'
 import { cn } from '@renderer/lib/cn'
@@ -32,7 +33,7 @@ interface InspectorProps {
   captionTabStatus: { percent: number } | 'partial' | null
   layout: LayoutConfig
   metadata: ClipMetadata
-  audioAnalysis?: AudioTrackAnalysis[]
+  trackNames: Record<number, string>
   initialMix?: AudioMixEntry[]
   audioMix: AudioMixEntry[]
   soloTrack: number | null
@@ -61,12 +62,6 @@ interface InspectorProps {
   onClearOutputFolder: () => void
   onSelectCaptionSource: (audioIndex: number) => void
   preparing: boolean
-}
-
-const ROLE_BADGES: Partial<Record<AudioTrackAnalysis['role'], string>> = {
-  master: 'Master Mix',
-  mic: 'Mic',
-  game: 'Game'
 }
 
 function frameRateHint(sourceFps: number, canExport120: boolean): string {
@@ -169,13 +164,70 @@ const smallButton =
 const subtleButton =
   'pressable inline-flex h-6 shrink-0 items-center whitespace-nowrap rounded border border-[var(--border-hairline)] px-2 text-[12px] text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)] disabled:pointer-events-none disabled:opacity-45'
 
+const trackAction =
+  'flex min-h-8 w-full items-center gap-2 rounded px-1 text-left enabled:hover:bg-[var(--surface-hover)] disabled:text-[var(--text-secondary)]'
+
 const trackIconButton = (active: boolean) =>
   cn(
-    'pressable inline-flex size-6 items-center justify-center rounded',
+    'pressable inline-flex size-6 shrink-0 items-center justify-center rounded',
     active
       ? 'bg-[var(--surface-raised)] text-[var(--accent)]'
       : 'text-[var(--text-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]'
   )
+
+function TrackOptions({ name, title, audioIndex, solo, onSoloTrack, isCaptionSource, onSelectCaptionSource }: {
+  name: string
+  title: string
+  audioIndex: number
+  solo: boolean
+  onSoloTrack?: InspectorProps['onSoloTrack']
+  isCaptionSource: boolean
+  onSelectCaptionSource?: InspectorProps['onSelectCaptionSource']
+}) {
+  return (
+    <Popover.Root>
+      <Popover.Trigger
+        aria-label={name + ' options'}
+        title="Track details and options"
+        className={trackIconButton(solo)}
+      >
+        {solo ? <Headphones className="size-4" /> : <Ellipsis className="size-4" />}
+      </Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Positioner side="bottom" align="end" sideOffset={4} className="z-50">
+          <Popover.Popup
+            data-track-options=""
+            className="max-h-[var(--available-height)] w-64 overflow-y-auto rounded-md border border-[var(--border-strong)] bg-[var(--surface-base)] p-2 text-[12px] text-[var(--text-primary)] shadow-lg"
+          >
+            <div className="flex items-center justify-between">
+              <Popover.Title className="px-1 font-medium">{name}</Popover.Title>
+              <Popover.Close aria-label="Close track options" className={trackIconButton(false)}>
+                <X className="size-4" />
+              </Popover.Close>
+            </div>
+            <Popover.Description className="px-1 py-1 text-[var(--text-secondary)] [overflow-wrap:anywhere]">
+              {title}
+            </Popover.Description>
+            {onSoloTrack && (
+              <Popover.Close className={trackAction}
+                onClick={() => onSoloTrack(solo ? null : audioIndex)}>
+                <Headphones className="size-4" />
+                {solo ? 'Hear full mix' : 'Solo in preview'}
+              </Popover.Close>
+            )}
+            {onSelectCaptionSource && (
+              <Popover.Close className={trackAction} disabled={isCaptionSource}
+                onClick={() => onSelectCaptionSource(audioIndex)}>
+                <Mic className="size-4" />
+                {isCaptionSource ? 'Selected for captions and pauses' : 'Use for captions and pauses'}
+              </Popover.Close>
+            )}
+          </Popover.Popup>
+        </Popover.Positioner>
+      </Popover.Portal>
+    </Popover.Root>
+  )
+}
 
 const inspectorTab = cn(
   'flex flex-col items-center justify-center gap-px rounded whitespace-nowrap text-[12px] leading-none font-medium',
@@ -185,7 +237,7 @@ const inspectorTab = cn(
 
 export const Inspector = memo(function Inspector({
   activeTab, onSelectTab, captionsPanel, captionTabStatus,
-  layout, metadata, audioAnalysis, audioMix, initialMix, soloTrack, onSoloTrack,
+  layout, metadata, trackNames, audioMix, initialMix, soloTrack, onSoloTrack,
   captionSourceIndex, exportSettings, exportDurationSec, capabilities,
   facecamStatus, onFindFacecam, onApplySuggestedCam, onDismissSuggestedCam, framingNote, onResetFraming,
   selectedHudId, onSelectHud, onAddHud, onRemoveHud,
@@ -470,7 +522,7 @@ export const Inspector = memo(function Inspector({
 
           <section className="border-t border-[var(--border-hairline)] pt-3">
             <div className="flex items-center justify-between">
-              <h2 className="text-[13px] font-semibold">Audio Tracks</h2>
+              <h2 className="text-[13px] font-semibold">Audio mix</h2>
               <span className="text-[12px] tabular-nums text-[var(--text-muted)]">
                 {soloTrack !== null ? (
                   <button type="button" className={smallButton} onClick={() => onSoloTrack?.(null)}>
@@ -484,28 +536,20 @@ export const Inspector = memo(function Inspector({
 
             {audioTracks.length > 0 && (
               <div className="mt-1 text-[12px] text-[var(--text-muted)]">
-                <p>
-                  Track volume and mute affect the export.
-                  {audioTracks.length > 1 && ' The mic selects speech for captions and pauses.'}
-                </p>
+                <p>Volume and mute affect the export.</p>
                 {initialMix?.some((m) => !m.enabled) ? (
                   <p>The starting mix uses the combined track to avoid echo.</p>
                 ) : initialMix?.some((m) => m.gain === 0.63) ? (
                   <p>Game starts at 63% so speech is easier to hear.</p>
                 ) : null}
-                {initialMix && canResetMix && (
-                  <button type="button" className={smallButton + ' mt-1'} onClick={() => onAudioMixChange(initialMix)}>
-                    Restore starting mix
-                  </button>
-                )}
               </div>
             )}
             {soloTrack !== null && (
               <p role="status" className="mt-1 text-[12px] text-[var(--text-secondary)]">
-                Previewing {audioTracks.find((track) => track.audioIndex === soloTrack)?.title} only. Export uses the full mix.
+                {trackNames[soloTrack]} solo · Export uses the full mix.
               </p>
             )}
-            <div className="mt-2 flex flex-col gap-2">
+            <div className="mt-1 divide-y divide-[var(--border-hairline)]">
               {audioTracks.length === 0 ? (
                 <p className="text-[12px] text-[var(--text-muted)]">This recording has no audio.</p>
               ) : (
@@ -515,88 +559,63 @@ export const Inspector = memo(function Inspector({
                     enabled: true,
                     gain: 1
                   }
-                  const analysis = audioAnalysis?.find((a) => a.audioIndex === track.audioIndex)
+                  const name = trackNames[track.audioIndex]
                   const solo = soloTrack === track.audioIndex
-                  const badge = analysis?.role ? ROLE_BADGES[analysis.role] : undefined
-                  const showBadge = badge && !track.title.toLowerCase().includes(badge.toLowerCase())
                   const isCaptionSource = captionSourceIndex === track.audioIndex
-
+                  const display = Math.round(mix.gain * 100) + '%'
                   return (
-                    <div
-                      key={track.audioIndex}
-                      className="rounded-md border border-[var(--border-hairline)] bg-[var(--surface-backdrop)] p-2"
-                    >
-                      <div className="flex items-center justify-between gap-1.5">
-                        <div className="flex min-w-0 items-center gap-1.5">
-                          <span title={track.title} className="min-w-0 truncate text-[12px] font-medium text-[var(--text-primary)]">
-                            {track.title}
-                          </span>
-                          {showBadge && (
-                            <span className="shrink-0 whitespace-nowrap rounded border border-[var(--border-hairline)] bg-[var(--surface-raised)] px-1 py-0.5 text-[11px] text-[var(--text-secondary)]">
-                              {badge}
-                            </span>
-                          )}
-                        </div>
-                        <div className="flex shrink-0 items-center gap-0.5">
-                          {onSoloTrack && (
-                            <button
-                              type="button"
-                              aria-label={'Solo ' + track.title + ' in preview'}
-                              aria-pressed={solo}
-                              title={solo ? 'Hear the full mix' : 'Hear only this track in preview. Export stays unchanged.'}
-                              onClick={() => onSoloTrack(solo ? null : track.audioIndex)}
-                              className={trackIconButton(solo)}
-                            >
-                              <Headphones className="size-3.5" strokeWidth={1.5} />
-                            </button>
-                          )}
-                          {audioTracks.length >= 2 && (
-                            <button
-                              type="button"
-                              aria-label={'Use ' + track.title + ' for captions and pause detection'}
-                              aria-pressed={isCaptionSource}
-                              title={isCaptionSource ? 'Selected for captions and pause detection' : 'Use for captions and pause detection'}
-                              onClick={() => onSelectCaptionSource(track.audioIndex)}
-                              className={trackIconButton(isCaptionSource)}
-                            >
-                              <Mic className="size-3.5" strokeWidth={1.5} />
-                            </button>
-                          )}
-                          <button
-                            type="button"
-                            aria-label={mix.enabled ? `Mute ${track.title}` : `Unmute ${track.title}`}
-                            title={mix.enabled ? 'Mute in preview and export' : 'Unmute in preview and export'}
-                            onClick={() => toggleTrack(track.audioIndex)}
-                            className={cn(
-                              'pressable inline-flex size-6 items-center justify-center rounded hover:bg-[var(--surface-hover)]',
-                              mix.enabled ? 'text-[var(--text-primary)]' : 'text-[var(--text-muted)]'
-                            )}
-                          >
-                            {mix.enabled ? <Volume2 className="size-3.5" strokeWidth={1.5} /> : <VolumeX className="size-3.5" strokeWidth={1.5} />}
-                          </button>
-                        </div>
-                      </div>
-
-                      {mix.enabled && (
-                        <HairlineSlider
-                          label="Volume"
-                          ariaLabel={`${track.title} volume`}
-                          value={mix.gain}
-                          min={0}
-                          max={2}
-                          step={0.05}
-                          fineStep={0.01}
-                          defaultValue={1}
-                          display={`${Math.round(mix.gain * 100)}%`}
-                          onChange={(v) => updateTrackGain(track.audioIndex, v)}
-                          onCommit={(v) => updateTrackGain(track.audioIndex, v, true)}
+                    <div key={track.audioIndex} role="group" aria-label={name} className="py-1.5">
+                      <div className="flex items-center gap-2">
+                        <span className="shrink-0 text-[13px] font-medium">{name}</span>
+                        <span title={track.title} className="min-w-0 flex-1 truncate text-[12px] text-[var(--text-muted)]">
+                          {trackSubtitle(name, track.title)}
+                        </span>
+                        <TrackOptions
+                          name={name}
+                          title={track.title}
+                          audioIndex={track.audioIndex}
+                          solo={solo}
+                          onSoloTrack={onSoloTrack}
+                          isCaptionSource={isCaptionSource}
+                          onSelectCaptionSource={audioTracks.length > 1 ? onSelectCaptionSource : undefined}
                         />
-                      )}
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          aria-label={(mix.enabled ? 'Mute ' : 'Unmute ') + name}
+                          title={mix.enabled ? 'Mute in mix and export' : 'Unmute in mix and export'}
+                          onClick={() => toggleTrack(track.audioIndex)}
+                          className={trackIconButton(!mix.enabled)}
+                        >
+                          {mix.enabled ? <Volume2 className="size-4" /> : <VolumeX className="size-4" />}
+                        </button>
+                        <div className={cn('mx-1 flex-1', !mix.enabled && 'opacity-60')}>
+                          <SliderInput
+                            label={name + ' volume'}
+                            value={mix.gain}
+                            min={0}
+                            max={2}
+                            step={0.05}
+                            fineStep={0.01}
+                            defaultValue={1}
+                            display={display}
+                            onChange={(v) => updateTrackGain(track.audioIndex, v)}
+                            onCommit={(v) => updateTrackGain(track.audioIndex, v, true)}
+                          />
+                        </div>
+                        <span className="w-[4ch] text-right font-mono text-[12px] tabular-nums">{display}</span>
+                      </div>
                     </div>
                   )
                 })
               )}
             </div>
+            {initialMix && canResetMix && (
+              <button type="button" className={smallButton + ' mt-1'} onClick={() => onAudioMixChange(initialMix)}>
+                Restore starting mix
+              </button>
+            )}
           </section>
         </div>
       )}

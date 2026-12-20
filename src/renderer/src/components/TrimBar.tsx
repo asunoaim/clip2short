@@ -50,6 +50,7 @@ function PreviewVolume({ volume, onChange, onToggleMute }: PreviewVolumeProps) {
 
   return (
     <div className="ml-3 flex items-center gap-2 text-[var(--text-secondary)]">
+      <span className="text-[12px]">Preview</span>
       <button
         type="button"
         aria-label={action}

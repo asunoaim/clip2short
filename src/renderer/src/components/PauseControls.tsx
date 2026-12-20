@@ -1,3 +1,4 @@
+import { trackDescription } from '../lib/audioLabels'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Popover } from '@base-ui/react/popover'
 import { Play, Scissors, Square } from 'lucide-react'
@@ -18,6 +19,7 @@ interface Props {
   clip: ClipMetadata
   trim: TrimRange
   words?: CaptionWord[]
+  trackNames: Record<number, string>
   defaultTrack: number
   capabilities: EngineCapabilities | null
   preparing: boolean
@@ -37,6 +39,7 @@ export function PauseControls({
   clip,
   trim,
   words,
+  trackNames,
   defaultTrack,
   capabilities,
   preparing,
@@ -239,7 +242,7 @@ export function PauseControls({
                 >
                   {clip.audioTracks.map((t) => (
                     <option key={t.audioIndex} value={t.audioIndex}>
-                      {t.title || 'Track ' + (t.audioIndex + 1)}
+                      {trackDescription(trackNames[t.audioIndex], t.title)}
                     </option>
                   ))}
                 </select>

@@ -62,7 +62,9 @@ Double-click a word to correct it. Check words with a dotted underline. **Hide t
 
 Use the slider beside the playback time to turn down the preview. Clip2Short remembers the level on this device. Click the speaker to mute or unmute the preview. Double-click the slider to reset it to 100%. These controls leave exports unchanged.
 
-Under **Audio Tracks**, volume and mute change the saved video. Use the headphones beside a track to hear it alone in the preview. Click again to hear the full mix. Choose **Restore starting mix** to undo all track level and mute changes. The microphone button selects the track for captions and new pause scans. The app remembers your choice for that recording.
+Under **Audio mix**, volume and mute change the saved video. Clip2Short labels tracks it recognizes, such as **Mic**, **Game 1** and **Game 2**. Other tracks keep their track numbers. Choose **Restore starting mix** to undo all volume and mute changes in the mix.
+
+Open **…** beside a track to read its full title. Choose **Solo in preview** to listen to that track alone, then **Hear full mix** to listen to all enabled tracks again. Solo leaves the export unchanged. Choose **Use for captions and pauses** to select the speech track for this recording.
 
 If the app cannot identify a microphone, it leaves separate tracks at their original volume. Check the mix before exporting.
 
