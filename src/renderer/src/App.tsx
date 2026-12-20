@@ -35,6 +35,7 @@ import { clamp, getDefaultLayout, layoutShowsCam, normalizeLayoutForSource } fro
 import { getResolutionKey, parseFramingStore, recallFraming, rememberFraming } from '@shared/framing-memory'
 import { MAX_HUD_CUTOUTS, createHudCutout, sanitizeHudCutouts } from '@shared/hud'
 import { computeMixedWaveform, previewAudioMix } from '@shared/audio-analysis'
+import { positionCaptions } from '@shared/caption-placement'
 import { mergeCaptionWordWithNext, sanitizeCaptionStyle, splitCaptionWord } from '@shared/captions'
 import { stepFrame } from '@shared/timeline'
 import { initialSelection, clampTrimRange, formatCompactDuration, formatShortDuration } from '@shared/timecode'
@@ -83,7 +84,6 @@ interface StoredCaptionPrefs {
   highlightColor?: string
   uppercase?: boolean
   maxWordsPerCue?: 2 | 3 | 4
-  positionYByMode?: Partial<Record<LayoutMode, number>>
 }
 
 const AUTO_CAPTIONS_KEY = 'clip2short:auto-caption-new-shorts'
@@ -134,23 +134,16 @@ function readStoredCaptionPrefs(): StoredCaptionPrefs {
 }
 
 function loadLastCaptionStyle(fallbackMode: LayoutMode): CaptionStyleConfig {
-  const stored = readStoredCaptionPrefs()
-  const modePos = stored.positionYByMode?.[fallbackMode]
-  return sanitizeCaptionStyle(stored, fallbackMode, {
-    preserveEnabled: false,
-    positionOverride: typeof modePos === 'number' ? modePos : undefined
-  })
+  return sanitizeCaptionStyle(readStoredCaptionPrefs(), fallbackMode)
 }
 
-function saveLastCaptionStyle(style: CaptionStyleConfig, layoutMode: LayoutMode): void {
-  const existing = readStoredCaptionPrefs()
+function saveLastCaptionStyle(style: CaptionStyleConfig): void {
   const nextPrefs: StoredCaptionPrefs = {
     styleId: style.styleId,
     fontScale: style.fontScale,
     highlightColor: style.highlightColor,
     uppercase: style.uppercase,
-    maxWordsPerCue: style.maxWordsPerCue,
-    positionYByMode: { ...(existing.positionYByMode ?? {}), [layoutMode]: style.positionY }
+    maxWordsPerCue: style.maxWordsPerCue
   }
   writeStorage(LAST_CAPTION_STYLE_KEY, JSON.stringify(nextPrefs))
 }
@@ -179,12 +172,6 @@ function useLatest<T>(value: T) {
   const ref = useRef(value)
   ref.current = value
   return ref
-}
-
-function withLayout(snapshot: EditorSnapshot, layout: LayoutConfig): EditorSnapshot {
-  if (layout.mode === snapshot.layout.mode) return { ...snapshot, layout }
-  const positionY = loadLastCaptionStyle(layout.mode).positionY
-  return { ...snapshot, layout, captionStyle: { ...snapshot.captionStyle, positionY } }
 }
 
 function applyFacecam(
@@ -354,7 +341,11 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
       captionStyle: loadLastCaptionStyle('full')
     })
   )
-  const [liveSnapshot, setLiveSnapshot] = useState<EditorSnapshot>(history.present)
+  const [snapshot, setLiveSnapshot] = useState<EditorSnapshot>(history.present)
+  const liveSnapshot = useMemo(() => ({
+    ...snapshot,
+    captionStyle: positionCaptions(snapshot.layout, snapshot.captionStyle)
+  }), [snapshot])
   const { audioMix, captionSourceIndex, captionLanguage } = liveSnapshot
   const exportDurationSec = outputDuration(liveSnapshot.trim)
   const [expanded, setExpanded] = useState(false)
@@ -895,7 +886,7 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
       setSuggestedCamera(null)
       setFacecamStatus('idle')
       setFacecamLayout(framed)
-      commitSnapshot(withLayout(snap, framed))
+      commitSnapshot({ ...snap, layout: framed })
     },
     [commitSnapshot]
   )
@@ -1330,7 +1321,7 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
       cancelFacecamSearch(true)
       if (!clip || mode === liveSnapshot.layout.mode) return
       const normalized = normalizeLayoutForSource({ ...liveSnapshot.layout, mode }, clip.metadata.width, clip.metadata.height)
-      commitSnapshot(withLayout(liveSnapshot, normalized))
+      commitSnapshot({ ...liveSnapshot, layout: normalized })
     },
     [clip, liveSnapshot, commitSnapshot, cancelFacecamSearch]
   )
@@ -1403,7 +1394,7 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
   const handleCaptionStyleCommit = useCallback(
     (nextStyle: CaptionStyleConfig) => {
       const snap = liveSnapshotRef.current
-      saveLastCaptionStyle(nextStyle, snap.layout.mode)
+      saveLastCaptionStyle(nextStyle)
       commitSnapshot({ ...snap, captionStyle: nextStyle })
     },
     [commitSnapshot]
@@ -1890,14 +1881,14 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
     [handleDismissSuggestedCamera, handleLayoutLive]
   )
   const handleCaptionPosLive = useCallback(
-    (positionY: number) => {
-      handleCaptionStyleLive({ ...liveSnapshotRef.current.captionStyle, positionY })
+    (positionY: number, manualPosition: boolean) => {
+      handleCaptionStyleLive({ ...liveSnapshotRef.current.captionStyle, positionY, manualPosition })
     },
     [handleCaptionStyleLive]
   )
   const handleCaptionPosCommit = useCallback(
     (positionY: number) => {
-      handleCaptionStyleCommit({ ...liveSnapshotRef.current.captionStyle, positionY })
+      handleCaptionStyleCommit({ ...liveSnapshotRef.current.captionStyle, positionY, manualPosition: true })
     },
     [handleCaptionStyleCommit]
   )
@@ -1945,7 +1936,7 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
         ? { ...sanitizeCaptionStyle(preset.captionStyle, normalizedLayout.mode), enabled: snap.captionStyle.enabled }
         : snap.captionStyle
       setPresetLayout(normalizedLayout)
-      if (preset.captionStyle) saveLastCaptionStyle(nextStyle, normalizedLayout.mode)
+      if (preset.captionStyle) saveLastCaptionStyle(nextStyle)
       handleDismissSuggestedCamera()
       commitSnapshot({ ...snap, layout: normalizedLayout, captionStyle: nextStyle })
     },
@@ -2413,7 +2404,6 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
                     <CaptionsPanel
                       preparing={!clip.proxyUrl}
                       capabilities={capabilities}
-                      layoutMode={liveSnapshot.layout.mode}
                       audioTracks={clip.metadata.audioTracks}
                       trackNames={trackNames}
                       captionSourceIndex={captionSourceIndex}

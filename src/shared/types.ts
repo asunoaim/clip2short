@@ -263,6 +263,7 @@ export interface CaptionStyleConfig {
   styleId: CaptionStyleId
   /** Vertical center of captions on the 9:16 canvas (0.18..0.84) */
   positionY: number
+  manualPosition: boolean
   /** Relative font size multiplier (0.75..1.35) */
   fontScale: number
   /** Hex highlight color for the active spoken word */

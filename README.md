@@ -56,6 +56,8 @@ Open **Captions** and download one speech model. Small uses less space. Try Turb
 
 If a new transcript would replace words you edited, choose **Keep edits** or **Replace captions**. Press `Ctrl+Z` to restore the previous words and speech settings together. If you export before generating captions, choose **Generate & Export** to create them or **Skip Captions** to export without them.
 
+**Auto** under **Style** keeps captions clear of the center of the recording and the camera when space allows. Drag captions in the preview or adjust **Vertical Position** to keep a fixed height across layouts. Drafts and presets remember your choice. Select **Auto** to let Clip2Short place captions again.
+
 Double-click a word to correct it. Check words with a dotted underline. **Hide text** keeps the audio. Select a long word and choose **Split**, or choose **Merge** and select a neighbor. Check the preview before pressing **OK**.
 
 ## Check the microphone
