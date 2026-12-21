@@ -1,6 +1,6 @@
 # Media processing measurements for issue #3
 
-These measurements compare commit `184759d` with the changes for [issue #3](https://github.com/asunoaim/clip2short/issues/3) on one Windows PC with a GeForce RTX 3070. Each pair shows **first run / immediate repeat** in seconds. Each case ran twice in the same app session. These are individual observations, so small differences may be noise.
+These measurements compare commit `184759d` with the changes for [issue #3](https://github.com/asunoaim/clip2short/issues/3) on the same Windows PC using NVIDIA hardware encoding. Each pair shows **first run / immediate repeat** in seconds. Each case ran twice in the same app session. These are individual observations, so small differences may be noise.
 
 ## Export time
 
