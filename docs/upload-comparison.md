@@ -38,7 +38,7 @@ The eight-second recording has a fine grid, a small score and a white flash time
 
 ## Local results
 
-One run with the bundled Windows FFmpeg build under Wine produced these results. Wine runs Windows programs on Linux. All three files contained 480 frames and identical audio.
+This run used the bundled Windows FFmpeg build through a compatibility layer. Results may differ on native Windows. All three files contained 480 frames and identical audio.
 
 | File | Size (MB) | Video during pan (Mbps) | Pixel error |
 | --- | ---: | ---: | ---: |

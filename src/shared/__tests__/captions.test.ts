@@ -533,9 +533,9 @@ describe('Vulkan multi-GPU device parsing and ranking (Wave 3)', () => {
   it('prefers discrete GPU (uma: 0) over integrated GPU (uma: 1) and rejects software/Dozen adapters', () => {
     const stderr = [
       'ggml_vulkan: Found 3 Vulkan devices:',
-      'ggml_vulkan: 0 = Microsoft Direct3D12 (NVIDIA GeForce RTX 3070) (Dozen) | uma: 0 | fp16: 1',
+      'ggml_vulkan: 0 = Microsoft Direct3D12 (NVIDIA Test GPU) (Dozen) | uma: 0 | fp16: 1',
       'ggml_vulkan: 1 = AMD Radeon(TM) Graphics (AMD proprietary driver) | uma: 1 | fp16: 1',
-      'ggml_vulkan: 2 = NVIDIA GeForce RTX 3070 (NVIDIA) | uma: 0 | fp16: 1 | warp size: 32'
+      'ggml_vulkan: 2 = NVIDIA Test GPU (NVIDIA) | uma: 0 | fp16: 1 | warp size: 32'
     ].join('\n')
 
     const parsed = parseVulkanDevices(stderr)
@@ -543,11 +543,11 @@ describe('Vulkan multi-GPU device parsing and ranking (Wave 3)', () => {
     expect(parsed[0].isSoftware).toBe(true)
     expect(parsed[1].tier).toBe('integrated')
     expect(parsed[2].tier).toBe('discrete')
-    expect(parsed[2].name).toBe('NVIDIA GeForce RTX 3070')
+    expect(parsed[2].name).toBe('NVIDIA Test GPU')
 
     const best = selectBestVulkanDevice(parsed)
     expect(best?.index).toBe(2)
-    expect(best?.name).toBe('NVIDIA GeForce RTX 3070')
+    expect(best?.name).toBe('NVIDIA Test GPU')
   })
 
   it('returns null when only software Vulkan adapters are present so whisper falls back to CPU', () => {

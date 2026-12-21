@@ -97,7 +97,7 @@ if ((Test-Path -LiteralPath $FfmpegExe) -and -not $Force) {
             if ($mirrorChecksums) { $checksumsUrl = $mirrorChecksums.browser_download_url }
           }
         } catch {
-          # Mirror may be on a private repo or not yet published; try authenticated gh CLI next
+          # Retry the download with the GitHub CLI if available.
           if (Get-Command gh -ErrorAction SilentlyContinue) {
             $prevErr = $ErrorActionPreference
             $ErrorActionPreference = 'Continue'
