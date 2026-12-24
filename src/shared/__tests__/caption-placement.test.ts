@@ -1,40 +1,42 @@
 import { describe, expect, it } from 'vitest'
 import { positionCaptions } from '../caption-placement'
-import { getExportCaptionBand } from '../caption-renderer'
+import { CAPTION_STYLES, getActiveWordOverhang, getCaptionTextBounds, wrapCaptionLines } from '../caption-renderer'
 import { getDefaultCaptionStyle, sanitizeCaptionStyle } from '../captions'
-import { getDefaultLayout, getPipDestRect, getSplitDimensions, OUTPUT_HEIGHT } from '../layout'
+import { getDefaultLayout, getPipDestRect, getSplitDimensions } from '../layout'
+import { PLATFORM_GUIDES, SAFE_TEXT } from '../platform-guides'
+import type { CaptionStyleId, LayoutMode } from '../types'
 
 const style = getDefaultCaptionStyle('full')
+const clear = positionCaptions(getDefaultLayout('blur'), style).positionY
 
 describe('automatic caption placement', () => {
   it('clears the camera and the projected crosshair in Split', () => {
     const layout = getDefaultLayout('split')
     const { topHeight, bottomHeight } = getSplitDimensions(layout.splitRatio)
-    const band = getExportCaptionBand(positionCaptions(layout, style))
-    expect(band.y).toBeGreaterThan(topHeight + bottomHeight / 2)
-    expect(band.y + band.h).toBeLessThan(OUTPUT_HEIGHT)
+    const text = getCaptionTextBounds(positionCaptions(layout, style))
+    expect(text.y).toBeGreaterThanOrEqual(topHeight)
+    expect(text.y + text.h).toBeLessThanOrEqual(topHeight + bottomHeight / 2 - 60)
   })
 
   it('follows camera moves and restores the preferred height when clear', () => {
     const layout = { ...getDefaultLayout('pip'), pipX: 0.5, pipY: 0.74 }
     const moved = positionCaptions(layout, { ...style, styleId: 'comic', fontScale: 1.35 })
-    const band = getExportCaptionBand(moved)
-    expect(band.y + band.h).toBeLessThanOrEqual(getPipDestRect(layout).y)
-    expect(band.y + band.h).toBeLessThan(OUTPUT_HEIGHT / 2)
-    expect(positionCaptions({ ...layout, pipY: 0.15 }, moved).positionY).toBe(0.72)
+    const text = getCaptionTextBounds(moved)
+    expect(text.y + text.h).toBeLessThanOrEqual(getPipDestRect(layout).y)
+    expect(positionCaptions({ ...layout, pipY: 0.15 }, style).positionY).toBe(clear)
   })
 
   it('ignores a hidden Wide blur camera', () => {
     const layout = { ...getDefaultLayout('wide-blur'), wideBlurCamY: 0.65 }
     expect(positionCaptions(layout, style).positionY).toBeLessThan(0.5)
-    expect(positionCaptions({ ...layout, wideBlurShowCam: false }, style).positionY).toBe(0.72)
+    expect(positionCaptions({ ...layout, wideBlurShowCam: false }, style).positionY).toBe(clear)
   })
 
   it('tracks a cropped recording center only while it is visible', () => {
     const gameplayRect = { x: 0.4, y: 0.14, w: 0.2, h: 0.5 }
     const layout = { ...getDefaultLayout('full'), gameplayRect }
-    expect(positionCaptions(layout, style).positionY).toBeLessThan(0.72)
-    expect(positionCaptions({ ...layout, gameplayRect: { ...gameplayRect, x: 0 } }, style).positionY).toBe(0.72)
+    expect(positionCaptions(layout, style).positionY).toBeLessThan(clear)
+    expect(positionCaptions({ ...layout, gameplayRect: { ...gameplayRect, x: 0 } }, style).positionY).toBe(clear)
   })
 
   it('keeps explicit choices through draft and preset reloads, even at the old default', () => {
@@ -43,7 +45,38 @@ describe('automatic caption placement', () => {
       const split = getDefaultLayout('split')
       expect(positionCaptions(split, manual).positionY).toBe(0.72)
       const automatic = sanitizeCaptionStyle(positionCaptions(split, style), 'split', { preserveEnabled })
-      expect(positionCaptions(getDefaultLayout('full'), automatic).positionY).toBe(0.72)
+      expect(positionCaptions(getDefaultLayout('full'), automatic).positionY).toBe(clear)
+    }
+  })
+
+  const modes: LayoutMode[] = ['split', 'pip', 'wide-blur', 'blur', 'full']
+  const styles = Object.keys(CAPTION_STYLES) as CaptionStyleId[]
+
+  it.each(modes)('stays clear of platform controls in %s at every size', (mode) => {
+    for (const styleId of styles) {
+      for (const fontScale of [0.75, 1, 1.2, 1.35]) {
+        const text = getCaptionTextBounds(positionCaptions(getDefaultLayout(mode), { ...style, styleId, fontScale }))
+        for (const { top, bottom } of Object.values(PLATFORM_GUIDES)) {
+          expect(text.y).toBeGreaterThanOrEqual(1920 * top / 100)
+          expect(text.y + text.h).toBeLessThanOrEqual(1920 * (1 - bottom / 100))
+        }
+      }
+    }
+  })
+
+  it('wraps lines before the buttons on the right, with room for the highlighted word', () => {
+    const railLeft = 1080 * (1 - PLATFORM_GUIDES.TikTok.right / 100)
+    for (const styleId of styles) {
+      const meta = CAPTION_STYLES[styleId]
+      const { lines, fits } = wrapCaptionLines([330, 400, 90], meta, 78)
+      expect(fits).toBe(true)
+      expect(lines.map((line) => line.map((word) => word.idx))).toEqual([[0], [1, 2]])
+      for (const line of lines) {
+        const width = line.reduce((sum, word) => sum + word.width, 0) + (line.length - 1) * 26
+        const grown = Math.max(...line.map((word) => getActiveWordOverhang(meta, 78, word.width)))
+        expect(540 + width / 2 + grown).toBeLessThanOrEqual(railLeft)
+      }
+      expect(wrapCaptionLines([SAFE_TEXT.width], meta, 78).fits).toBe(false)
     }
   })
 
