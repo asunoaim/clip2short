@@ -9,7 +9,9 @@ const POP_STEPS = 7
 const BOLD_BAR_PAD_X = 0.44
 const BOLD_BAR_PAD_Y = 0.26
 /** Comic letters lean past their measured width */
-const COMIC_LEAN = 0.12
+const COMIC_LEAN = 0.15
+/** Wide letters such as Y and W reach slightly past their measured width. */
+const POP_LEAN = 0.03
 
 interface CaptionStyleMeta {
   id: CaptionStyleId
@@ -319,7 +321,7 @@ export function wrapCaptionLines(
   widths: number[], meta: CaptionStyleMeta, fontSize: number
 ): { lines: Array<Array<{ idx: number; width: number }>>; fits: boolean } {
   const space = getWordSpaceWidth(meta, fontSize)
-  const pad = fontSize * (meta.id === 'bold' ? BOLD_BAR_PAD_X : meta.id === 'comic' ? COMIC_LEAN : 0)
+  const pad = fontSize * (meta.id === 'bold' ? BOLD_BAR_PAD_X : meta.id === 'comic' ? COMIC_LEAN : meta.id === 'pop' ? POP_LEAN : 0)
   // The highlighted word pushes its neighbors outward, so their own edges need room as well.
   const edge = getWordEdge(meta, fontSize)
   const inside = (lineWidth: number, widest: number, neighborEdge = 0) =>
