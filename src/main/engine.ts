@@ -1112,7 +1112,7 @@ async function handleImport(
       if (oldestKey) probeMetaMemCache.delete(oldestKey)
     }
     probeMetaMemCache.set(statKey, metadata)
-    metadata = { ...metadata, source: await markSource(filePath, fileStat.size, fileStat.mtimeMs) }
+    metadata = { ...metadata, source: await markSource(filePath, fileStat.size) }
 
     const hash = createHash('sha1').update(`${statKey}:${metadata.isHdr ? 'hdr' : 'sdr'}`).digest('hex').slice(0, 14)
     const encodedPath = join(proxyDir, `${hash}.mp4`)

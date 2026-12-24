@@ -116,7 +116,6 @@ export interface AudioTrackAnalysis {
 /** Identifies the recording's contents, so an export can tell if another file took its place. */
 export interface SourceMark {
   sizeBytes: number
-  mtimeMs: number
   sample: string
 }
 
