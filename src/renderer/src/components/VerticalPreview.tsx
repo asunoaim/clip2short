@@ -13,6 +13,7 @@ import {
 } from '@shared/layout'
 import { getHudDestRect, getHudSourceRect } from '@shared/hud'
 import { groupWordsIntoCues } from '@shared/captions'
+import { PLATFORM_GUIDES } from '@shared/platform-guides'
 import { getCaptionBandRect, getCaptionFrameKey, renderCaptions } from '@shared/caption-renderer'
 import { ensureCaptionFontLoaded, isCaptionFontLoaded } from '@renderer/lib/captionFonts'
 import { cn } from '@renderer/lib/cn'
@@ -21,16 +22,10 @@ import { observePreviewWidth } from '@renderer/lib/previewSize'
 import { subscribeVideoFrames } from '@renderer/lib/videoFrames'
 import type { PlaybackClock } from '@renderer/lib/playbackClock'
 
-// Approximate percentages of the picture. App controls vary by device and caption length.
-const guides = {
-  Shorts: { top: 9, bottom: 21, right: 17, actionsTop: 42 },
-  TikTok: { top: 11, bottom: 25, right: 18, actionsTop: 34 },
-  Reels: { top: 12, bottom: 23, right: 16, actionsTop: 48 }
-}
-type Guide = 'Off' | keyof typeof guides
+type Guide = 'Off' | keyof typeof PLATFORM_GUIDES
 
-function SafeAreas({ platform }: { platform: keyof typeof guides }) {
-  const { top, bottom, right, actionsTop } = guides[platform]
+function SafeAreas({ platform }: { platform: keyof typeof PLATFORM_GUIDES }) {
+  const { top, bottom, right, actionsTop } = PLATFORM_GUIDES[platform]
   const band = 'absolute bg-black/45 border-dashed border-white/80'
   return (
     <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-30 overflow-hidden rounded-lg">

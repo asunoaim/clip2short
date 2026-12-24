@@ -1,5 +1,6 @@
-import { getExportCaptionBand } from './caption-renderer'
+import { getCaptionTextBounds } from './caption-renderer'
 import { getPipDestRect, getSplitDimensions, getWideBlurLayoutRects, OUTPUT_HEIGHT } from './layout'
+import { SAFE_TEXT } from './platform-guides'
 import type { CaptionStyleConfig, LayoutConfig, PixelRect } from './types'
 
 /** Project the recording center (the usual crosshair) through the gameplay crop. */
@@ -27,15 +28,16 @@ export function positionCaptions(layout: LayoutConfig, style: CaptionStyleConfig
     obstacles.push({ y: center - 60, h: 120 })
   }
 
-  // Minimize overlap, breaking ties by distance from the preferred height.
+  // Stay clear of platform controls, then minimize overlap, then stay close to the preferred height.
   let positionY = 0.72
   let bestOverlap = Infinity
   for (let percent = 18; percent <= 84; percent++) {
     const candidate = percent / 100
-    const band = getExportCaptionBand({ ...style, positionY: candidate })
+    const text = getCaptionTextBounds({ ...style, positionY: candidate })
+    if (text.y < SAFE_TEXT.top || text.y + text.h > SAFE_TEXT.bottom) continue
     let overlap = 0
     for (const rect of obstacles) {
-      overlap += Math.max(0, Math.min(band.y + band.h, rect.y + rect.h) - Math.max(band.y, rect.y))
+      overlap += Math.max(0, Math.min(text.y + text.h, rect.y + rect.h) - Math.max(text.y, rect.y))
     }
     if (overlap < bestOverlap || (overlap === bestOverlap && Math.abs(candidate - 0.72) < Math.abs(positionY - 0.72))) {
       positionY = candidate
