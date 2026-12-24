@@ -11,6 +11,7 @@ import type {
 import { exportFrameRates } from '@shared/types'
 import { MIN_VIDEO_MBPS, estimateExportSize, qualityFor, qualityRange } from '@shared/quality'
 import { exportAudioTracks, formatEncoderLabel } from '@shared/ffmpeg-args'
+import { mixNeedsLimiter } from '@shared/audio-analysis'
 import { formatFileSize, formatShortDuration } from '@shared/timecode'
 import { MAX_HUD_CUTOUTS } from '@shared/hud'
 import { layoutShowsCam } from '@shared/layout'
@@ -540,6 +541,7 @@ export const Inspector = memo(function Inspector({
             {audioTracks.length > 0 && (
               <div className="mt-1 text-[12px] text-[var(--text-muted)]">
                 <p>Volume and mute affect the export.</p>
+                {mixNeedsLimiter(audioMix) && <p>If this mix gets too loud, Clip2Short turns down the peaks so they don’t crackle.</p>}
                 {initialMix?.some((m) => !m.enabled) ? (
                   <p>The starting mix uses the combined track to avoid echo.</p>
                 ) : initialMix?.some((m) => m.gain === 0.63) ? (
