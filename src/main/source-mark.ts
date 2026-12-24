@@ -20,15 +20,17 @@ async function sampleSource(path: string, size: number): Promise<string> {
   return hash.digest('hex')
 }
 
-export async function markSource(path: string, sizeBytes: number, mtimeMs: number): Promise<SourceMark> {
-  return { sizeBytes, mtimeMs, sample: await sampleSource(path, sizeBytes) }
+export async function markSource(path: string, sizeBytes: number): Promise<SourceMark> {
+  return { sizeBytes, sample: await sampleSource(path, sizeBytes) }
 }
 
-/** Throws when another file has taken the recording's place. A recording that only grew still matches. */
+/**
+ * Throws when another file has taken the recording's place. A recording that only grew still matches.
+ * Always compares content, because copy and sync tools can keep the size and timestamp.
+ */
 export async function assertSameSource(path: string, mark: SourceMark | undefined): Promise<void> {
   if (!mark) return
-  const now = await stat(path)
-  if (now.size === mark.sizeBytes && now.mtimeMs === mark.mtimeMs) return
-  if (now.size >= mark.sizeBytes && (await sampleSource(path, mark.sizeBytes)) === mark.sample) return
+  const { size } = await stat(path)
+  if (size >= mark.sizeBytes && (await sampleSource(path, mark.sizeBytes)) === mark.sample) return
   throw new Error('SOURCE_CHANGED: The recording changed after it was opened.')
 }

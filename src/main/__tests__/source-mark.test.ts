@@ -7,7 +7,7 @@ import { assertSameSource, markSource } from '../source-mark'
 
 let root: string
 let path: string
-const mark = () => markSource(path, statSync(path).size, statSync(path).mtimeMs)
+const mark = () => markSource(path, statSync(path).size)
 
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), 'c2s-source-test-'))
@@ -29,9 +29,10 @@ it('accepts the same recording after its timestamp changes, its header is finali
   await assertSameSource(path, source)
 })
 
-it('rejects a different recording of the same size, a shorter one and a missing one', async () => {
+it('rejects a different recording of the same size and date, a shorter one and a missing one', async () => {
   const source = await mark()
   writeFileSync(path, Buffer.alloc(300_000, 9))
+  utimesSync(path, 1000, 1000)
   await expect(assertSameSource(path, source)).rejects.toThrow('SOURCE_CHANGED')
   writeFileSync(path, Buffer.alloc(10, 9))
   await expect(assertSameSource(path, source)).rejects.toThrow('SOURCE_CHANGED')
