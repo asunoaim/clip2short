@@ -5,7 +5,7 @@
 export interface CloseGuardState {
   updateBlocked?: boolean
   /** The latest edit is still being written to the draft */
-  isSaving?: boolean
+  isSaving: boolean
   /** A clip is open and has changes that are neither saved nor exported */
   hasUnexportedEdits: boolean
   /** An export is encoding right now (closing stops it and deletes the unfinished file) */
@@ -15,6 +15,7 @@ export interface CloseGuardState {
 }
 
 export const IDLE_CLOSE_GUARD: CloseGuardState = {
+  isSaving: false,
   hasUnexportedEdits: false,
   isExporting: false,
   fileName: null
@@ -37,7 +38,7 @@ export function sanitizeCloseGuardState(raw: unknown): CloseGuardState {
 }
 
 export function isCloseGuardActive(state: CloseGuardState): boolean {
-  return state.hasUnexportedEdits || state.isExporting || state.isSaving === true
+  return state.hasUnexportedEdits || state.isExporting || state.isSaving
 }
 
 interface CloseConfirmationCopy {

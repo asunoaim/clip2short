@@ -59,8 +59,7 @@ const api: Clip2ShortApi = {
   openErrorLog: () => invoke('app:open-error-log'),
   onProgress: (cb) => on('job:progress', cb),
   onOpenClipPath: (cb) => on('app:open-clip-path', cb),
-  setCloseGuard: ({ updateBlocked, hasUnexportedEdits, isExporting, fileName }) =>
-    ipcRenderer.send('app:set-close-guard', { updateBlocked, hasUnexportedEdits, isExporting, fileName })
+  setCloseGuard: (state) => ipcRenderer.send('app:set-close-guard', state)
 }
 
 contextBridge.exposeInMainWorld('clip2short', api)

@@ -1063,10 +1063,12 @@ app.on('before-quit', (event) => {
   appQuitting = true
   activeLibrary?.stopWatching()
   for (const stop of Array.from(facecamSearches.values())) stop()
-  void Promise.allSettled([shutdownEngineGracefully(), activeLibrary?.flush()]).finally(() => {
+  // A save that never finishes must not keep the closed app running in the background.
+  const draftsWritten = Promise.race([activeLibrary?.flush(), new Promise((resolve) => setTimeout(resolve, 10000))])
+  void Promise.allSettled([shutdownEngineGracefully(), draftsWritten]).finally(() => {
     engineShutdownComplete = true
     if (pendingInstaller) {
-      // Start setup only after the engine has stopped and draft writes have finished.
+      // Start setup only after the engine has stopped and draft writes have finished or timed out.
       const setup = spawn(pendingInstaller, ['/S', '--updated', '--force-run'], {
         detached: true, stdio: 'ignore', cwd: app.getPath('userData')
       })
