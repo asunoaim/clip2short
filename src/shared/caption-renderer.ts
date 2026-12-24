@@ -355,7 +355,7 @@ export function renderCaptions(
   let spaceW = 32
   let lineHeight = fontSize * meta.lineHeightFactor
 
-  for (let attempt = 0; attempt < 12; attempt++) {
+  for (let attempt = 0; attempt < 30; attempt++) {
     ctx.font = buildFontString(meta, fontSize, false, language)
     spaceW = getWordSpaceWidth(meta, fontSize)
     lineHeight = fontSize * meta.lineHeightFactor
@@ -363,10 +363,9 @@ export function renderCaptions(
     const widths = wordRuns.map((runs) => measureWordWidth(ctx, runs, meta, fontSize, language))
     const wrapped = wrapCaptionLines(widths, meta, fontSize)
     lines = wrapped.lines
-    if (wrapped.fits && lines.length <= 2) break
-    const nextSize = Math.max(24, fontSize * 0.88)
-    if (nextSize === fontSize) break
-    fontSize = nextSize
+    if (wrapped.fits && (lines.length <= 2 || fontSize <= 24)) break
+    // A third line is better than tiny text, but one very long word must still fit.
+    fontSize = wrapped.fits ? Math.max(24, fontSize * 0.88) : fontSize * 0.88
   }
 
   const totalBlockH = lines.length * lineHeight

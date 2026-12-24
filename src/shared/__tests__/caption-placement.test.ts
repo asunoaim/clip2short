@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import { positionCaptions } from '../caption-placement'
-import { CAPTION_STYLES, getActiveWordOverhang, getCaptionTextBounds, wrapCaptionLines } from '../caption-renderer'
+import { CAPTION_STYLES, getActiveWordOverhang, getCaptionTextBounds, renderCaptions, wrapCaptionLines } from '../caption-renderer'
 import { getDefaultCaptionStyle, sanitizeCaptionStyle } from '../captions'
 import { getDefaultLayout, getPipDestRect, getSplitDimensions } from '../layout'
 import { PLATFORM_GUIDES, SAFE_TEXT } from '../platform-guides'
-import type { CaptionStyleId, LayoutMode } from '../types'
+import type { CaptionDocument, CaptionStyleId, LayoutMode } from '../types'
 
 const style = getDefaultCaptionStyle('full')
 const clear = positionCaptions(getDefaultLayout('blur'), style).positionY
@@ -77,6 +77,22 @@ describe('automatic caption placement', () => {
         expect(540 + width / 2 + grown).toBeLessThanOrEqual(railLeft)
       }
       expect(wrapCaptionLines([SAFE_TEXT.width], meta, 78).fits).toBe(false)
+    }
+  })
+
+  it('shrinks one very long word until it stays clear of the buttons', () => {
+    let widest = 0
+    const target: Record<string, unknown> = { font: '' }
+    target.measureText = (text: string) => ({ width: text.length * Number(/(\d+)px/.exec(String(target.font))![1]) })
+    target.fillText = (_text: string, x: number) => { widest = Math.max(widest, -2 * x) }
+    const ctx = new Proxy(target, { get: (t, key) => t[String(key)] ?? (() => {}) }) as unknown as CanvasRenderingContext2D
+    const word = { id: 'w', text: 'W'.repeat(50), startSec: 0, endSec: 2, confidence: 1 }
+    const doc = { language: 'en', words: [word] } as CaptionDocument
+    for (const styleId of styles) {
+      widest = 0
+      expect(renderCaptions(ctx, 1, doc, { ...style, enabled: true, styleId })).toBe(true)
+      expect(widest).toBeGreaterThan(0)
+      expect(widest).toBeLessThanOrEqual(SAFE_TEXT.width)
     }
   })
 
