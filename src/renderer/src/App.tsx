@@ -34,7 +34,7 @@ import type {
 import { clamp, getDefaultLayout, layoutShowsCam, normalizeLayoutForSource } from '@shared/layout'
 import { getResolutionKey, parseFramingStore, recallFraming, rememberFraming } from '@shared/framing-memory'
 import { MAX_HUD_CUTOUTS, createHudCutout, sanitizeHudCutouts } from '@shared/hud'
-import { computeMixedWaveform, previewAudioMix } from '@shared/audio-analysis'
+import { computeMixedWaveform, mixNeedsLimiter, previewAudioMix } from '@shared/audio-analysis'
 import { positionCaptions } from '@shared/caption-placement'
 import { mergeCaptionWordWithNext, sanitizeCaptionStyle, splitCaptionWord } from '@shared/captions'
 import { stepFrame } from '@shared/timeline'
@@ -449,7 +449,7 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
         const entry = audioMixRef.current.find((m) => m.audioIndex === audioIndex)
         const enabled = entry ? entry.enabled : true
         el.muted = !enabled
-        setPreviewGain(el, entry?.gain ?? 1, previewVolumeRef.current)
+        setPreviewGain(el, entry?.gain ?? 1, previewVolumeRef.current, mixNeedsLimiter(audioMixRef.current))
 
         if (action === 'pause') {
           if (!el.paused) el.pause()
@@ -490,7 +490,7 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
     } else {
       const first = audioMix[0]
       vid.muted = first?.enabled === false
-      setPreviewGain(vid, first?.gain ?? 1, previewVolume)
+      setPreviewGain(vid, first?.gain ?? 1, previewVolume, mixNeedsLimiter(previewMix.slice(0, 1)))
     }
   }, [audioMix, previewMix, previewVolume, hasMultiTrackPreview, clip, videoReloadNonce, syncMultiTrackAudio])
 

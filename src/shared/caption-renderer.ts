@@ -1,11 +1,13 @@
 import type { CaptionDocument, CaptionStyleConfig, CaptionStyleId, PixelRect, TrimRange } from './types'
 import { OUTPUT_HEIGHT, OUTPUT_WIDTH, clamp, toEven } from './layout'
+import { SAFE_TEXT } from './platform-guides'
 import { getActiveCueAtTime, groupWordsIntoCues, type CaptionCue } from './captions'
 
 export const CAPTION_BAND_HEIGHT = 640
-const CAPTION_MAX_WIDTH = 920
 const POP_DURATION_MS = 110
 const POP_STEPS = 7
+const BOLD_BAR_PAD_X = 0.44
+const BOLD_BAR_PAD_Y = 0.26
 
 interface CaptionStyleMeta {
   id: CaptionStyleId
@@ -98,6 +100,17 @@ export function getExportCaptionBand(style: CaptionStyleConfig): PixelRect {
   const line = meta.baseFontSize * clamp(style.fontScale, 0.75, 1.35) * 1.34 * meta.popScale
   const inset = Math.max(0, band.h / 2 - (Math.ceil(line / 2) * 2 + 72))
   return { ...band, y: band.y + inset, h: band.h - 2 * inset }
+}
+
+/** Vertical space a two-line caption can cover, including the active word's growth. */
+export function getCaptionTextBounds(style: CaptionStyleConfig): Pick<PixelRect, 'y' | 'h'> {
+  const band = getCaptionBandRect(style)
+  const meta = CAPTION_STYLES[style.styleId] ?? CAPTION_STYLES.pop
+  const fontSize = meta.baseFontSize * clamp(style.fontScale, 0.75, 1.35)
+  const half = meta.id === 'bold'
+    ? fontSize * (meta.lineHeightFactor + BOLD_BAR_PAD_Y)
+    : fontSize * (meta.lineHeightFactor / 2 + meta.popScale * (meta.id === 'pill' ? 0.7 : 0.5)) + 14
+  return { y: band.y + band.h / 2 - half, h: 2 * half }
 }
 
 function resolveCaptionFrame(
@@ -287,6 +300,36 @@ export function getActiveWordOverhang(meta: CaptionStyleMeta, fontSize: number, 
   return scaleGrowth
 }
 
+/**
+ * Splits words into lines that stay inside the safe width while any word is highlighted.
+ * `fits` is false when a single word is too wide at this size.
+ */
+export function wrapCaptionLines(
+  widths: number[], meta: CaptionStyleMeta, fontSize: number
+): { lines: Array<Array<{ idx: number; width: number }>>; fits: boolean } {
+  const space = getWordSpaceWidth(meta, fontSize)
+  const pad = meta.id === 'bold' ? fontSize * BOLD_BAR_PAD_X : 0
+  const inside = (lineWidth: number, widest: number) =>
+    lineWidth + 2 * (getActiveWordOverhang(meta, fontSize, widest) + pad) <= SAFE_TEXT.width
+  const lines: Array<Array<{ idx: number; width: number }>> = []
+  let lineWidth = 0
+  let widest = 0
+  let fits = true
+  widths.forEach((width, idx) => {
+    fits &&= inside(width, width)
+    const joined = lineWidth + space + width
+    if (lines.length && inside(joined, Math.max(widest, width))) {
+      lines[lines.length - 1].push({ idx, width })
+      lineWidth = joined
+      widest = Math.max(widest, width)
+    } else {
+      lines.push([{ idx, width }])
+      lineWidth = widest = width
+    }
+  })
+  return { lines, fits }
+}
+
 /** Single Canvas2D caption renderer shared 1:1 by live preview and offscreen RGBA export. */
 export function renderCaptions(
   ctx: CanvasRenderingContext2D,
@@ -312,36 +355,17 @@ export function renderCaptions(
   let spaceW = 32
   let lineHeight = fontSize * meta.lineHeightFactor
 
-  for (let attempt = 0; attempt < 12; attempt++) {
+  for (let attempt = 0; attempt < 30; attempt++) {
     ctx.font = buildFontString(meta, fontSize, false, language)
     spaceW = getWordSpaceWidth(meta, fontSize)
     lineHeight = fontSize * meta.lineHeightFactor
 
     const widths = wordRuns.map((runs) => measureWordWidth(ctx, runs, meta, fontSize, language))
-    lines = []
-    let currentLine: Array<{ idx: number; width: number }> = []
-    let currentW = 0
-
-    for (let i = 0; i < widths.length; i++) {
-      const w = widths[i]
-      const projected = currentLine.length === 0 ? w : currentW + spaceW + w
-      if (currentLine.length > 0 && projected > CAPTION_MAX_WIDTH) {
-        lines.push(currentLine)
-        currentLine = [{ idx: i, width: w }]
-        currentW = w
-      } else {
-        currentLine.push({ idx: i, width: w })
-        currentW = projected
-      }
-    }
-    if (currentLine.length > 0) lines.push(currentLine)
-
-    const fitsWidth = Math.max(...widths, 1) * meta.popScale <= CAPTION_MAX_WIDTH
-    const fitsHeight = lines.length * lineHeight * meta.popScale + 96 <= CAPTION_BAND_HEIGHT - 24 && lines.length <= 2
-    if (fitsWidth && fitsHeight) break
-    const nextSize = Math.max(24, fontSize * 0.88)
-    if (nextSize === fontSize) break
-    fontSize = nextSize
+    const wrapped = wrapCaptionLines(widths, meta, fontSize)
+    lines = wrapped.lines
+    if (wrapped.fits && (lines.length <= 2 || fontSize <= 24)) break
+    // A third line is better than tiny text, but one very long word must still fit.
+    fontSize = wrapped.fits ? Math.max(24, fontSize * 0.88) : fontSize * 0.88
   }
 
   const totalBlockH = lines.length * lineHeight
@@ -388,8 +412,8 @@ export function renderCaptions(
   ctx.save()
 
   if (style.styleId === 'bold') {
-    const barW = Math.min(OUTPUT_WIDTH - 64, maxLineWidth + Math.round(fontSize * 0.44) * 2)
-    const barH = Math.min(CAPTION_BAND_HEIGHT - 32, totalBlockH + Math.round(fontSize * 0.26) * 2)
+    const barW = Math.min(OUTPUT_WIDTH - 64, maxLineWidth + Math.round(fontSize * BOLD_BAR_PAD_X) * 2)
+    const barH = Math.min(CAPTION_BAND_HEIGHT - 32, totalBlockH + Math.round(fontSize * BOLD_BAR_PAD_Y) * 2)
     drawRoundedRect(ctx, (OUTPUT_WIDTH - barW) / 2, anchorY - barH / 2, barW, barH, 22)
     ctx.fillStyle = 'rgba(12, 13, 16, 0.78)'
     ctx.fill()

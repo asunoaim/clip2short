@@ -1,3 +1,4 @@
+import { mixNeedsLimiter } from './audio-analysis'
 import { EXPORT_AUDIO_KBPS, videoMbps } from './quality'
 import { CUT_RATE, validPauseEdit } from './pauses'
 import type { AudioMixEntry, AudioTrackInfo, ClipMetadata, ExportSettings, LayoutConfig, PixelRect, TrimRange, VideoEncoderId } from './types'
@@ -94,6 +95,10 @@ export function exportAudioTracks(audioTrackCount: number, audioMix: AudioMixEnt
   return audioMix.filter((e) => e.enabled && e.audioIndex >= 0 && e.audioIndex < audioTrackCount)
 }
 
+// AAC can overshoot the samples it was given, so stay 2 dB below full scale.
+// `latency=1` removes the look-ahead delay and keeps sound in sync.
+const PEAK_LIMITER = 'alimiter=limit=0.794:attack=5:release=50:level=0:latency=1'
+
 export function buildAudioFilter(
   audioTrackCount: number,
   audioMix: AudioMixEntry[],
@@ -103,13 +108,14 @@ export function buildAudioFilter(
   if (!active.length) return { filter: null, mapLabel: null }
 
   const resample = alignToCuts ? 'aresample=48000:async=1:first_pts=0' : 'aresample=async=1'
-  const trackChain = (t: AudioMixEntry, label: string) =>
-    `[0:a:${t.audioIndex}]${resample},volume=${clampTrackGain(t.gain).toFixed(3)}[${label}]`
+  const trackChain = (t: AudioMixEntry, after = '', label = 'aout') =>
+    `[0:a:${t.audioIndex}]${resample},volume=${clampTrackGain(t.gain).toFixed(3)}${after}[${label}]`
 
-  if (active.length === 1) return { filter: trackChain(active[0], 'aout'), mapLabel: '[aout]' }
-  const prep = active.map((t, i) => trackChain(t, `a${i}`)).join(';')
+  const limiter = mixNeedsLimiter(active) ? `,${PEAK_LIMITER}` : ''
+  if (active.length === 1) return { filter: trackChain(active[0], limiter), mapLabel: '[aout]' }
+  const prep = active.map((t, i) => trackChain(t, '', `a${i}`)).join(';')
   const inputs = active.map((_, i) => `[a${i}]`).join('')
-  return { filter: `${prep};${inputs}amix=inputs=${active.length}:duration=longest:normalize=0[aout]`, mapLabel: '[aout]' }
+  return { filter: `${prep};${inputs}amix=inputs=${active.length}:duration=longest:normalize=0${limiter}[aout]`, mapLabel: '[aout]' }
 }
 
 const cropScale = (r: PixelRect, w: number, h: number) =>

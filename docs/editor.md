@@ -65,7 +65,7 @@ Open **Captions** and download one speech model. Small uses about 190 MB. Try Tu
 
 If a new transcript would replace words you edited, choose **Keep edits** or **Replace captions**. Press `Ctrl+Z` to restore the previous words and speech settings together. If you export before generating captions, choose **Generate & Export** to create them or **Skip Captions** to export without them.
 
-**Auto** under **Style** keeps captions clear of the center of the recording and the camera when space allows. Drag captions in the preview or adjust **Vertical Position** to keep a fixed height across layouts. Drafts and presets remember your choice. Select **Auto** to let Clip2Short place captions again.
+**Auto** under **Style** keeps captions out of the areas that Shorts, TikTok and Reels usually cover with their own buttons. It also avoids the center of the recording and the camera when space allows. Long lines wrap before they reach the buttons on the right. Drag captions in the preview or adjust **Vertical Position** to keep a fixed height across layouts. Drafts and presets remember your choice. Select **Auto** to let Clip2Short place captions again.
 
 Double-click a word to correct it. Check words with a dotted underline. **Hide text** keeps the audio. Select a long word and choose **Split**, or choose **Merge** and select a neighbor. Check the preview before pressing **OK**.
 
@@ -74,6 +74,8 @@ Double-click a word to correct it. Check words with a dotted underline. **Hide t
 Use the slider beside the playback time to turn down the preview. Clip2Short remembers the level on this device. Click the speaker to mute or unmute the preview. Double-click the slider to reset it to 100%. These controls leave exports unchanged.
 
 Under **Audio mix**, volume and mute change the saved video. Clip2Short labels tracks it recognizes, such as **Mic**, **Game 1** and **Game 2**. Other tracks keep their track numbers. Choose **Restore starting mix** to undo all volume and mute changes in the mix.
+
+When you combine tracks or raise one above 100%, the sum can get too loud. Clip2Short turns down only the loudest moments, in the preview and the export, so they don’t crackle. Quieter sound keeps your balance. A single track at 100% or less keeps its original level.
 
 Open **…** beside a track to read its full title. Choose **Solo in preview** to listen to that track alone, then **Hear full mix** to listen to all enabled tracks again. Solo leaves the export unchanged. Choose **Use for captions and pauses** to select the speech track for this recording.
 

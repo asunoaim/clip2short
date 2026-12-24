@@ -105,7 +105,7 @@ describe('track gain (0-200%)', () => {
     expect(clampTrackGain(-1)).toBe(0)
     expect(clampTrackGain(Number.NaN)).toBe(1)
     const { filter } = buildAudioFilter(1, [{ audioIndex: 0, enabled: true, gain: 5 }])
-    expect(filter).toContain('volume=2.000')
+    expect(filter).toMatch(/volume=2\.000,alimiter=limit=0\.794[^,;]*\[aout\]$/)
   })
 })
 

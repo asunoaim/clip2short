@@ -175,6 +175,7 @@ describe('ffmpeg filter and argument generation', () => {
     ])
     expect(audio.filter).toContain('amix=inputs=2')
     expect(audio.filter).toContain('aresample=async=1')
+    expect(audio.filter).toMatch(/normalize=0,alimiter=[^,;]*latency=1\[aout\]$/)
   })
 
   it('builds complete export args with CFR mode and +faststart', () => {
@@ -235,7 +236,7 @@ describe('ffmpeg filter and argument generation', () => {
     })
     const graph = args[args.indexOf('-filter_complex') + 1]
     expect(graph).toContain(`fps=${fps},select='if(lt(n,${2 * fps}),1,if(lt(n,${10 * fps}),0,1))',setpts=N,split`)
-    expect(graph).toContain('amix=inputs=2:duration=longest:normalize=0[aout];[aout]asetnsamples=n=1600')
+    expect(graph).toContain('amix=inputs=2:duration=longest:normalize=0,alimiter=limit=0.794:attack=5:release=50:level=0:latency=1[aout];[aout]asetnsamples=n=1600')
     expect(graph).toContain("aselect='if(lt(n,60),1,if(lt(n,300),0,1))',asetpts=N/SR/TB[acut]")
     expect(args).toContain('[acut]')
   })
