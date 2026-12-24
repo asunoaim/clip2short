@@ -113,6 +113,12 @@ export interface AudioTrackAnalysis {
   role: 'master' | 'mic' | 'game' | 'unknown'
 }
 
+/** Identifies the recording's contents, so an export can tell if another file took its place. */
+export interface SourceMark {
+  sizeBytes: number
+  sample: string
+}
+
 export interface ClipMetadata {
   filePath: string
   fileName: string
@@ -127,6 +133,7 @@ export interface ClipMetadata {
   audioTracks: AudioTrackInfo[]
   /** Optional video stream start_time offset in seconds */
   videoStartTimeSec?: number
+  source?: SourceMark
 }
 
 export interface ImportedClip {

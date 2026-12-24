@@ -14,6 +14,9 @@ export function importProblem(message: string): string {
 }
 
 export function exportProblem(message: string): string {
+  if (/SOURCE_CHANGED/.test(message)) {
+    return 'The recording changed after you opened it, so nothing was exported. Put the original file back, or open the recording again to edit the new version.'
+  }
   if (/ENOSPC|not enough space|no space left|(?:disk|drive) (?:is )?full/i.test(message)) {
     return 'Free up space or choose a folder on another drive.'
   }

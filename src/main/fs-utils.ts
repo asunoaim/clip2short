@@ -18,14 +18,15 @@ export function safeUnlink(filePath: string): void {
 export function writeAtomicSync(filePath: string, data: string | Uint8Array): void {
   mkdirSync(dirname(filePath), { recursive: true })
   const tmp = `${filePath}.tmp`
-  writeFileSync(tmp, data)
+  // Flush first, or a power cut can leave an empty file under the final name.
+  writeFileSync(tmp, data, { flush: true })
   renameSync(tmp, filePath)
 }
 
 export async function writeAtomic(filePath: string, data: string | Uint8Array): Promise<void> {
   await mkdir(dirname(filePath), { recursive: true })
   const tmp = `${filePath}.tmp`
-  await writeFile(tmp, data)
+  await writeFile(tmp, data, { flush: true })
   await rename(tmp, filePath)
 }
 

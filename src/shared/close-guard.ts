@@ -1,10 +1,12 @@
 /**
  * What the editor tells the main process so closing the window can warn before work is lost.
- * Clip2Short has no project files: an edit counts as saved once it has been exported.
+ * Edits save automatically as a draft, so they only need protecting while a save runs or after one fails.
  */
 export interface CloseGuardState {
   updateBlocked?: boolean
-  /** A clip is open and has changes made since it was opened or last exported */
+  /** The latest edit is still being written to the draft */
+  isSaving?: boolean
+  /** A clip is open and has changes that are neither saved nor exported */
   hasUnexportedEdits: boolean
   /** An export is encoding right now (closing stops it and deletes the unfinished file) */
   isExporting: boolean
@@ -27,6 +29,7 @@ export function sanitizeCloseGuardState(raw: unknown): CloseGuardState {
       : null
   return {
     updateBlocked: data.updateBlocked === true,
+    isSaving: data.isSaving === true,
     hasUnexportedEdits: data.hasUnexportedEdits === true,
     isExporting: data.isExporting === true,
     fileName
@@ -34,7 +37,7 @@ export function sanitizeCloseGuardState(raw: unknown): CloseGuardState {
 }
 
 export function isCloseGuardActive(state: CloseGuardState): boolean {
-  return state.hasUnexportedEdits || state.isExporting
+  return state.hasUnexportedEdits || state.isExporting || state.isSaving === true
 }
 
 interface CloseConfirmationCopy {

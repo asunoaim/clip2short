@@ -67,6 +67,7 @@ import {
 import { sourceVideoBitrate, type FfprobeOutput } from './source-bitrate'
 import { parsePictureDuration } from './thumbnail-cache'
 import { SpeechCache, audioKey, transcriptKey } from './speech-cache'
+import { assertSameSource, markSource } from './source-mark'
 import { publishShort, outputCandidates } from './short-output'
 import { detectEngineCapabilities, resolveBundledFfmpegBinary } from './ffmpeg-locator'
 import {
@@ -1111,6 +1112,7 @@ async function handleImport(
       if (oldestKey) probeMetaMemCache.delete(oldestKey)
     }
     probeMetaMemCache.set(statKey, metadata)
+    metadata = { ...metadata, source: await markSource(filePath, fileStat.size) }
 
     const hash = createHash('sha1').update(`${statKey}:${metadata.isHdr ? 'hdr' : 'sdr'}`).digest('hex').slice(0, 14)
     const encodedPath = join(proxyDir, `${hash}.mp4`)
@@ -1541,6 +1543,8 @@ async function handleExport(
     encoder, outputPath: partOutput, captionOverlay
   })
 
+  await assertSameSource(request.clip.filePath, request.clip.source)
+  throwIfCancelled(jobId)
   activeExportParts.set(jobId, partOutput)
   let graphFile: string | undefined
   try {
@@ -1562,6 +1566,8 @@ async function handleExport(
       captionOverlay
     })
     throwIfCancelled(jobId)
+    // Another file can also take the recording's place while FFmpeg reads it.
+    await assertSameSource(request.clip.filePath, request.clip.source)
     // A file can appear between choosing a free name and finishing the export.
     await publishShort(partOutput, outputPath)
     await unlinkWithRetry(partOutput)

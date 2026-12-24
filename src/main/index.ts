@@ -90,6 +90,7 @@ let appQuitting = false
 // Close confirmation: the editor reports whether closing would lose edits or stop an export
 let closeGuard: CloseGuardState = IDLE_CLOSE_GUARD
 let closeConfirmed = false
+let closeAfterSaveTimer: NodeJS.Timeout | undefined
 let closePromptOpen = false
 let sessionEnding = false
 let engineProc: UtilityProcess | null = null
@@ -470,6 +471,14 @@ function registerMediaProtocol(library: Library): void {
   })
 }
 
+/** Closes once the running draft save finishes. If it fails or takes too long, the user decides. */
+function closeAfterSave(): void {
+  closeAfterSaveTimer ??= setTimeout(() => {
+    closeAfterSaveTimer = undefined
+    void confirmCloseWithUser()
+  }, 5000)
+}
+
 /** Asks before closing the editor would lose unexported edits or stop an export. */
 async function confirmCloseWithUser(): Promise<void> {
   const win = mainWindow
@@ -524,7 +533,8 @@ function createWindow(): void {
   mainWindow.on('close', (event) => {
     if (closeConfirmed || sessionEnding || !isCloseGuardActive(closeGuard)) return
     event.preventDefault()
-    void confirmCloseWithUser()
+    if (closeGuard.isSaving && !closeGuard.isExporting && !closeGuard.hasUnexportedEdits) closeAfterSave()
+    else void confirmCloseWithUser()
   })
   // Never hold up a Windows shutdown, restart or sign-out with a dialog
   mainWindow.on('query-session-end', () => { sessionEnding = true })
@@ -867,6 +877,11 @@ function registerIpcHandlers({ errorLog, presetsStore, modelManager, library }: 
   ipcMain.on('app:set-close-guard', (event, state: unknown) => {
     if (!mainWindow || mainWindow.isDestroyed() || event.sender !== mainWindow.webContents) return
     closeGuard = sanitizeCloseGuardState(state)
+    if (closeAfterSaveTimer && !closeGuard.isSaving) {
+      clearTimeout(closeAfterSaveTimer)
+      closeAfterSaveTimer = undefined
+      mainWindow.close()
+    }
   })
 
   ipcMain.handle('presets:list', () => presetsStore.list())

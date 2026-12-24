@@ -320,6 +320,8 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
   const saveId = useRef(0)
   const failedDraftKey = useRef<string | null>(null)
   const hasDraft = useRef(false)
+  const pendingSave = useRef<Promise<number | false> | null>(null)
+  const openRequest = useRef(0)
   const [sessionKey, setSessionKey] = useState<string | null>(null)
   const sessionKeyRef = useLatest(sessionKey)
   const savedSessionRef = useRef<{ key: string; json?: string; parts?: SessionParts } | null>(null)
@@ -639,7 +641,7 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
   const libraryRefreshRef = useRef<() => void>(() => {})
   const sessionPartsRef = useLatest(sessionParts)
 
-  const saveDraft = useCallback(async (key: string, source: ImportedClip, parts: SessionParts) => {
+  const writeDraft = useCallback(async (key: string, source: ImportedClip, parts: SessionParts) => {
     const id = ++saveId.current
     if (hasEditsRef.current) hasDraft.current = true
     if (hasDraft.current) setDraftStatus('saving')
@@ -659,6 +661,12 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
     }
     return rev
   }, [])
+
+  const saveDraft = useCallback((key: string, source: ImportedClip, parts: SessionParts) => {
+    const save = writeDraft(key, source, parts)
+    pendingSave.current = save
+    return save
+  }, [writeDraft])
 
   const markClipExported = useCallback(async (key: string, rev: number) => {
     await window.clip2short.markClipExported(key, rev).catch(() => {})
@@ -1236,15 +1244,23 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
   const handleRetranscribe = useCallback(() => requestTranscription({}), [requestTranscription])
 
   const requestImportFile = useCallback(
-    (filePath: string, skipped = 0) => {
+    async (filePath: string, skipped = 0) => {
+      const request = ++openRequest.current
       setDroppedFiles(skipped > 0 ? { path: filePath, skipped } : null)
-      if (clip && hasEditsSinceExport && sessionKeyRef.current === null) {
+      // The save can still fail, and the open clip holds the only copy of the latest edit.
+      while (clipRef.current && pendingSave.current) {
+        const save = pendingSave.current
+        await save
+        if (request !== openRequest.current) return
+        if (pendingSave.current === save) pendingSave.current = null
+      }
+      if (clipRef.current && hasEditsRef.current && (failedDraftKey.current !== null || sessionKeyRef.current === null)) {
         setPendingOpenClipPath(filePath)
         return
       }
       void handleImportFile(filePath)
     },
-    [clip, hasEditsSinceExport, handleImportFile]
+    [handleImportFile]
   )
   requestImportFileRef.current = requestImportFile
 
@@ -1279,15 +1295,17 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
     : clip && hasEditsSinceExport && !sessionKey ? 'Your draft could not be saved. Export your edits before updating.'
     : null
   const updateBlocked = updateBlockReason !== null
+  const isSavingDraft = clip !== null && draftStatus === 'saving'
   const closeGuardFileName = clip?.metadata.fileName ?? null
   useEffect(() => {
     window.clip2short.setCloseGuard({
       updateBlocked,
+      isSaving: isSavingDraft,
       hasUnexportedEdits: closeGuardFileName !== null && hasEditsSinceExport && sessionKey === null,
       isExporting: isExportRunning,
       fileName: closeGuardFileName
     })
-  }, [closeGuardFileName, hasEditsSinceExport, isExportRunning, sessionKey, updateBlocked])
+  }, [closeGuardFileName, hasEditsSinceExport, isExportRunning, isSavingDraft, sessionKey, updateBlocked])
 
   const renderLibrary = (variant: 'rail' | 'start'): React.ReactNode => (
     <LibraryPanel

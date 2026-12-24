@@ -41,7 +41,7 @@ export const CAPTION_RENDERER_CRASH_MESSAGE =
   'Caption renderer stopped unexpectedly. Try exporting again, or turn captions off for this export.'
 
 const NON_ENCODER_ERROR_RE =
-  /\b(CANCELLED|ENOSPC|ENOENT|EACCES|EPERM|EBUSY|No space left|Read-only file system|Permission denied|No such file|Invalid data found|Caption renderer|Export folder unavailable|LGPL verification|GPL or non-free|checking its media engine)\b/i
+  /SOURCE_CHANGED|\b(CANCELLED|ENOSPC|ENOENT|EACCES|EPERM|EBUSY|No space left|Read-only file system|Permission denied|No such file|Invalid data found|Caption renderer|Export folder unavailable|LGPL verification|GPL or non-free|checking its media engine)\b/i
 
 const ENCODER_FAILURE_RE =
   /(Error while opening encoder|Could not open encoder|OpenEncodeSessionEx|No capable devices|Cannot load nvcuda|AMF failed|failed to create encoder|InitializeEncoder failed|Hardware device creation failed|Generic error in an external library|incompatible client key)/i
