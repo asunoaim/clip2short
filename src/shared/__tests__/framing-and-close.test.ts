@@ -107,6 +107,7 @@ describe('close confirmation', () => {
 
   it('words the dialog for the situation', () => {
     const edits = getCloseConfirmationCopy({
+      isSaving: false,
       hasUnexportedEdits: true,
       isExporting: false,
       fileName: 'ranked.mkv'
@@ -115,6 +116,7 @@ describe('close confirmation', () => {
     expect(edits.cancelLabel).toBe('Keep editing')
 
     const exporting = getCloseConfirmationCopy({
+      isSaving: false,
       hasUnexportedEdits: false,
       isExporting: true,
       fileName: null

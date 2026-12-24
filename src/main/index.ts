@@ -92,6 +92,9 @@ let closeGuard: CloseGuardState = IDLE_CLOSE_GUARD
 let closeConfirmed = false
 let closeAfterSaveTimer: NodeJS.Timeout | undefined
 let closePromptOpen = false
+// True while closing a window whose latest edit has already reached the main process
+let editorSettled = false
+let settlingEditor = false
 let sessionEnding = false
 let engineProc: UtilityProcess | null = null
 let activeLibrary: Library | null = null
@@ -479,6 +482,21 @@ function closeAfterSave(): void {
   }, 5000)
 }
 
+/** An edit made just before closing may still be on its way here. Let it arrive, then close again. */
+async function closeAfterLatestEdit(win: BrowserWindow): Promise<void> {
+  if (settlingEditor) return
+  settlingEditor = true
+  // An editor that stopped responding must not keep the window open.
+  await Promise.race([
+    win.webContents.executeJavaScript('new Promise((resolve) => setTimeout(resolve, 0))').catch(() => {}),
+    new Promise((resolve) => setTimeout(resolve, 1000))
+  ])
+  settlingEditor = false
+  if (win.isDestroyed()) return
+  editorSettled = true
+  win.close()
+}
+
 /** Asks before closing the editor would lose unexported edits or stop an export. */
 async function confirmCloseWithUser(): Promise<void> {
   const win = mainWindow
@@ -531,7 +549,14 @@ function createWindow(): void {
 
   // Warn before closing would throw away unexported edits or stop a running export
   mainWindow.on('close', (event) => {
-    if (closeConfirmed || sessionEnding || !isCloseGuardActive(closeGuard)) return
+    if (closeConfirmed || sessionEnding) return
+    if (!isCloseGuardActive(closeGuard)) {
+      if (editorSettled || appQuitting || !mainWindow) return
+      event.preventDefault()
+      void closeAfterLatestEdit(mainWindow)
+      return
+    }
+    editorSettled = false
     event.preventDefault()
     if (closeGuard.isSaving && !closeGuard.isExporting && !closeGuard.hasUnexportedEdits) closeAfterSave()
     else void confirmCloseWithUser()
@@ -1063,25 +1088,30 @@ app.on('before-quit', (event) => {
   appQuitting = true
   activeLibrary?.stopWatching()
   for (const stop of Array.from(facecamSearches.values())) stop()
-  void Promise.allSettled([shutdownEngineGracefully(), activeLibrary?.flush()]).finally(() => {
+  let saving = true
+  const saved = Promise.resolve(activeLibrary?.flush()).catch(() => {}).then(() => { saving = false })
+  const saveLimit = new Promise((resolve) => setTimeout(resolve, 5000))
+  // Even app.exit() waits for a stuck file operation, so only ending the process stops it.
+  const exit = () => { if (saving) process.kill(process.pid, 'SIGKILL'); else app.quit() }
+  void Promise.all([shutdownEngineGracefully(), Promise.race([saved, saveLimit])]).finally(() => {
     engineShutdownComplete = true
     if (pendingInstaller) {
-      // Start setup only after the engine has stopped and draft writes have finished.
+      // Start setup only after the engine has stopped and draft writes have finished or timed out.
       const setup = spawn(pendingInstaller, ['/S', '--updated', '--force-run'], {
         detached: true, stdio: 'ignore', cwd: app.getPath('userData')
       })
       setup.once('error', () => {
         dialog.showErrorBox('Update failed', 'Windows could not start the installer. Clip2Short will reopen.')
         app.relaunch()
-        app.quit()
+        exit()
       })
       setup.once('spawn', () => {
         setup.unref()
-        app.quit()
+        exit()
       })
       return
     }
-    app.quit()
+    exit()
   })
 })
 
