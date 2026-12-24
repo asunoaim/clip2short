@@ -6,6 +6,7 @@ export interface PreviewStream {
   profile?: string
   width?: number
   height?: number
+  sample_aspect_ratio?: string
   pix_fmt?: string
   field_order?: string
   color_range?: string
@@ -32,6 +33,12 @@ function ratio(value?: string): number {
   return match ? Number(match[1]) / Number(match[2]) : NaN
 }
 
+/** Width of one stored pixel relative to its height. Tiny rounding differences count as square. */
+export function pixelShape(video: PreviewStream): number {
+  const [w, h] = (video.sample_aspect_ratio ?? '').split(':').map(Number)
+  return w > 0 && h > 0 && Math.abs(w / h - 1) > 0.01 ? w / h : 1
+}
+
 export function previewCopyTiming(video: PreviewStream, bytes: number): CopyTiming | undefined {
   const bitrate = Number(video.bit_rate)
   const fps = ratio(video.avg_frame_rate)
@@ -44,7 +51,7 @@ export function previewCopyTiming(video: PreviewStream, bytes: number): CopyTimi
     !['Constrained Baseline', 'Baseline', 'Main', 'High'].includes(video.profile ?? '') ||
     video.field_order !== 'progressive' || video.color_range !== 'tv' ||
     tags.some((tag) => tag !== undefined && tag !== 'unknown' && tag !== 'bt709') ||
-    video.side_data_list?.length || Number(video.start_time) !== 0 ||
+    video.side_data_list?.length || pixelShape(video) !== 1 || Number(video.start_time) !== 0 ||
     !(video.width && video.width > 0 && video.width <= 1920) ||
     !(video.height && video.height > 0 && video.height <= 1080) ||
     !(fps >= 10 && fps <= 60 && fps === ratio(video.r_frame_rate)) ||

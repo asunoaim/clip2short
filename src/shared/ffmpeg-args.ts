@@ -42,7 +42,7 @@ export const CAPTION_RENDERER_CRASH_MESSAGE =
   'Caption renderer stopped unexpectedly. Try exporting again, or turn captions off for this export.'
 
 const NON_ENCODER_ERROR_RE =
-  /SOURCE_CHANGED|\b(CANCELLED|ENOSPC|ENOENT|EACCES|EPERM|EBUSY|No space left|Read-only file system|Permission denied|No such file|Invalid data found|Caption renderer|Export folder unavailable|LGPL verification|GPL or non-free|checking its media engine)\b/i
+  /SOURCE_CHANGED|SOURCE_UNREADABLE|\b(CANCELLED|ENOSPC|ENOENT|EACCES|EPERM|EBUSY|No space left|Read-only file system|Permission denied|No such file|Invalid data found|Caption renderer|Export folder unavailable|LGPL verification|GPL or non-free|checking its media engine)\b/i
 
 const ENCODER_FAILURE_RE =
   /(Error while opening encoder|Could not open encoder|OpenEncodeSessionEx|No capable devices|Cannot load nvcuda|AMF failed|failed to create encoder|InitializeEncoder failed|Hardware device creation failed|Generic error in an external library|incompatible client key)/i
@@ -128,7 +128,8 @@ export function buildVideoFilter(
   outputLabel = 'vout',
   afterFps = ''
 ): string {
-  const prepStep = `fps=${targetFps}${afterFps}` + (clip.isHdr ? ',' + HDR_TO_SDR_CHAIN : '')
+  const squarePixels = clip.nonSquarePixels ? `scale=${clip.width}:${clip.height}:flags=lanczos,setsar=1,` : ''
+  const prepStep = `${squarePixels}fps=${targetFps}${afterFps}` + (clip.isHdr ? ',' + HDR_TO_SDR_CHAIN : '')
   const cutouts = layout.hudCutouts ?? []
   if (!cutouts.length) return buildLayoutFilter(clip, layout, `[0:v]${prepStep},`, outputLabel)
 
@@ -286,9 +287,12 @@ export function buildProxyArgs(params: {
   encoder: VideoEncoderId
   hasAudio: boolean
   isHdr?: boolean
+  /** Set to the shown size when the file stores stretched pixels */
+  resizeTo?: { width: number; height: number }
 }): string[] {
-  const { inputPath, outputPath, encoder, hasAudio, isHdr } = params
-  const vf = `fps=${PROXY_FPS},${isHdr ? HDR_TO_SDR_CHAIN + ',' : ''}scale=-2:720:flags=bilinear,format=yuv420p`
+  const { inputPath, outputPath, encoder, hasAudio, isHdr, resizeTo } = params
+  const width = resizeTo ? 2 * Math.round(360 * resizeTo.width / resizeTo.height) : -2
+  const vf = `fps=${PROXY_FPS},${isHdr ? HDR_TO_SDR_CHAIN + ',' : ''}scale=${width}:720:flags=bilinear,${resizeTo ? 'setsar=1,' : ''}format=yuv420p`
   return previewArgs(inputPath, outputPath, hasAudio, [
     '-vf', vf, '-fps_mode', 'cfr', '-g', '15', '-bf', '0',
     ...getEncoderFlags(encoder, { fps: PROXY_FPS, bitrateMbps: 5 }, 'proxy'), ...BT709_COLOR_TAGS
