@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { positionCaptions } from '../caption-placement'
-import { CAPTION_STYLES, getActiveWordOverhang, getCaptionTextBounds, renderCaptions, wrapCaptionLines } from '../caption-renderer'
+import { CAPTION_STYLES, getActiveWordOverhang, getCaptionTextBounds, getWordSpaceWidth, renderCaptions, wrapCaptionLines } from '../caption-renderer'
 import { getDefaultCaptionStyle, sanitizeCaptionStyle } from '../captions'
 import { getDefaultLayout, getPipDestRect, getSplitDimensions } from '../layout'
 import { PLATFORM_GUIDES, SAFE_TEXT } from '../platform-guides'
@@ -77,6 +77,19 @@ describe('automatic caption placement', () => {
         expect(540 + width / 2 + grown).toBeLessThanOrEqual(railLeft)
       }
       expect(wrapCaptionLines([SAFE_TEXT.width], meta, 78).fits).toBe(false)
+    }
+  })
+
+  it('leaves room for the outline and shadow of a word pushed aside', () => {
+    for (const styleId of ['pop', 'pill', 'comic'] as const) {
+      const meta = CAPTION_STYLES[styleId]
+      const outline = Math.max(meta.stroke!.min, 78 * meta.stroke!.factor) / 2 + meta.shadow.ox
+      const longest = SAFE_TEXT.width - 2 * (getActiveWordOverhang(meta, 78, 300) + outline)
+      const lineCount = (line: number) =>
+        wrapCaptionLines([300, line - 300 - getWordSpaceWidth(meta, 78)], meta, 78).lines.length
+      // Comic and Pop also reserve a little for letters that lean past their measured width.
+      expect(lineCount(longest - 24)).toBe(1)
+      expect(lineCount(longest + 1)).toBe(2)
     }
   })
 

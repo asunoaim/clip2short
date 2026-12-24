@@ -8,6 +8,10 @@ const POP_DURATION_MS = 110
 const POP_STEPS = 7
 const BOLD_BAR_PAD_X = 0.44
 const BOLD_BAR_PAD_Y = 0.26
+/** Comic letters lean past their measured width */
+const COMIC_LEAN = 0.15
+/** Wide letters such as Y and W reach slightly past their measured width. */
+const POP_LEAN = 0.03
 
 interface CaptionStyleMeta {
   id: CaptionStyleId
@@ -219,10 +223,13 @@ function measureWordWidth(
   let width = 0
   for (const run of runs) {
     ctx.font = buildFontString(meta, fontSize, run.isEmoji, language)
-    width += ctx.measureText(run.text).width
     if (usesLetterSpacing(meta, run)) {
-      const count = splitGraphemes(run.text).length
-      if (count > 1) width += meta.letterSpacing * (count - 1)
+      // Spaced letters are drawn one by one, without kerning, so measure them the same way.
+      const letters = splitGraphemes(run.text)
+      for (const letter of letters) width += ctx.measureText(letter).width
+      width += meta.letterSpacing * (letters.length - 1)
+    } else {
+      width += ctx.measureText(run.text).width
     }
   }
   return width
@@ -300,6 +307,12 @@ export function getActiveWordOverhang(meta: CaptionStyleMeta, fontSize: number, 
   return scaleGrowth
 }
 
+/** Outline and hard shadow outside a word that is not highlighted. */
+function getWordEdge(meta: CaptionStyleMeta, fontSize: number): number {
+  const stroke = meta.stroke ? Math.max(meta.stroke.min, fontSize * meta.stroke.factor) / 2 : 0
+  return stroke + meta.shadow.ox
+}
+
 /**
  * Splits words into lines that stay inside the safe width while any word is highlighted.
  * `fits` is false when a single word is too wide at this size.
@@ -308,9 +321,11 @@ export function wrapCaptionLines(
   widths: number[], meta: CaptionStyleMeta, fontSize: number
 ): { lines: Array<Array<{ idx: number; width: number }>>; fits: boolean } {
   const space = getWordSpaceWidth(meta, fontSize)
-  const pad = meta.id === 'bold' ? fontSize * BOLD_BAR_PAD_X : 0
-  const inside = (lineWidth: number, widest: number) =>
-    lineWidth + 2 * (getActiveWordOverhang(meta, fontSize, widest) + pad) <= SAFE_TEXT.width
+  const pad = fontSize * (meta.id === 'bold' ? BOLD_BAR_PAD_X : meta.id === 'comic' ? COMIC_LEAN : meta.id === 'pop' ? POP_LEAN : 0)
+  // The highlighted word pushes its neighbors outward, so their own edges need room as well.
+  const edge = getWordEdge(meta, fontSize)
+  const inside = (lineWidth: number, widest: number, neighborEdge = 0) =>
+    lineWidth + 2 * (getActiveWordOverhang(meta, fontSize, widest) + neighborEdge + pad) <= SAFE_TEXT.width
   const lines: Array<Array<{ idx: number; width: number }>> = []
   let lineWidth = 0
   let widest = 0
@@ -318,7 +333,7 @@ export function wrapCaptionLines(
   widths.forEach((width, idx) => {
     fits &&= inside(width, width)
     const joined = lineWidth + space + width
-    if (lines.length && inside(joined, Math.max(widest, width))) {
+    if (lines.length && inside(joined, Math.max(widest, width), edge)) {
       lines[lines.length - 1].push({ idx, width })
       lineWidth = joined
       widest = Math.max(widest, width)
