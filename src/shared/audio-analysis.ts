@@ -316,6 +316,12 @@ export function classifyObsAudioTracks(
   }
 }
 
+/** Added or boosted tracks can pass full scale. A single track at 100% or less keeps the recording's level. */
+export function mixNeedsLimiter(mix: AudioMixEntry[]): boolean {
+  const active = mix.filter((entry) => entry.enabled && entry.gain > 0)
+  return active.length > 1 || active.some((entry) => entry.gain > 1)
+}
+
 // Audition a muted track too. The saved mix remains the only input to export.
 export function previewAudioMix(mix: AudioMixEntry[], solo: number | null): AudioMixEntry[] {
   if (solo === null) return mix

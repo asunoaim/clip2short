@@ -71,6 +71,8 @@ Use the slider beside the playback time to turn down the preview. Clip2Short rem
 
 Under **Audio mix**, volume and mute change the saved video. Clip2Short labels tracks it recognizes, such as **Mic**, **Game 1** and **Game 2**. Other tracks keep their track numbers. Choose **Restore starting mix** to undo all volume and mute changes in the mix.
 
+When you combine tracks or raise one above 100%, the sum can get too loud. Clip2Short turns down only the loudest moments, in the preview and the export, so they don’t crackle. Quieter sound keeps your balance. A single track at 100% or less keeps its original level.
+
 Open **…** beside a track to read its full title. Choose **Solo in preview** to listen to that track alone, then **Hear full mix** to listen to all enabled tracks again. Solo leaves the export unchanged. Choose **Use for captions and pauses** to select the speech track for this recording.
 
 If the app cannot identify a microphone, it leaves separate tracks at their original volume. Check the mix before exporting.
