@@ -23,6 +23,8 @@ Clip2Short keeps one editable Short per recording. To save another moment, chang
 
 If another file replaces the recording while it is open, the export stops so you never publish a video you haven’t seen. Put the original file back, or open the recording again to edit the new version.
 
+Clip2Short can open recordings left incomplete by a crash. If a damaged recording stops partway through, the message after export shows how long the finished Short is.
+
 Press `?` or click the keyboard icon in the title bar to see the editor shortcuts. Press `Esc` to return to the editor.
 
 ## Choose export settings

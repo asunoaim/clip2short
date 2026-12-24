@@ -67,6 +67,7 @@ import {
 import { sourceVideoBitrate, type FfprobeOutput } from './source-bitrate'
 import { parsePictureDuration } from './thumbnail-cache'
 import { SpeechCache, audioKey, transcriptKey } from './speech-cache'
+import { displaySize } from './display-size'
 import { assertSameSource, markSource } from './source-mark'
 import { publishShort, outputCandidates } from './short-output'
 import { detectEngineCapabilities, resolveBundledFfmpegBinary } from './ffmpeg-locator'
@@ -416,14 +417,40 @@ function parseOptionalNumber(val?: string): number | undefined {
   return Number.isFinite(num) ? num : undefined
 }
 
-async function probeClip(ffprobePath: string, filePath: string, jobId: string, bytes = 0): Promise<ProbedClip> {
+/** Reads every packet when the file stores no length, which is common after a recorder crash. */
+async function measureDuration(ffmpegPath: string, filePath: string, jobId: string): Promise<number> {
+  const { stdout } = await execFileTracked(
+    `${jobId}:probe`,
+    ffmpegPath,
+    ['-v', 'quiet', '-nostats', '-progress', 'pipe:1', '-i', filePath, '-map', '0:v:0', '-c', 'copy', '-f', 'null', '-'],
+    { timeout: 10 * 60 * 1000, maxBuffer: 4 * 1024 * 1024 }
+  )
+  const times = [...stdout.matchAll(/^out_time_us=(\d+)/gm)]
+  return Number(times.at(-1)?.[1] ?? 0) / 1_000_000
+}
+
+/** Length of the video in a finished export: 0 without a picture, null when the check itself fails. */
+async function exportedVideoSec(ffprobePath: string, path: string, jobId: string): Promise<number | null> {
+  try {
+    const { stdout } = await execFileTracked(
+      `${jobId}:probe`, ffprobePath,
+      ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=duration', '-of', 'csv=p=0', path],
+      { timeout: 15000, maxBuffer: 64 * 1024 }
+    )
+    return parseOptionalNumber(stdout.trim()) ?? 0
+  } catch {
+    return null
+  }
+}
+
+async function probeClip(caps: EngineCapabilities, filePath: string, jobId: string, bytes = 0): Promise<ProbedClip> {
   // Matroska often omits per-track rates. Sample one second of packet sizes in the same pass.
   const sample = /\.(mkv|webm)$/i.test(filePath)
     ? ['-read_intervals', '%+1', '-show_entries', 'packet=stream_index,size,duration_time']
     : []
   const { stdout } = await execFileTracked(
     `${jobId}:probe`,
-    ffprobePath,
+    caps.ffprobePath!,
     ['-v', 'quiet', '-print_format', 'json', '-show_format', '-show_streams', ...sample, filePath],
     { timeout: 15000, maxBuffer: 4 * 1024 * 1024 }
   )
@@ -432,6 +459,13 @@ async function probeClip(ffprobePath: string, filePath: string, jobId: string, b
   const video = streams.find((s) => s.codec_type === 'video')
   if (!video || !video.width || !video.height) {
     throw new Error('No readable video stream found in this file.')
+  }
+
+  let durationSec = Number(data.format?.duration ?? '0') || 0
+  if (durationSec <= 0) {
+    sendProgress({ jobId, kind: 'import', stage: 'Measuring an incomplete recording…', percent: 8, etaSec: null })
+    durationSec = await measureDuration(caps.ffmpegPath!, filePath, jobId)
+    if (durationSec <= 0) throw new Error('The recording has no measurable length.')
   }
 
   const audioTracks: AudioTrackInfo[] = streams
@@ -449,10 +483,9 @@ async function probeClip(ffprobePath: string, filePath: string, jobId: string, b
   return {
     filePath,
     fileName: basename(filePath),
-    width: video.width,
-    height: video.height,
+    ...displaySize(video),
     fps: parseFrameRate(video.avg_frame_rate !== '0/0' ? video.avg_frame_rate : video.r_frame_rate),
-    durationSec: Number(data.format?.duration ?? '0') || 0,
+    durationSec,
     videoCodec: video.codec_name ?? 'unknown',
     videoBitrateBps: sourceVideoBitrate(data, bytes),
     isHdr: video.color_transfer === 'smpte2084' || video.color_transfer === 'arib-std-b67',
@@ -955,7 +988,7 @@ function extractPicture(
         ...(withDuration ? ['-threads', '2'] : []),
         '-ss', at.toFixed(3), '-i', filePath, '-frames:v', '1',
         ...(withDuration ? ['-threads', '2'] : []),
-        '-vf', `scale=${width}:-2`, '-q:v', '5', '-f', 'mjpeg', 'pipe:1'
+        '-vf', `scale=w=${width}:h=2*round(${width}/dar/2),setsar=1`, '-q:v', '5', '-f', 'mjpeg', 'pipe:1'
       ],
       { encoding: 'buffer', timeout: THUMB_TIMEOUT_MS, maxBuffer: 2_000_000, windowsHide: true },
       (err, stdout, stderr) => {
@@ -1008,7 +1041,7 @@ async function handleThumb(
 }
 
 interface CachedProbeMeta {
-  version: 2
+  version: 3
   filePath: string
   size: number
   mtimeMs: number
@@ -1042,7 +1075,7 @@ function readCachedProbeMeta(probeMetaPath: string, filePath: string, size: numb
   try {
     const parsed = JSON.parse(readFileSync(probeMetaPath, 'utf8')) as Partial<CachedProbeMeta>
     if (
-      parsed.version !== 2 || parsed.filePath !== filePath || parsed.size !== size || parsed.mtimeMs !== mtimeMs ||
+      parsed.version !== 3 || parsed.filePath !== filePath || parsed.size !== size || parsed.mtimeMs !== mtimeMs ||
       !parsed.metadata || typeof parsed.metadata.width !== 'number' || typeof parsed.metadata.height !== 'number' ||
       !Array.isArray(parsed.metadata.audioTracks)
     ) {
@@ -1101,10 +1134,10 @@ async function handleImport(
     let metadata = probeMetaMemCache.get(statKey) ?? readCachedProbeMeta(probeMetaPath, filePath, fileStat.size, fileStat.mtimeMs)
     if (!metadata) {
       sendProgress({ jobId, kind: 'import', stage: 'Inspecting clip…', percent: 8, etaSec: null })
-      metadata = await probeClip(caps.ffprobePath, filePath, jobId, fileStat.size)
+      metadata = await probeClip(caps, filePath, jobId, fileStat.size)
       throwIfCancelled(jobId)
       writeJsonAtomicBestEffort(probeMetaPath, {
-        version: 2, filePath, size: fileStat.size, mtimeMs: fileStat.mtimeMs, metadata
+        version: 3, filePath, size: fileStat.size, mtimeMs: fileStat.mtimeMs, metadata
       } satisfies CachedProbeMeta)
     }
     if (probeMetaMemCache.size >= MAX_PROBE_MEM_CACHE) {
@@ -1114,7 +1147,7 @@ async function handleImport(
     probeMetaMemCache.set(statKey, metadata)
     metadata = { ...metadata, source: await markSource(filePath, fileStat.size, fileStat.mtimeMs) }
 
-    const hash = createHash('sha1').update(`${statKey}:${metadata.isHdr ? 'hdr' : 'sdr'}`).digest('hex').slice(0, 14)
+    const hash = createHash('sha1').update(`${statKey}:${metadata.isHdr ? 'hdr' : 'sdr'}${metadata.nonSquarePixels ? ':square' : ''}`).digest('hex').slice(0, 14)
     const encodedPath = join(proxyDir, `${hash}.mp4`)
     const copyPath = join(proxyDir, `${hash}.copy.mp4`)
     let proxyPath = existsSync(copyPath) ? copyPath : encodedPath
@@ -1185,7 +1218,8 @@ async function handleImport(
             ffmpegPath: caps.ffmpegPath,
             args: buildProxyArgs({
               inputPath: filePath, outputPath: partPath, encoder: enc,
-              hasAudio: allTracks.length > 0, isHdr: metadata.isHdr
+              hasAudio: allTracks.length > 0, isHdr: metadata.isHdr,
+              resizeTo: metadata.nonSquarePixels && metadata
             }),
             totalDurationSec: Math.max(1, metadata.durationSec),
             onPercent: (p) => { if (p > attemptMaxPercent) attemptMaxPercent = p }
@@ -1547,6 +1581,7 @@ async function handleExport(
   throwIfCancelled(jobId)
   activeExportParts.set(jobId, partOutput)
   let graphFile: string | undefined
+  let endedEarlyAtSec: number | undefined
   try {
     // Many cuts can exceed the Windows command line limit.
     const graph = args.indexOf('-filter_complex')
@@ -1566,6 +1601,12 @@ async function handleExport(
       captionOverlay
     })
     throwIfCancelled(jobId)
+    const expectedSec = outputDuration(request.trim)
+    const actualSec = await exportedVideoSec(caps.ffprobePath!, partOutput, jobId)
+    throwIfCancelled(jobId)
+    // A damaged recording makes FFmpeg stop early without an error.
+    if (actualSec === 0) throw new Error('SOURCE_UNREADABLE: The chosen range has no readable video.')
+    if (actualSec !== null && actualSec < expectedSec - 0.5) endedEarlyAtSec = actualSec
     // Another file can also take the recording's place while FFmpeg reads it.
     await assertSameSource(request.clip.filePath, request.clip.source)
     // A file can appear between choosing a free name and finishing the export.
@@ -1585,7 +1626,8 @@ async function handleExport(
     outputPath,
     durationMs: Date.now() - startedAt,
     sizeBytes: statSync(outputPath).size,
-    encoderUsed: encoder
+    encoderUsed: encoder,
+    endedEarlyAtSec
   }
 }
 

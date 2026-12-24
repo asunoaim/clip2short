@@ -123,8 +123,11 @@ export interface SourceMark {
 export interface ClipMetadata {
   filePath: string
   fileName: string
+  /** Size as shown by a player, after rotation and pixel shape */
   width: number
   height: number
+  /** The file stores stretched pixels, so frames need resizing to width × height first */
+  nonSquarePixels?: true
   fps: number
   durationSec: number
   videoCodec: string
@@ -366,6 +369,8 @@ export interface ExportResult {
   durationMs: number
   sizeBytes: number
   encoderUsed: VideoEncoderId
+  /** Real length when the recording ended before the chosen range did */
+  endedEarlyAtSec?: number
 }
 
 export interface FacecamDetectRequest {

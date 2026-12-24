@@ -85,7 +85,7 @@ const ClipTile = memo(function ClipTile({
         <span className="relative block aspect-video w-full overflow-hidden rounded bg-[var(--surface-raised)]">
           {thumb === null && <span className="grid h-full place-items-center text-[12px] text-[var(--warning)]">Can’t read preview</span>}
           {thumb && <img src={thumb.image} alt="" draggable={false} className="size-full object-cover" />}
-          {thumb && (
+          {thumb && thumb.durationSec > 0 && (
             <span className="absolute bottom-1 right-1 rounded bg-[var(--surface-base)] px-1 py-0.5 text-[12px] leading-none tabular-nums text-[var(--text-primary)]">
               {formatCompactDuration(thumb.durationSec)}
             </span>

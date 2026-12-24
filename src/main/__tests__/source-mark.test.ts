@@ -39,6 +39,7 @@ it('rejects a different recording of the same size, a shorter one and a missing 
   await expect(assertSameSource(path, source)).rejects.toThrow('ENOENT')
 })
 
-it('does not retry a replaced recording with another encoder', () => {
+it('does not retry a source problem with another encoder', () => {
   expect(isRecoverableEncoderError('SOURCE_CHANGED: The recording changed after it was opened.', 0)).toBe(false)
+  expect(isRecoverableEncoderError('SOURCE_UNREADABLE: The chosen range has no readable video.', 0)).toBe(false)
 })

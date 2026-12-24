@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
-import { Check, Copy, FolderOpen } from 'lucide-react'
+import { Check, Copy, FolderOpen, TriangleAlert } from 'lucide-react'
 import type { ExportResult, JobProgress } from '@shared/types'
-import { formatFileSize, middleTruncateFilename } from '@shared/timecode'
+import { formatFileSize, formatShortDuration, middleTruncateFilename } from '@shared/timecode'
 import { basename } from '@renderer/lib/editorKeys'
 import { ChoiceToast, DismissButton, JobProgressBar } from './StatusPrimitives'
 
@@ -58,6 +58,7 @@ export function ExportToast({
 
   const hasChoice = Boolean(pendingCaptionsChoice || pendingStaleCaptionsChoice)
   const showOutcome = !progress && !hasChoice
+  const endedEarlyAt = result?.endedEarlyAtSec === undefined ? null : formatShortDuration(result.endedEarlyAtSec)
   const exportedFileName = result ? basename(result.outputPath) : null
 
   return (
@@ -129,8 +130,10 @@ export function ExportToast({
           <div className="flex items-start justify-between gap-2">
             <div className="min-w-0">
               <div className="flex items-center gap-1.5 text-[13px] font-medium text-[var(--text-primary)]">
-                <Check className="size-4 shrink-0 text-[var(--success)]" strokeWidth={1.75} />
-                <span>Short exported</span>
+                {result.endedEarlyAtSec === undefined
+                  ? <Check className="size-4 shrink-0 text-[var(--success)]" strokeWidth={1.75} />
+                  : <TriangleAlert className="size-4 shrink-0 text-[var(--warning)]" strokeWidth={1.75} />}
+                <span>{result.endedEarlyAtSec === undefined ? 'Short exported' : 'Short ends early'}</span>
               </div>
               {exportedFileName && (
                 <div title={result.outputPath} className="mt-0.5 truncate text-[12px] text-[var(--text-secondary)]">
@@ -138,9 +141,14 @@ export function ExportToast({
                 </div>
               )}
               <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[12px] tabular-nums text-[var(--text-muted)]">
-                <span>{length} · {formatFileSize(result.sizeBytes)} · {captions}</span>
+                <span>{endedEarlyAt ?? length} · {formatFileSize(result.sizeBytes)} · {captions}</span>
                 <span>Exported in {(result.durationMs / 1000).toFixed(1)}s</span>
               </div>
+              {endedEarlyAt && (
+                <p className="mt-1 text-pretty text-[12px] text-[var(--text-secondary)]">
+                  The recording stops or is damaged at this point, so the Short is {endedEarlyAt} long instead of {length}.
+                </p>
+              )}
             </div>
             <DismissButton label="Dismiss notification" onClick={onDismiss} />
           </div>
