@@ -1,4 +1,4 @@
-import { memo, useState } from 'react'
+import { memo, useRef, useState } from 'react'
 import { Tooltip } from '@base-ui/react/tooltip'
 import { Bookmark, Plus, Trash2 } from 'lucide-react'
 import type { LayoutMode, SavedPreset } from '@shared/types'
@@ -13,7 +13,7 @@ interface LayoutRailProps {
   wideCam: boolean
   presets: SavedPreset[]
   onSelectMode: (mode: LayoutMode) => void
-  onSavePreset: (name: string) => void
+  onSavePreset: (name: string) => Promise<void>
   onApplyPreset: (preset: SavedPreset) => void
   onDeletePreset: (id: string) => Promise<void>
   onRestorePreset: (preset: SavedPreset) => Promise<void>
@@ -72,6 +72,8 @@ export const LayoutRail = memo(function LayoutRail({
   const [removed, setRemoved] = useState<SavedPreset | null>(null)
   const [adding, setAdding] = useState(false)
   const [presetName, setPresetName] = useState('')
+  const [presetError, setPresetError] = useState<string | null>(null)
+  const savingPreset = useRef(false)
 
   const presetHelp = useInlineHelp('Save preset',
     'Reuse this layout, crops, cutouts and caption style on other clips.')
@@ -81,12 +83,27 @@ export const LayoutRail = memo(function LayoutRail({
     blur: 'Whole video', full: fillDescription(sourceAspect)
   }
 
-  const handleSubmit = (e: React.FormEvent) => {
+  /** Runs one preset change at a time and says what to do when it fails. */
+  const changePreset = async (action: () => Promise<void>, verb: string): Promise<boolean> => {
+    if (savingPreset.current) return false
+    savingPreset.current = true
+    setPresetError(null)
+    try {
+      await action()
+      return true
+    } catch {
+      setPresetError(`Could not ${verb} the preset. Check that your system drive has space, then try again.`)
+      return false
+    } finally {
+      savingPreset.current = false
+    }
+  }
+
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     const clean = presetName.trim()
-    if (!clean) return
+    if (!clean || !(await changePreset(() => onSavePreset(clean), 'save'))) return
     setRemoved(null)
-    onSavePreset(clean)
     setPresetName('')
     setAdding(false)
   }
@@ -154,7 +171,10 @@ export const LayoutRail = memo(function LayoutRail({
             <button
               type="button"
               aria-expanded={adding}
-              onClick={() => setAdding((v) => !v)}
+              onClick={() => {
+                setPresetError(null)
+                setAdding((v) => !v)
+              }}
               className="pressable inline-flex h-6 flex-1 items-center justify-center gap-1 whitespace-nowrap rounded border border-[var(--border-strong)] text-[12px] font-medium text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]"
             >
               <Plus className="size-3.5" strokeWidth={1.5} />Save preset
@@ -199,12 +219,15 @@ export const LayoutRail = memo(function LayoutRail({
             </form>
           )}
 
+          {presetError && (
+            <p role="alert" className="mt-2 text-pretty text-[12px] text-[var(--danger)]">{presetError}</p>
+          )}
+
           {removed && (
             <button type="button" autoFocus className="mt-2 w-full rounded py-1 text-[12px] text-[var(--accent)] hover:bg-[var(--surface-hover)]"
               title={'Restore ' + removed.name}
               onClick={async () => {
-                await onRestorePreset(removed)
-                setRemoved(null)
+                if (await changePreset(() => onRestorePreset(removed), 'restore')) setRemoved(null)
               }}>Undo delete</button>
           )}
           <div className="mt-2 flex flex-col gap-1">
@@ -235,8 +258,7 @@ export const LayoutRail = memo(function LayoutRail({
                   aria-label={`Delete preset ${p.name}`}
                   title="Delete preset"
                   onClick={async () => {
-                    await onDeletePreset(p.id)
-                    setRemoved(p)
+                    if (await changePreset(() => onDeletePreset(p.id), 'delete')) setRemoved(p)
                   }}
                   className="hidden size-6 shrink-0 items-center justify-center rounded text-[var(--text-muted)] hover:text-[var(--danger)] focus-visible:inline-flex group-hover:inline-flex group-focus-within:inline-flex"
                 >

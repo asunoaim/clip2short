@@ -100,6 +100,11 @@ describe('close confirmation', () => {
     expect(isCloseGuardActive(sanitizeCloseGuardState({ isExporting: true }))).toBe(true)
   })
 
+  it('holds the window open while a draft save is running', () => {
+    expect(isCloseGuardActive(sanitizeCloseGuardState({ isSaving: true }))).toBe(true)
+    expect(isCloseGuardActive(sanitizeCloseGuardState({ isSaving: false }))).toBe(false)
+  })
+
   it('words the dialog for the situation', () => {
     const edits = getCloseConfirmationCopy({
       hasUnexportedEdits: true,

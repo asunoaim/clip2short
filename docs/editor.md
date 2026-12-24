@@ -21,6 +21,8 @@
 
 Clip2Short keeps one editable Short per recording. To save another moment, change the selection and press `Ctrl+E` again. Clip2Short adds a number to the filename so both videos stay on disk. Choose **Show in folder** to find them.
 
+If another file replaces the recording while it is open, the export stops so you never publish a video you haven’t seen. Put the original file back, or open the recording again to edit the new version.
+
 Press `?` or click the keyboard icon in the title bar to see the editor shortcuts. Press `Esc` to return to the editor.
 
 ## Choose export settings
