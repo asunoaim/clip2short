@@ -275,6 +275,8 @@ export function buildExportArgs(params: {
     ...getEncoderFlags(encoder, settings),
     ...BT709_COLOR_TAGS,
     ...(audio.mapLabel ? ['-c:a', 'aac', '-b:a', `${EXPORT_AUDIO_KBPS}k`, '-ar', '48000', '-ac', '2'] : ['-an']),
+    // By default FFmpeg copies the recording's location, title, comments and chapters.
+    '-map_metadata', '-1', '-map_chapters', '-1',
     '-movflags', '+faststart', outputPath
   ]
 }
