@@ -277,9 +277,7 @@ export const CropCanvas = memo(function CropCanvas({
   return (
     <>
       <div className="preview-toolbar flex items-center justify-between gap-2 text-[12px] text-[var(--text-secondary)]">
-        <span title={`Source (${sourceWidth}×${sourceHeight})`} className="truncate tabular-nums">
-          Source ({sourceWidth}×{sourceHeight})
-        </span>
+        <span title={`${sourceWidth}×${sourceHeight}`} className="truncate">Original</span>
         {showHint && layout.mode !== 'blur' && (
           <span className="truncate text-[var(--text-muted)]">Drag frames to crop</span>
         )}

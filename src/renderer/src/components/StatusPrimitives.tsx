@@ -13,6 +13,15 @@ export function optionPill(active: boolean, extra?: string): string {
   )
 }
 
+/** Underlined tabs that switch a whole side panel */
+export const panelTabs = 'grid h-8 shrink-0 border-b border-[var(--border-hairline)]'
+
+export const panelTab = cn(
+  '-mb-px flex flex-col items-center justify-center gap-px whitespace-nowrap border-b-2 border-transparent text-[12px] font-medium leading-none',
+  'text-[var(--text-secondary)] hover:text-[var(--text-primary)]',
+  'aria-selected:border-[var(--accent)] aria-selected:text-[var(--text-primary)]'
+)
+
 export function DismissButton({
   label,
   onClick,

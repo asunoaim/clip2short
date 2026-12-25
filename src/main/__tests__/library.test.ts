@@ -170,6 +170,19 @@ describe('local drafts', () => {
     expect(readFileSync(wrong, 'utf8')).toBe('other footage')
   })
 
+  it('shows a picture for a draft outside the listed folder, and keeps it after the file is gone', async () => {
+    writeFileSync(clip, Buffer.alloc(65536, 1))
+    utimesSync(clip, 1000, 1000)
+    const { key } = (await library.openClip(clip, 5))!
+    const fresh = make()
+    expect(await fresh.thumb(key, 'j')).toBe('later')
+    await library.saveSession(key, session(), true)
+    const app = make()
+    expect(await app.thumb(key, 'j')).toMatchObject({ durationSec: 5 })
+    rmSync(clip)
+    expect(await app.thumb(key, 'j')).toMatchObject({ durationSec: 5 })
+  })
+
   it('keeps a replacement separate and removes only the chosen draft', async () => {
     const { key } = (await library.openClip(clip, 5))!
     await library.saveSession(key, session(), true)

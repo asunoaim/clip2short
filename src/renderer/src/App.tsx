@@ -2196,6 +2196,7 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
               void refreshCapabilities()
             }}
             isRetryingEngineCheck={isCheckingEngine}
+            library={library}
             libraryPanel={renderLibrary('start')}
             hasLibrary={library.listing.folder !== null}
           />

@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { AlertTriangle, FolderOpen, Info } from 'lucide-react'
 import type { EngineCapabilities, JobProgress } from '@shared/types'
 import { cn } from '@renderer/lib/cn'
+import type { LibraryController } from '@renderer/lib/useLibrary'
 import { RecentDrafts, type LocateDraft } from './RecentDrafts'
 import { SampleRecording } from './SampleRecording'
 import { JobProgressBar } from './StatusPrimitives'
@@ -17,6 +18,7 @@ interface DropZoneProps {
   onCancelImport: (jobId: string) => void
   onRetryEngineCheck?: () => void
   isRetryingEngineCheck?: boolean
+  library: LibraryController
   libraryPanel?: React.ReactNode
   /** A library folder is chosen: its clips get the window and the drop card becomes a strip */
   hasLibrary?: boolean
@@ -25,7 +27,7 @@ interface DropZoneProps {
 export function DropZone({
   capabilities, importProgress, errorMessage, onRetry, onPickFile, onLocate,
   onDropFile, onCancelImport, onRetryEngineCheck, isRetryingEngineCheck = false,
-  libraryPanel, hasLibrary = false
+  library, libraryPanel, hasLibrary = false
 }: DropZoneProps) {
   const [dragging, setDragging] = useState(false)
   const importBlocked = !capabilities || !capabilities.ffmpegFound || !capabilities.lgplVerified
@@ -136,7 +138,7 @@ export function DropZone({
     onDrop: handleDrop
   }
 
-  const drafts = <RecentDrafts disabled={importBlocked || !!importProgress} onOpen={onDropFile} onLocate={onLocate} />
+  const drafts = <RecentDrafts pictures={library} disabled={importBlocked || !!importProgress} onOpen={onDropFile} onLocate={onLocate} />
 
   if (hasLibrary) {
     return (

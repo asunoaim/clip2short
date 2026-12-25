@@ -1,11 +1,27 @@
-import { useEffect, useState } from 'react'
-import { Trash2 } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { Film, Trash2 } from 'lucide-react'
 import { formatCompactDuration, formatShortDuration, middleTruncateFilename } from '@shared/timecode'
 import type { RecentDraft } from '@shared/library'
+import { useThumbOnScreen, type LibraryController } from '@renderer/lib/useLibrary'
 
 export type LocateDraft = (path: string, key: string, onMismatch: () => void, earlierId?: string) => void
 
-export function RecentDrafts({ disabled, onOpen, onLocate }: {
+type DraftPictures = Pick<LibraryController, 'thumbs' | 'wantDraftThumb'>
+
+function DraftPicture({ draftKey, pictures }: { draftKey: string; pictures: DraftPictures }) {
+  const ref = useRef<HTMLSpanElement | null>(null)
+  useThumbOnScreen(ref, draftKey, pictures.wantDraftThumb)
+  const thumb = pictures.thumbs.get(draftKey)
+  return (
+    <span ref={ref} className="grid h-9 w-16 shrink-0 place-items-center overflow-hidden rounded bg-[var(--surface-raised)] text-[var(--text-muted)]">
+      {thumb ? <img src={thumb.image} alt="" draggable={false} className="size-full object-cover" />
+        : thumb === null && <Film aria-hidden="true" className="size-4" strokeWidth={1.5} />}
+    </span>
+  )
+}
+
+export function RecentDrafts({ pictures, disabled, onOpen, onLocate }: {
+  pictures: DraftPictures
   onLocate: LocateDraft
   disabled: boolean
   onOpen: (path: string) => void
@@ -71,7 +87,7 @@ export function RecentDrafts({ disabled, onOpen, onLocate }: {
   return (
     <section aria-label="Recent drafts" className="my-3 w-full max-w-lg shrink-0 text-[12px]">
       <h2 className="mb-1 font-medium text-[var(--text-secondary)]">Recent drafts</h2>
-      <ul className="max-h-32 overflow-y-auto">
+      <ul className="max-h-48 overflow-y-auto [@media(height<800px)]:max-h-36">
         {drafts.map((draft) => (
           <li key={draft.key}>
             <div className="flex items-center gap-1">
@@ -80,9 +96,10 @@ export function RecentDrafts({ disabled, onOpen, onLocate }: {
                 disabled={disabled || busy}
                 title={draft.path}
                 onClick={() => void select(draft, false)}
-                className="flex h-8 min-w-0 flex-1 items-center justify-between gap-3 rounded px-2 hover:bg-[var(--surface-hover)] focus-visible:-outline-offset-2"
+                className="flex h-12 min-w-0 flex-1 items-center gap-3 rounded px-1.5 hover:bg-[var(--surface-hover)] focus-visible:-outline-offset-2"
               >
-                <span className="truncate">{middleTruncateFilename(draft.name, 44)}{draft.activeName && ` · ${draft.activeName}`}</span>
+                <DraftPicture draftKey={draft.key} pictures={pictures} />
+                <span className="mr-auto truncate">{middleTruncateFilename(draft.name, 44)}{draft.activeName && ` · ${draft.activeName}`}</span>
                 <span className="shrink-0 tabular-nums text-[var(--text-muted)]">
                   {new Date(draft.savedAt).toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'short' })}
                 </span>

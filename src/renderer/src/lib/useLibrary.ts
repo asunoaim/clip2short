@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
 import { EMPTY_LISTING, MAX_LISTED_CLIPS, type LibraryClip, type LibraryListing, type LibraryThumb } from '@shared/library'
 
 const MAX_PARALLEL_THUMBS = 4
@@ -22,6 +22,8 @@ export interface LibraryController {
   openClip: (clip: LibraryClip) => void
   /** Tiles on screen ask for their picture; off screen they take the request back */
   wantThumb: (key: string, wanted: boolean) => void
+  /** The same for recent drafts, which can show the same clip as a tile */
+  wantDraftThumb: (key: string, wanted: boolean) => void
 }
 
 /** Reads the library folder only when it is shown or the user asks. */
@@ -52,7 +54,7 @@ export function useLibrary(params: {
     batchTimerRef.current = null
     pendingRef.current.clear()
   }, [])
-  const wantedRef = useRef(new Set<string>())
+  const wantedRef = useRef({ tile: new Set<string>(), draft: new Set<string>() })
   const runningRef = useRef(new Map<string, string>())
 
   const readDoneRef = useRef(0)
@@ -61,7 +63,7 @@ export function useLibrary(params: {
 
   const pump = useCallback(() => {
     if (paramsRef.current.busy || !paramsRef.current.engineReady) return
-    for (const key of wantedRef.current) {
+    for (const key of [...wantedRef.current.draft, ...wantedRef.current.tile]) {
       if (runningRef.current.size >= MAX_PARALLEL_THUMBS) return
       if (runningRef.current.has(key) || thumbsRef.current.has(key) ||
           pendingRef.current.has(key) || laterRef.current.has(key)) continue
@@ -126,17 +128,20 @@ export function useLibrary(params: {
     window.clip2short.cancelLibraryThumb(jobId).catch(() => {})
   }, [])
 
-  const wantThumb = useCallback(
-    (key: string, wanted: boolean) => {
-      if (wanted) wantedRef.current.add(key)
+  const want = useCallback(
+    (by: 'tile' | 'draft', key: string, wanted: boolean) => {
+      const { tile, draft } = wantedRef.current
+      if (wanted) wantedRef.current[by].add(key)
       else {
-        wantedRef.current.delete(key)
-        stopThumb(key)
+        wantedRef.current[by].delete(key)
+        if (!tile.has(key) && !draft.has(key)) stopThumb(key)
       }
       pump()
     },
     [pump, stopThumb]
   )
+  const wantThumb = useCallback((key: string, wanted: boolean) => want('tile', key, wanted), [want])
+  const wantDraftThumb = useCallback((key: string, wanted: boolean) => want('draft', key, wanted), [want])
 
   useEffect(() => {
     if (params.busy) for (const key of [...runningRef.current.keys()]) stopThumb(key)
@@ -226,6 +231,25 @@ export function useLibrary(params: {
       },
       [stopThumb]
     ),
-    wantThumb
+    wantThumb,
+    wantDraftThumb
   }
+}
+
+/** Asks for a clip's picture only while its row or tile is on screen. */
+export function useThumbOnScreen(
+  ref: RefObject<HTMLElement | null>, key: string, onWant: (key: string, wanted: boolean) => void
+): void {
+  useEffect(() => {
+    const el = ref.current
+    if (!el) return
+    const observer = new IntersectionObserver((entries) => {
+      onWant(key, entries[entries.length - 1].isIntersecting)
+    })
+    observer.observe(el)
+    return () => {
+      observer.disconnect()
+      onWant(key, false)
+    }
+  }, [ref, key, onWant])
 }

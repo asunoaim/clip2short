@@ -4,7 +4,7 @@ import { MAX_LISTED_CLIPS, type LibraryClip, type LibraryThumb } from '@shared/l
 import { formatCompactDuration, formatFileSize } from '@shared/timecode'
 import { cn } from '@renderer/lib/cn'
 import { basename } from '@renderer/lib/editorKeys'
-import type { LibraryController } from '@renderer/lib/useLibrary'
+import { useThumbOnScreen, type LibraryController } from '@renderer/lib/useLibrary'
 
 interface LibraryPanelProps {
   library: LibraryController
@@ -52,18 +52,7 @@ const ClipTile = memo(function ClipTile({
   }, [open])
   const chars = Array.from(clip.name)
   const tail = chars.slice(-9).join('')
-  useEffect(() => {
-    const el = ref.current
-    if (!el) return
-    const observer = new IntersectionObserver((entries) => {
-      onWantThumb(clip.key, entries[entries.length - 1].isIntersecting)
-    })
-    observer.observe(el)
-    return () => {
-      observer.disconnect()
-      onWantThumb(clip.key, false)
-    }
-  }, [clip.key, onWantThumb])
+  useThumbOnScreen(ref, clip.key, onWantThumb)
 
   return (
     <li ref={ref} className="min-w-0">
