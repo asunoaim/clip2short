@@ -23,9 +23,12 @@ export function hoverSheet(durationSec: number): HoverSheet {
   return { rate, rows: Math.ceil(clamp(Math.ceil(duration * rate), 1, MAX_TILES) / HOVER_COLUMNS), keyframesOnly }
 }
 
-/** The tile closest to a time, counted left to right and then down. */
+/**
+ * The tile that covers a time, counted left to right and then down. FFmpeg's fps filter fills
+ * each tile with the frame from its middle, so rounding here would show a later moment.
+ */
 export function hoverTile(sheet: HoverSheet, sec: number): number {
-  return clamp(Math.round(sec * sheet.rate), 0, sheet.rows * HOVER_COLUMNS - 1)
+  return clamp(Math.floor(sec * sheet.rate), 0, sheet.rows * HOVER_COLUMNS - 1)
 }
 
 export function buildHoverSheetArgs(proxyPath: string, outputPath: string, durationSec: number): string[] {

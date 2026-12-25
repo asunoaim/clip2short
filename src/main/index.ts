@@ -792,7 +792,7 @@ function registerIpcHandlers({ errorLog, presetsStore, modelManager, library }: 
     try {
       return await callEngine<string>({ type: 'hover-frames', jobId, proxyPath, durationSec })
     } catch (err) {
-      if (errorMessage(err) !== 'CANCELLED') errorLog.append('hover-frames', errorMessage(err))
+      if (!appQuitting && errorMessage(err) !== 'CANCELLED') errorLog.append('hover-frames', errorMessage(err))
       return null
     } finally {
       hoverJobs.delete(jobId)

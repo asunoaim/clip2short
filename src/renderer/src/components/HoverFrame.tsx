@@ -15,6 +15,8 @@ interface HoverFrameProps {
 const MAX_WIDTH = 168
 const MAX_HEIGHT = 120
 const REST_MS = 90
+/** A seek that lands on the frame already shown presents nothing new, so draw it after this */
+const SAME_FRAME_MS = 150
 /** Zoomed in past this, one picture of the sheet covers so much track that it would look stuck */
 const MAX_TILE_PX = 24
 
@@ -47,6 +49,7 @@ export function HoverFrame({ trackRef, proxyPath, proxyUrl, durationSec, aspect,
     let pointerX: number | null = null
     let raf = 0
     let restTimer = 0
+    let sameFrameTimer = 0
     let video: HTMLVideoElement | null = null
     let seeking = false
     let wanted: number | null = null
@@ -72,6 +75,7 @@ export function HoverFrame({ trackRef, proxyPath, proxyUrl, durationSec, aspect,
         return
       }
       seeking = true
+      window.clearTimeout(sameFrameTimer)
       video.currentTime = target
     }
 
@@ -80,6 +84,14 @@ export function HoverFrame({ trackRef, proxyPath, proxyUrl, durationSec, aspect,
       if (!video || pointerX === null || !exactAllowed) return
       paint(video, 0, 0, video.videoWidth, video.videoHeight)
       shownTile = -1
+    }
+
+    // `seeked` can fire while the video still holds the previous frame, so wait for the new one.
+    const onPresented = () => {
+      if (disposed || !video) return
+      window.clearTimeout(sameFrameTimer)
+      drawExact()
+      video.requestVideoFrameCallback(onPresented)
     }
 
     let exactAllowed = false
@@ -93,9 +105,11 @@ export function HoverFrame({ trackRef, proxyPath, proxyUrl, durationSec, aspect,
         video.addEventListener('loadeddata', seek)
         video.addEventListener('seeked', () => {
           seeking = false
-          drawExact()
+          window.clearTimeout(sameFrameTimer)
+          sameFrameTimer = window.setTimeout(drawExact, SAME_FRAME_MS)
           seek()
         })
+        video.requestVideoFrameCallback(onPresented)
         video.src = proxyUrl
       }
       seek()
@@ -179,6 +193,7 @@ export function HoverFrame({ trackRef, proxyPath, proxyUrl, durationSec, aspect,
 
     return () => {
       disposed = true
+      window.clearTimeout(sameFrameTimer)
       refreshRef.current = null
       cancelAnimationFrame(raf)
       window.clearTimeout(restTimer)

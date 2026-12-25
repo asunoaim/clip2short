@@ -16,10 +16,12 @@ describe('timeline hover frames', () => {
     }
   })
 
-  it('finds the closest picture and stays inside the sheet', () => {
+  it('finds the picture covering a time and stays inside the sheet', () => {
     const sheet = hoverSheet(120)
     expect(hoverTile(sheet, 0)).toBe(0)
     expect(hoverTile(sheet, 10.2)).toBe(20)
+    expect(hoverTile(sheet, 10.45)).toBe(20)
+    expect(hoverTile(sheet, 10.55)).toBe(21)
     expect(hoverTile(sheet, 120)).toBe(sheet.rows * HOVER_COLUMNS - 1)
     expect(hoverTile(sheet, -1)).toBe(0)
   })
