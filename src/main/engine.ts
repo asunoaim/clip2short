@@ -68,6 +68,7 @@ import {
 import { sourceVideoBitrate, type FfprobeOutput } from './source-bitrate'
 import { parsePictureDuration } from './thumbnail-cache'
 import { SpeechCache, audioKey, transcriptKey } from './speech-cache'
+import { colorDefaults } from './color-defaults'
 import { displaySize } from './display-size'
 import { assertSameSource, markSource } from './source-mark'
 import { publishShort, outputCandidates } from './short-output'
@@ -491,6 +492,7 @@ async function probeClip(caps: EngineCapabilities, filePath: string, jobId: stri
     videoCodec: video.codec_name ?? 'unknown',
     videoBitrateBps: sourceVideoBitrate(data, bytes),
     isHdr: video.color_transfer === 'smpte2084' || video.color_transfer === 'arib-std-b67',
+    ...colorDefaults(video),
     audioTracks,
     copyTiming: previewCopyTiming(video, bytes),
     videoStartTimeSec: parseOptionalNumber(video.start_time)
@@ -1075,7 +1077,7 @@ async function handleHoverFrames(
 }
 
 interface CachedProbeMeta {
-  version: 3
+  version: 4
   filePath: string
   size: number
   mtimeMs: number
@@ -1109,7 +1111,7 @@ function readCachedProbeMeta(probeMetaPath: string, filePath: string, size: numb
   try {
     const parsed = JSON.parse(readFileSync(probeMetaPath, 'utf8')) as Partial<CachedProbeMeta>
     if (
-      parsed.version !== 3 || parsed.filePath !== filePath || parsed.size !== size || parsed.mtimeMs !== mtimeMs ||
+      parsed.version !== 4 || parsed.filePath !== filePath || parsed.size !== size || parsed.mtimeMs !== mtimeMs ||
       !parsed.metadata || typeof parsed.metadata.width !== 'number' || typeof parsed.metadata.height !== 'number' ||
       !Array.isArray(parsed.metadata.audioTracks)
     ) {
@@ -1171,7 +1173,7 @@ async function handleImport(
       metadata = await probeClip(caps, filePath, jobId, fileStat.size)
       throwIfCancelled(jobId)
       writeJsonAtomicBestEffort(probeMetaPath, {
-        version: 3, filePath, size: fileStat.size, mtimeMs: fileStat.mtimeMs, metadata
+        version: 4, filePath, size: fileStat.size, mtimeMs: fileStat.mtimeMs, metadata
       } satisfies CachedProbeMeta)
     }
     if (probeMetaMemCache.size >= MAX_PROBE_MEM_CACHE) {
@@ -1181,7 +1183,7 @@ async function handleImport(
     probeMetaMemCache.set(statKey, metadata)
     metadata = { ...metadata, source: await markSource(filePath, fileStat.size) }
 
-    const hash = createHash('sha1').update(`${statKey}:${metadata.isHdr ? 'hdr' : 'sdr'}${metadata.nonSquarePixels ? ':square' : ''}`).digest('hex').slice(0, 14)
+    const hash = createHash('sha1').update(`${statKey}:${metadata.isHdr ? 'hdr' : 'sdr'}${metadata.nonSquarePixels ? ':square' : ''}${metadata.colorDefaults?.colorspace ?? ''}`).digest('hex').slice(0, 14)
     const encodedPath = join(proxyDir, `${hash}.mp4`)
     const copyPath = join(proxyDir, `${hash}.copy.mp4`)
     let proxyPath = existsSync(copyPath) ? copyPath : encodedPath
@@ -1252,7 +1254,7 @@ async function handleImport(
             ffmpegPath: caps.ffmpegPath,
             args: buildProxyArgs({
               inputPath: filePath, outputPath: partPath, encoder: enc,
-              hasAudio: allTracks.length > 0, isHdr: metadata.isHdr,
+              hasAudio: allTracks.length > 0, isHdr: metadata.isHdr, colorDefaults: metadata.colorDefaults,
               resizeTo: metadata.nonSquarePixels && metadata
             }),
             totalDurationSec: Math.max(1, metadata.durationSec),

@@ -425,7 +425,7 @@ describe('caption-renderer helpers & BT.709 FFmpeg overlay args', () => {
     expect(fc).toContain(`fps=${fps},`)
     expect(args).toContain('pipe:0')
     expect(args).not.toContain('-shortest')
-    expect(fc).toContain('[vbase]setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv[vbase709]')
+    expect(fc).toContain('[vbase]scale=out_color_matrix=bt709:out_range=tv[vbase709]')
     expect(fc).toContain('scale=in_range=full:out_range=tv:out_color_matrix=bt709,format=yuva420p[cap]')
     expect(fc).toContain('[vbase709][cap]overlay=0:870:eof_action=pass,format=yuv420p[vout]')
   })

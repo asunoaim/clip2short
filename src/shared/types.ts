@@ -119,6 +119,13 @@ export interface SourceMark {
   sample: string
 }
 
+/** Values for colour tags the recording lacks, named after FFmpeg's setparams options */
+export interface ColorDefaults {
+  colorspace?: 'bt709' | 'smpte170m'
+  color_primaries?: 'bt709'
+  color_trc?: 'bt709'
+}
+
 export interface ClipMetadata {
   filePath: string
   fileName: string
@@ -133,6 +140,7 @@ export interface ClipMetadata {
   /** Original video stream only. Some recordings omit this value. */
   videoBitrateBps?: number
   isHdr: boolean
+  colorDefaults?: ColorDefaults
   audioTracks: AudioTrackInfo[]
   /** Optional video stream start_time offset in seconds */
   videoStartTimeSec?: number

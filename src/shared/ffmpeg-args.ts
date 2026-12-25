@@ -1,13 +1,15 @@
 import { mixNeedsLimiter } from './audio-analysis'
 import { EXPORT_AUDIO_KBPS, videoMbps } from './quality'
 import { CUT_RATE, validPauseEdit } from './pauses'
-import type { AudioMixEntry, AudioTrackInfo, ClipMetadata, ExportSettings, LayoutConfig, PixelRect, TrimRange, VideoEncoderId } from './types'
+import type { AudioMixEntry, AudioTrackInfo, ClipMetadata, ColorDefaults, ExportSettings, LayoutConfig, PixelRect, TrimRange, VideoEncoderId } from './types'
 import { BLUR_GBLUR_STEPS, OUTPUT_HEIGHT, OUTPUT_WIDTH, clamp, getBlurSigma, getPipDestRect, getSplitDimensions, getWideBlurLayoutRects, rectToEvenPixels } from './layout'
 import { getHudDestRect, getHudSourceRect } from './hud'
 
 const HDR_TO_SDR_CHAIN =
   'zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,tonemap=tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv'
 const BT709_COLOR_TAGS = ['-color_primaries', 'bt709', '-color_trc', 'bt709', '-colorspace', 'bt709']
+// Converts BT.601 and full-range pictures. Pictures that already match pass through untouched.
+const TO_BT709 = 'scale=out_color_matrix=bt709:out_range=tv'
 const PROGRESS_HEAD = ['-y', '-hide_banner', '-nostats', '-progress', 'pipe:1']
 const OPENH264_MAX_FPS = 60
 
@@ -121,6 +123,12 @@ export function buildAudioFilter(
 const cropScale = (r: PixelRect, w: number, h: number) =>
   `crop=${r.w}:${r.h}:${r.x}:${r.y},scale=${w}:${h}:flags=lanczos,setsar=1`
 
+// FFmpeg would treat an untagged HD picture as BT.601 and shift its colours.
+function fillColorTags(defaults?: ColorDefaults): string {
+  const tags = Object.entries(defaults ?? {}).map(([key, value]) => `${key}=${value}`)
+  return tags.length ? `setparams=${tags.join(':')},` : ''
+}
+
 export function buildVideoFilter(
   clip: ClipMetadata,
   layout: LayoutConfig,
@@ -129,7 +137,7 @@ export function buildVideoFilter(
   afterFps = ''
 ): string {
   const squarePixels = clip.nonSquarePixels ? `scale=${clip.width}:${clip.height}:flags=lanczos,setsar=1,` : ''
-  const prepStep = `${squarePixels}fps=${targetFps}${afterFps}` + (clip.isHdr ? ',' + HDR_TO_SDR_CHAIN : '')
+  const prepStep = `${fillColorTags(clip.colorDefaults)}${squarePixels}fps=${targetFps}${afterFps}` + (clip.isHdr ? ',' + HDR_TO_SDR_CHAIN : '')
   const cutouts = layout.hudCutouts ?? []
   if (!cutouts.length) return buildLayoutFilter(clip, layout, `[0:v]${prepStep},`, outputLabel)
 
@@ -248,10 +256,10 @@ export function buildExportArgs(params: {
     return `if(lt(n,${start * factor}),${keep(factor, low, mid)},if(lt(n,${end * factor}),0,${keep(factor, mid + 1, high)}))`
   }
   const afterFps = cuts.length ? `,select='${keep(settings.fps / CUT_RATE)}',setpts=N` : ''
-  const baseVideoFilter = buildVideoFilter(clip, layout, settings.fps, captionOverlay ? 'vbase' : 'vout', afterFps)
+  const baseVideoFilter = buildVideoFilter(clip, layout, settings.fps, 'vbase', afterFps)
   const videoFilter = captionOverlay
-    ? `${baseVideoFilter};[vbase]setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv[vbase709];[1:v]scale=in_range=full:out_range=tv:out_color_matrix=bt709,format=yuva420p[cap];[vbase709][cap]overlay=0:${captionOverlay.bandY}:eof_action=pass,format=yuv420p[vout]`
-    : baseVideoFilter
+    ? `${baseVideoFilter};[vbase]${TO_BT709}[vbase709];[1:v]scale=in_range=full:out_range=tv:out_color_matrix=bt709,format=yuva420p[cap];[vbase709][cap]overlay=0:${captionOverlay.bandY}:eof_action=pass,format=yuv420p[vout]`
+    : `${baseVideoFilter};[vbase]${TO_BT709},format=yuv420p[vout]`
 
   const audio = buildAudioFilter(clip.audioTracks.length, audioMix, cuts.length > 0)
   if (cuts.length && audio.filter) {
@@ -289,12 +297,13 @@ export function buildProxyArgs(params: {
   encoder: VideoEncoderId
   hasAudio: boolean
   isHdr?: boolean
+  colorDefaults?: ColorDefaults
   /** Set to the shown size when the file stores stretched pixels */
   resizeTo?: { width: number; height: number }
 }): string[] {
-  const { inputPath, outputPath, encoder, hasAudio, isHdr, resizeTo } = params
+  const { inputPath, outputPath, encoder, hasAudio, isHdr, colorDefaults, resizeTo } = params
   const width = resizeTo ? 2 * Math.round(360 * resizeTo.width / resizeTo.height) : -2
-  const vf = `fps=${PROXY_FPS},${isHdr ? HDR_TO_SDR_CHAIN + ',' : ''}scale=${width}:720:flags=bilinear,${resizeTo ? 'setsar=1,' : ''}format=yuv420p`
+  const vf = `${fillColorTags(colorDefaults)}fps=${PROXY_FPS},${isHdr ? HDR_TO_SDR_CHAIN + ',' : ''}scale=${width}:720:flags=bilinear,${resizeTo ? 'setsar=1,' : ''}format=yuv420p`
   return previewArgs(inputPath, outputPath, hasAudio, [
     '-vf', vf, '-fps_mode', 'cfr', '-g', '15', '-bf', '0',
     ...getEncoderFlags(encoder, { fps: PROXY_FPS, bitrateMbps: 5 }, 'proxy'), ...BT709_COLOR_TAGS
