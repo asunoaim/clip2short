@@ -1816,6 +1816,9 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
 
       if (isSelectOrComboboxTarget(target)) return
 
+      // The keys below work alone or with Shift, so Ctrl+I or Alt+I must not change the trim.
+      if (ctrl || e.altKey) return
+
       const nowSec = currentPlaybackTime()
       if (lower === 'k') {
         e.preventDefault()
