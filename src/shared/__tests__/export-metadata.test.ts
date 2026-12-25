@@ -1,28 +1,12 @@
-import { execFileSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { colorDefaults } from '../../main/color-defaults'
 import { buildExportArgs } from '../ffmpeg-args'
 import { getDefaultLayout } from '../layout'
 import type { ClipMetadata } from '../types'
-
-function run(name: 'ffmpeg' | 'ffprobe', args: string[], input?: Buffer): Buffer {
-  const binary = process.platform === 'win32' ? resolve('vendor/ffmpeg/bin', name + '.exe') : name
-  return execFileSync(binary, ['-v', 'error', ...args], {
-    input, maxBuffer: 16 * 1024 * 1024, timeout: 60_000, stdio: 'pipe'
-  })
-}
-
-// The Windows checks always fetch the pinned FFmpeg. Elsewhere the test needs one on the PATH.
-function canExport(): boolean {
-  if (process.platform === 'win32') return existsSync(resolve('vendor/ffmpeg/bin/ffmpeg.exe'))
-  try {
-    return run('ffmpeg', ['-hide_banner', '-encoders']).includes('libopenh264')
-  } catch {
-    return false
-  }
-}
+import { canExport, run } from './media-tools'
 
 // Made-up values. Every text marker starts with C2SLEAK.
 const LOCATION = '+12.3456-065.4321/'
@@ -80,7 +64,7 @@ describe.runIf(canExport())('exported file metadata', () => {
 
     const clip: ClipMetadata = {
       filePath: source, fileName: `source.${type}`, width: 180, height: 320, fps: 30, durationSec: 2,
-      videoCodec: 'h264', isHdr: false,
+      videoCodec: 'h264', isHdr: false, ...colorDefaults(before.streams[0]),
       audioTracks: [{ streamIndex: 1, audioIndex: 0, codec: 'aac', channels: 1, sampleRate: 48000, title: AUDIO_NAME }]
     }
     // One solid green caption frame stays up for the whole export.
