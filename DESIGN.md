@@ -41,10 +41,6 @@ Leave room inside a bracket so it never touches what it holds. The playhead must
 
 Underline the open tab that switches a whole side panel. Use a filled box for choices inside a panel, so the two levels stay distinct.
 
-## Home
-
-Build Home like the editor. Put opening a recording and the recent drafts in a side panel. Fill the main area with the library, or with a drawn sample when no folder is chosen. Label and frame the sample like a real clip: “Original” beside “Vertical preview”.
-
 ## Typography
 
 Use the Segoe UI family. Give active values and frequent labels enough size and contrast to read quickly. Reserve muted text for secondary details. The timeline should be as easy to read as the rest of the editor.

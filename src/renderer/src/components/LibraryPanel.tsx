@@ -109,7 +109,7 @@ export function LibraryPanel({ library, openPath, variant, disabled = false }: L
 
   if (!listing.folder) {
     return (
-      <div className="flex flex-col gap-2">
+      <div className={cn('flex gap-2', start ? 'items-center justify-between' : 'flex-col')}>
         <p className="text-pretty text-left text-[12px] text-[var(--text-secondary)]">
           Browse recordings in a folder without opening a clip.
         </p>

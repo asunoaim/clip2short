@@ -4,7 +4,7 @@ import type { EngineCapabilities, JobProgress } from '@shared/types'
 import { cn } from '@renderer/lib/cn'
 import type { LibraryController } from '@renderer/lib/useLibrary'
 import { RecentDrafts, type LocateDraft } from './RecentDrafts'
-import { SampleRecording, SampleShort } from './SampleRecording'
+import { SampleRecording } from './SampleRecording'
 import { JobProgressBar } from './StatusPrimitives'
 
 interface DropZoneProps {
@@ -20,7 +20,7 @@ interface DropZoneProps {
   isRetryingEngineCheck?: boolean
   library: LibraryController
   libraryPanel?: React.ReactNode
-  /** A library folder is chosen: its clips take the place of the sample */
+  /** A library folder is chosen: its clips get the window and the drop card becomes a strip */
   hasLibrary?: boolean
 }
 
@@ -43,7 +43,7 @@ export function DropZone({
   }
 
   const progressBlock = importProgress && (
-    <div className="w-full">
+    <div className="mt-6 w-full max-w-xs">
       <JobProgressBar
         progress={importProgress}
         onCancel={onCancelImport}
@@ -67,12 +67,12 @@ export function DropZone({
   const alerts = (
     <>
       {errorMessage && (
-        <div role="alert" className="flex w-full items-start gap-2 rounded-md border border-[var(--danger)]/40 bg-[var(--danger)]/10 px-3 py-2 text-left text-[12px] text-[var(--text-primary)]">
+        <div role="alert" className="mt-6 flex w-full items-start gap-2 rounded-md border border-[var(--danger)]/40 bg-[var(--danger)]/10 px-3 py-2 text-left text-[12px] text-[var(--text-primary)]">
           <AlertTriangle className="mt-0.5 size-4 shrink-0 text-[var(--danger)]" strokeWidth={1.5} />
           <div className="min-w-0">
             <p className="font-medium">Could not open clip</p>
             <p className="text-pretty">{errorMessage}</p>
-            <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 whitespace-nowrap">
+            <div className="mt-2 flex gap-3">
               <button type="button" className="hover:underline" onClick={onRetry}>Try again</button>
               <button type="button" className="hover:underline" onClick={onPickFile}>Choose another clip</button>
               <button type="button" className="hover:underline" onClick={() => window.clip2short.openErrorLog()}>Open log</button>
@@ -82,14 +82,14 @@ export function DropZone({
       )}
 
       {engineWarning && (
-        <div className="flex w-full items-start gap-2 rounded-md border border-[var(--warning)]/40 bg-[var(--warning)]/10 px-3 py-2 text-left text-[12px] text-[var(--text-secondary)]">
+        <div className="mt-5 flex w-full items-start gap-2 rounded-md border border-[var(--warning)]/40 bg-[var(--warning)]/10 px-3 py-2 text-left text-[12px] text-[var(--text-secondary)]">
           <AlertTriangle className="mt-0.5 size-4 shrink-0 text-[var(--warning)]" strokeWidth={1.5} />
           <span className="text-pretty">{engineWarning}</span>
         </div>
       )}
 
       {capabilities?.ffmpegFound && capabilities.lgplStatus === 'unknown' && (
-        <div className="flex w-full items-start gap-2 rounded-md border border-[var(--border-strong)] bg-[var(--surface-raised)] px-3 py-2 text-left text-[12px] text-[var(--text-secondary)]">
+        <div className="mt-5 flex w-full items-start gap-2 rounded-md border border-[var(--border-strong)] bg-[var(--surface-raised)] px-3 py-2 text-left text-[12px] text-[var(--text-secondary)]">
           <Info className="mt-0.5 size-4 shrink-0 text-[var(--text-muted)]" strokeWidth={1.5} />
           <div className="min-w-0 flex-1">
             <p className="text-pretty">
@@ -111,6 +111,22 @@ export function DropZone({
     </>
   )
 
+  const openButton = (compact: boolean) => (
+    <button
+      type="button"
+      disabled={importBlocked}
+      onClick={onPickFile}
+      className={cn(
+        'pressable inline-flex items-center gap-2 rounded-md bg-[var(--accent)] text-[13px] font-medium text-[var(--accent-foreground)] hover:bg-[var(--accent-hover)] disabled:cursor-not-allowed disabled:opacity-45',
+        compact ? 'h-8 shrink-0 px-3' : 'mt-6 h-9 px-4 text-[14px]'
+      )}
+    >
+      <FolderOpen className="size-4" strokeWidth={1.5} />
+      <span>Open recording</span>
+      <kbd className={cn('rounded bg-black/10 px-1.5 py-0.5 text-[12px] font-normal', !compact && 'ml-1')}>Ctrl+O</kbd>
+    </button>
+  )
+
   const dropHandlers = {
     onDragOver: (e: React.DragEvent) => {
       e.preventDefault()
@@ -122,55 +138,60 @@ export function DropZone({
     onDrop: handleDrop
   }
 
+  const drafts = <RecentDrafts pictures={library} disabled={importBlocked || !!importProgress} onOpen={onDropFile} onLocate={onLocate} />
+
+  if (hasLibrary) {
+    return (
+      <main {...dropHandlers} className="flex min-h-0 flex-1 flex-col bg-[var(--surface-backdrop)] px-4 pb-2 pt-4">
+        <div
+          className={cn(
+            'mb-4 flex min-h-14 shrink-0 items-center justify-between gap-4 rounded-lg border border-dashed px-4 py-2',
+            dragging ? 'border-[var(--accent)] bg-[var(--surface-raised)]' : 'border-[var(--border-strong)]'
+          )}
+        >
+          {importProgress ? (
+            <div className="flex min-w-0 flex-1 items-center [&>div]:mt-0">{progressBlock}</div>
+          ) : (
+            <>
+              <p className="min-w-0 text-pretty text-[13px] text-[var(--text-secondary)]">
+                Drop one recording here or open a clip from the library.
+              </p>
+              {openButton(true)}
+            </>
+          )}
+        </div>
+        <div className="shrink-0 *:mb-4 *:mt-0">{alerts}</div>
+        {drafts}
+        {libraryPanel}
+      </main>
+    )
+  }
+
   return (
-    <main {...dropHandlers} className="flex min-h-0 flex-1 bg-[var(--surface-backdrop)]">
-      <aside className="flex w-72 shrink-0 flex-col gap-4 overflow-y-auto border-r border-[var(--border-hairline)] bg-[var(--surface-base)] p-3 [scrollbar-width:thin]">
-        {importProgress ? progressBlock : (
-          <button
-            type="button"
-            disabled={importBlocked}
-            onClick={onPickFile}
-            className="pressable flex h-9 shrink-0 items-center justify-center gap-2 rounded-md bg-[var(--accent)] text-[13px] font-medium text-[var(--accent-foreground)] hover:bg-[var(--accent-hover)] disabled:cursor-not-allowed disabled:opacity-45"
-          >
-            <FolderOpen className="size-4" strokeWidth={1.5} />
-            <span>Open recording</span>
-            <kbd className="rounded bg-black/10 px-1.5 py-0.5 text-[12px] font-normal">Ctrl+O</kbd>
-          </button>
-        )}
-        {alerts}
-        <RecentDrafts pictures={library} disabled={importBlocked || !!importProgress} onOpen={onDropFile} onLocate={onLocate} />
-        {!hasLibrary && libraryPanel && (
-          <section aria-label="Library" className="shrink-0 border-[var(--border-hairline)] [section+&]:border-t [section+&]:pt-4">
-            <h2 className="mb-1 text-[13px] font-semibold text-[var(--text-primary)]">Library</h2>
-            {libraryPanel}
-          </section>
-        )}
-      </aside>
+    <main {...dropHandlers} className="flex min-h-0 flex-1 flex-col items-center justify-center-safe overflow-y-auto bg-[var(--surface-backdrop)] p-6 *:shrink-0">
       <div
         className={cn(
-          'flex min-w-0 flex-1 flex-col border border-dashed',
-          dragging ? 'border-[var(--accent)] bg-[var(--surface-raised)]' : 'border-transparent',
-          hasLibrary ? 'px-4 pb-2 pt-3' : 'items-center justify-center-safe overflow-y-auto p-6'
+          'flex w-full max-w-5xl items-center gap-10 rounded-xl border border-dashed p-6 xl:gap-14',
+          dragging ? 'border-[var(--accent)] bg-[var(--surface-raised)]' : 'border-transparent'
         )}
       >
-        {hasLibrary ? libraryPanel : (
-          <div className="w-full max-w-[min(64rem,(100vh-16rem)*1.69)] shrink-0">
-            <h1 className="text-balance text-[22px] font-semibold leading-tight text-[var(--text-primary)]">
-              Drop a gameplay or stream clip
-            </h1>
-            <p className="mt-2 text-pretty text-[13px] text-[var(--text-secondary)]">
-              Works with OBS .mkv, ShadowPlay, AMD ReLive, and Twitch clips. Your source file is never modified.
-            </p>
-            <div className="mt-6 grid grid-cols-[2fr_1fr] items-center gap-4 text-[12px] text-[var(--text-secondary)]" aria-hidden="true">
-              <div>
-                <p className="mb-2">Original</p>
-                <SampleRecording className="w-full" />
-              </div>
-              <div>
-                <p className="mb-2">Vertical preview</p>
-                <SampleShort className="w-full rounded-md" />
-              </div>
-            </div>
+        <div className="flex min-w-0 flex-1 flex-col items-start">
+          <h1 className="text-balance text-[26px] font-semibold leading-tight text-[var(--text-primary)]">
+            Drop a gameplay or stream clip
+          </h1>
+          <p className="mt-3 max-w-sm text-pretty text-[14px] text-[var(--text-secondary)]">
+            Works with OBS .mkv, ShadowPlay, AMD ReLive, and Twitch clips. Your source file is never modified.
+          </p>
+          {importProgress ? progressBlock : openButton(false)}
+          {alerts}
+        </div>
+        <SampleRecording className="w-[54%] shrink-0" />
+      </div>
+      <div className="mt-4 flex w-full max-w-5xl flex-col px-6 *:max-w-none">
+        {drafts}
+        {libraryPanel && (
+          <div className="mt-3 w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-base)] px-4 py-3">
+            {libraryPanel}
           </div>
         )}
       </div>
