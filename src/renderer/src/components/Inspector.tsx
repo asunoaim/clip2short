@@ -457,8 +457,8 @@ export const Inspector = memo(function Inspector({
                     >
                       <span
                         className={cn(
-                          'size-2.5 rounded-full bg-[var(--text-primary)] motion-safe:transition-transform',
-                          layout.wideBlurShowCam !== false ? 'translate-x-3' : 'translate-x-0'
+                          'size-2.5 rounded-full motion-safe:transition-transform',
+                          layout.wideBlurShowCam !== false ? 'translate-x-3 bg-[var(--accent-foreground)]' : 'translate-x-0 bg-[var(--text-primary)]'
                         )}
                       />
                     </button>

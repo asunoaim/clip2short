@@ -1,8 +1,9 @@
 import { useState } from 'react'
-import { AlertTriangle, Film, FolderOpen, Info } from 'lucide-react'
+import { AlertTriangle, FolderOpen, Info } from 'lucide-react'
 import type { EngineCapabilities, JobProgress } from '@shared/types'
 import { cn } from '@renderer/lib/cn'
 import { RecentDrafts, type LocateDraft } from './RecentDrafts'
+import { SampleRecording } from './SampleRecording'
 import { JobProgressBar } from './StatusPrimitives'
 
 interface DropZoneProps {
@@ -115,7 +116,7 @@ export function DropZone({
       onClick={onPickFile}
       className={cn(
         'pressable inline-flex items-center gap-2 rounded-md bg-[var(--accent)] text-[13px] font-medium text-[var(--accent-foreground)] hover:bg-[var(--accent-hover)] disabled:cursor-not-allowed disabled:opacity-45',
-        compact ? 'h-8 shrink-0 px-3' : 'mt-6 h-9 px-4'
+        compact ? 'h-8 shrink-0 px-3' : 'mt-6 h-9 px-4 text-[14px]'
       )}
     >
       <FolderOpen className="size-4" strokeWidth={1.5} />
@@ -168,28 +169,30 @@ export function DropZone({
     <main {...dropHandlers} className="flex min-h-0 flex-1 flex-col items-center justify-center-safe overflow-y-auto bg-[var(--surface-backdrop)] p-6 *:shrink-0">
       <div
         className={cn(
-          'flex w-full max-w-lg flex-col items-center rounded-xl border border-dashed px-8 py-10 text-center',
-          dragging ? 'border-[var(--accent)] bg-[var(--surface-raised)]' : 'border-[var(--border-strong)] bg-[var(--surface-base)]'
+          'flex w-full max-w-5xl items-center gap-10 rounded-xl border border-dashed p-6 xl:gap-14',
+          dragging ? 'border-[var(--accent)] bg-[var(--surface-raised)]' : 'border-transparent'
         )}
       >
-        <div className="mb-4 flex size-11 items-center justify-center rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-raised)]">
-          <Film className="size-5 text-[var(--text-secondary)]" strokeWidth={1.5} />
+        <div className="flex min-w-0 flex-1 flex-col items-start">
+          <h1 className="text-balance text-[26px] font-semibold leading-tight text-[var(--text-primary)]">
+            Drop a gameplay or stream clip
+          </h1>
+          <p className="mt-3 max-w-sm text-pretty text-[14px] text-[var(--text-secondary)]">
+            Works with OBS .mkv, ShadowPlay, AMD ReLive, and Twitch clips. Your source file is never modified.
+          </p>
+          {importProgress ? progressBlock : openButton(false)}
+          {alerts}
         </div>
-        <h1 className="text-balance text-[15px] font-semibold text-[var(--text-primary)]">
-          Drop a gameplay or stream clip
-        </h1>
-        <p className="mt-1.5 max-w-sm text-pretty text-[13px] text-[var(--text-secondary)]">
-          Works with OBS .mkv, ShadowPlay, AMD ReLive, and Twitch clips. Your source file is never modified.
-        </p>
-        {importProgress ? progressBlock : openButton(false)}
-        {alerts}
+        <SampleRecording className="w-[54%] shrink-0" />
       </div>
-      {drafts}
-      {libraryPanel && (
-        <div className="mt-3 w-full max-w-lg rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-base)] px-4 py-3">
-          {libraryPanel}
-        </div>
-      )}
+      <div className="mt-4 flex w-full max-w-5xl flex-col px-6 *:max-w-none">
+        {drafts}
+        {libraryPanel && (
+          <div className="mt-3 w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-base)] px-4 py-3">
+            {libraryPanel}
+          </div>
+        )}
+      </div>
     </main>
   )
 }

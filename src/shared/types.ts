@@ -411,6 +411,9 @@ export interface Clip2ShortApi {
   /** Never rejects for a failed search ('none'); 'cancelled' only after cancelFacecam or on quit */
   detectFacecam: (searchId: string, request: FacecamDetectRequest) => Promise<FacecamSearchResult>
   cancelFacecam: (searchId: string) => Promise<void>
+  /** A sheet of small frames for hovering over the timeline; null when it can't be made */
+  getHoverFrames: (proxyPath: string, durationSec: number, jobId: string) => Promise<string | null>
+  cancelHoverFrames: (jobId: string) => Promise<void>
   detectSpeech: (request: SpeechRequest, jobId: string) => Promise<SpeechRange[]>
   transcribeClip: (request: TranscribeRequest, jobId: string) => Promise<CaptionDocument>
   /** Tells the engine which clip's cached preview files must not be evicted */

@@ -159,14 +159,14 @@ export const TitleBar = memo(function TitleBar({
           <Keyboard className="size-4" strokeWidth={1.5} />
         </IconHintButton>
         {fileName && (
-          <div className="flex items-center" title={canExport ? undefined : 'Export will be available when playback is ready'}>
+          <div className="flex items-center gap-0.5" title={canExport ? undefined : 'Export will be available when playback is ready'}>
             <button
               type="button"
               disabled={!canExport || isExporting}
               title="Export Short (Ctrl+E)"
               onClick={onExport}
               className={cn(
-                'titlebar-no-drag pressable inline-flex h-6 items-center gap-1.5 rounded-l px-2.5 text-[12px] font-medium',
+                'titlebar-no-drag pressable inline-flex h-7 items-center gap-1.5 rounded-l-lg rounded-r-[2.5px] pl-2.5 pr-3 text-[13px] font-medium',
                 'bg-[var(--accent)] text-[var(--accent-foreground)] hover:bg-[var(--accent-hover)]',
                 'disabled:pointer-events-none disabled:opacity-50'
               )}

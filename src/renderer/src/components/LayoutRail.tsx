@@ -26,35 +26,26 @@ function revealForm(form: HTMLFormElement | null) {
 
 const MODES: LayoutMode[] = ['split', 'pip', 'wide-blur', 'blur', 'full']
 
+const SCREEN = 'M0 6Q0 .2 5.8 .2H14.2Q20 .2 20 6V30Q20 35.8 14.2 35.8H5.8Q0 35.8 0 30Z'
+const SPLIT_CAM = 'M0 6Q0 .2 5.8 .2H14.2Q20 .2 20 6V11.7Q20 13.6 18 13.6H2Q0 13.6 0 11.7Z'
+const SPLIT_GAME = 'M0 17.2Q0 15.3 2 15.3H18Q20 15.3 20 17.2V30Q20 35.8 14.2 35.8H5.8Q0 35.8 0 30Z'
+
+/** Uses the logo's rounded screen, with the camera and gameplay in their frame colors. */
 function ModeGlyph({ mode, active, wideCam }: { mode: LayoutMode; active: boolean; wideCam: boolean }) {
-  const accent = active ? 'bg-[var(--accent)]/60' : 'bg-[var(--accent)]/40'
-  const cam = active ? 'bg-[var(--facecam)]/75' : 'bg-[var(--facecam)]/60'
+  const blurred = mode === 'wide-blur' || mode === 'blur'
   return (
-    <div className="layout-diagram relative flex h-11 w-6 shrink-0 flex-col overflow-hidden rounded-[3px] border border-[var(--border-strong)] bg-[var(--surface-backdrop)] p-0.5">
-      {mode === 'split' && (
-        <>
-          <div className={cn('h-[34%] w-full rounded-[1px]', cam)} />
-          <div className={cn('mt-0.5 w-full flex-1 rounded-[1px]', accent)} />
-        </>
-      )}
-      {mode === 'pip' && (
-        <div className={cn('relative h-full w-full rounded-[1px]', accent)}>
-          <div className={cn('absolute right-0.5 top-1 h-1/4 w-3/5 rounded-[1px]', cam)} />
-        </div>
-      )}
-      {mode === 'wide-blur' && (
-        <div className="relative flex h-full w-full items-center justify-center rounded-[1px] bg-[var(--surface-raised)]">
-          <div className={cn('mt-0.5 h-[76%] w-full rounded-[1px]', accent)} />
-          {wideCam && <div className={cn('absolute top-0.5 h-2.5 w-3.5 rounded-[1px]', cam)} />}
-        </div>
-      )}
-      {mode === 'blur' && (
-        <div className="flex h-full w-full items-center justify-center rounded-[1px] bg-[var(--surface-raised)]">
-          <div className={cn('h-3.5 w-full', accent)} />
-        </div>
-      )}
-      {mode === 'full' && <div className={cn('h-full w-full rounded-[1px]', accent)} />}
-    </div>
+    <svg viewBox="0 0 20 36" aria-hidden="true" className={cn('layout-diagram h-11 w-6 shrink-0', !active && 'opacity-60')}>
+      <g fill="var(--accent)">
+        {mode === 'split' ? <path d={SPLIT_GAME} /> : <path d={SCREEN} fill={blurred ? 'var(--diagram-blur)' : undefined} />}
+        {mode === 'wide-blur' && <rect y="12.5" width="20" height="17" rx="1.9" />}
+        {mode === 'blur' && <rect y="12" width="20" height="12" rx="1.9" />}
+      </g>
+      <g fill="var(--facecam)">
+        {mode === 'split' && <path d={SPLIT_CAM} />}
+        {mode === 'pip' && <rect x="9.5" y="4" width="7.5" height="6.5" rx="1.9" stroke="var(--surface-base)" strokeWidth="1.5" />}
+        {mode === 'wide-blur' && wideCam && <rect x="4" y="3.3" width="12" height="7.5" rx="1.9" />}
+      </g>
+    </svg>
   )
 }
 
@@ -151,10 +142,10 @@ export const LayoutRail = memo(function LayoutRail({
                   aria-checked={active}
                   onClick={() => onSelectMode(mode)}
                   className={cn(
-                    'pressable flex items-center gap-1.5 rounded-md border font-medium px-1.5 py-1.5 text-left',
+                    'pressable flex items-center gap-1.5 rounded border border-transparent py-1.5 pl-2.5 pr-1.5 text-left font-medium',
                     active
-                      ? 'border-[var(--accent)] bg-[var(--accent)]/15 font-semibold text-[var(--text-primary)]'
-                      : 'border-transparent bg-transparent text-[var(--text-secondary)] hover:bg-[var(--surface-raised)] hover:text-[var(--text-primary)]'
+                      ? 'bracketed font-semibold text-[var(--text-primary)]'
+                      : 'text-[var(--text-secondary)] hover:bg-[var(--surface-raised)] hover:text-[var(--text-primary)]'
                   )}
                 >
                   <ModeGlyph mode={mode} active={active} wideCam={wideCam} />

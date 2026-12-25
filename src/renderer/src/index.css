@@ -13,14 +13,15 @@
   --text-secondary: oklch(0.72 0.006 260);
   --text-muted: oklch(0.65 0.006 260);
 
-  --accent: oklch(0.66 0.165 245);
-  --accent-hover: oklch(0.71 0.165 245);
-  --accent-foreground: oklch(0.16 0.024 245);
+  --accent: oklch(0.842 0.058 230);
+  --accent-hover: oklch(0.89 0.045 230);
+  --accent-foreground: oklch(0.16 0.024 230);
 
-  --facecam: oklch(0.77 0.145 78);
+  --facecam: oklch(0.661 0.165 1);
+  --diagram-blur: oklch(0.37 0.018 255);
   --hud: oklch(0.76 0.13 165);
   --warning: oklch(0.78 0.15 72);
-  --danger: oklch(0.66 0.19 25);
+  --danger: oklch(0.68 0.19 35);
   --success: oklch(0.72 0.15 152);
 
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
@@ -74,6 +75,99 @@
   }
   .pressable:active:not(:disabled) {
     transform: none;
+  }
+}
+
+/* The logo's bracket: the outer radius is 1.4 times the line, the arm 2.1 times, cut flat. */
+.bracketed {
+  position: relative;
+  background: color-mix(in oklab, var(--accent) 12%, transparent);
+}
+
+.bracketed::before,
+.bracketed::after {
+  content: "";
+  position: absolute;
+  inset-block: -1px;
+  width: 6.5px;
+  border: 3px solid var(--accent);
+}
+
+.bracketed::before {
+  left: -1px;
+  border-right: 0;
+  border-radius: 4px 0 0 4px;
+}
+
+.bracketed::after {
+  right: -1px;
+  border-left: 0;
+  border-radius: 0 4px 4px 0;
+}
+
+/* Crop frames. The dark edge keeps ice blue visible on bright footage. */
+.crop-frame {
+  container-type: size;
+  border: 1px solid color-mix(in oklab, var(--frame) 60%, transparent);
+  box-shadow: 0 0 0 1px #05080c59;
+}
+
+.crop-corner,
+.crop-side {
+  position: absolute;
+  pointer-events: none;
+  filter: drop-shadow(0 0 1px #05080ce6);
+}
+
+.crop-corner {
+  width: clamp(8px, 28cqw, var(--arm));
+  height: clamp(8px, 28cqh, var(--arm));
+  border: 0 solid var(--handle);
+}
+
+.crop-corner[data-handle="nw"] { top: var(--inset); left: var(--inset); border-width: var(--line) 0 0 var(--line); border-top-left-radius: calc(var(--line) * 1.4); }
+.crop-corner[data-handle="ne"] { top: var(--inset); right: var(--inset); border-width: var(--line) var(--line) 0 0; border-top-right-radius: calc(var(--line) * 1.4); }
+.crop-corner[data-handle="sw"] { bottom: var(--inset); left: var(--inset); border-width: 0 0 var(--line) var(--line); border-bottom-left-radius: calc(var(--line) * 1.4); }
+.crop-corner[data-handle="se"] { bottom: var(--inset); right: var(--inset); border-width: 0 var(--line) var(--line) 0; border-bottom-right-radius: calc(var(--line) * 1.4); }
+
+.crop-side {
+  border-radius: 1.5px;
+  background: var(--handle);
+}
+
+.crop-side[data-handle="n"],
+.crop-side[data-handle="s"] { left: 50%; width: min(22px, 22cqw); height: var(--line); translate: -50% 0; }
+.crop-side[data-handle="w"],
+.crop-side[data-handle="e"] { top: 50%; width: var(--line); height: min(22px, 22cqh); translate: 0 -50%; }
+.crop-side[data-handle="n"] { top: 2px; }
+.crop-side[data-handle="s"] { bottom: 2px; }
+.crop-side[data-handle="w"] { left: 2px; }
+.crop-side[data-handle="e"] { right: 2px; }
+
+.hover-frame {
+  position: absolute;
+  bottom: calc(100% + 24px);
+  left: 0;
+  z-index: 40;
+  padding: 3px;
+  border-radius: 7px;
+  background: var(--surface-raised);
+  box-shadow: 0 0 0 1px var(--border-strong), 0 8px 20px #0009;
+  opacity: 0;
+  pointer-events: none;
+  /* Only the fade is animated. The picture itself moves with the pointer. */
+  transition: opacity 120ms linear;
+  will-change: transform, opacity;
+}
+
+.hover-frame[data-shown="true"] {
+  opacity: 1;
+  transition-duration: 70ms;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hover-frame {
+    transition: none;
   }
 }
 

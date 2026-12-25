@@ -8,6 +8,7 @@ import { compactTime, timelineLength, moveEdge, position, rulerTicks, stepFrame,
 import { cn } from '@renderer/lib/cn'
 import { blurActive } from '@renderer/lib/editorKeys'
 import type { PlaybackClock } from '@renderer/lib/playbackClock'
+import { HoverFrame } from './HoverFrame'
 import { SliderInput } from './HairlineSlider'
 import { TrimTimeField } from './TrimTimeField'
 
@@ -20,6 +21,10 @@ interface PreviewVolumeProps {
 interface TrimBarProps {
   fps: number
   previewFps?: number
+  proxyPath: string
+  /** Empty until the preview is ready */
+  proxyUrl: string
+  sourceAspect: number
   pauseControls: (onSuggestions: (cuts: SpeechRange[] | null) => void) => React.ReactNode
   durationSec: number
   playbackClock: PlaybackClock
@@ -37,6 +42,9 @@ interface TrimBarProps {
   onTrimLiveChange: (trim: TrimRange) => void
   onTrimCommit: (trim: TrimRange) => void
 }
+
+/** How far the trim brackets reach outside the selected time */
+const BRACKET_REACH = 14
 
 const stepBtnClass =
   'pressable inline-flex size-7 items-center justify-center rounded text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]'
@@ -79,7 +87,7 @@ function PreviewVolume({ volume, onChange, onToggleMute }: PreviewVolumeProps) {
 }
 
 export const TrimBar = memo(function TrimBar({
-  fps, previewFps, pauseControls, durationSec, playbackClock, videoEl,
+  fps, previewFps, proxyPath, proxyUrl, sourceAspect, pauseControls, durationSec, playbackClock, videoEl,
   isPlaying, playQueued, previewVolume, trim, waveform, onTogglePlay, onSeek, onScrubStart, onScrubEnd,
   onStepFrame, onTrimLiveChange, onTrimCommit
 }: TrimBarProps) {
@@ -150,8 +158,8 @@ export const TrimBar = memo(function TrimBar({
       const count = Math.max(1, Math.floor(cssW / 4))
       if (waveform.length) {
         const peaks = visiblePeaks(waveform, safeDur, view, count)
-        ctx.fillStyle = getComputedStyle(canvas).getPropertyValue('--text-muted').trim() || '#80848e'
-        ctx.globalAlpha = 0.45
+        ctx.fillStyle = getComputedStyle(canvas).getPropertyValue('--accent').trim() || '#a5d3ea'
+        ctx.globalAlpha = 0.7
         const gap = count > 1 ? 2 : 0
         const barW = Math.max(1, (cssW - gap * (count - 1)) / count)
         const radius = barW / 2
@@ -312,7 +320,10 @@ export const TrimBar = memo(function TrimBar({
 
   const startPct = percent(trim.startSec)
   const endPct = percent(trim.endSec)
-  const narrow = ((endPct - startPct) * width) / 100 < 24
+  const startShown = startPct >= -1e-7 && startPct <= 100 + 1e-7
+  const endShown = endPct >= -1e-7 && endPct <= 100 + 1e-7
+  // On a very short selection the hit areas move fully outside, so they never cover each other.
+  const inset = ((endPct - startPct) * width) / 100 < 24 ? 6 : 0
   const initialPlayheadPct = percent(playbackClock.get())
   const zoom = (factor: number) => {
     const ratio = position(view, playbackClock.get())
@@ -429,14 +440,14 @@ export const TrimBar = memo(function TrimBar({
         </div>
       </div>
 
-      {/* Keep the handles outside the clipped waveform so both edges remain draggable. */}
+      {/* The side margin leaves room for the trim brackets, which sit just outside the time they keep. */}
       <div
         ref={trackRef}
         onPointerDown={(e) => startDrag(e, 'scrub')}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
         onPointerCancel={handlePointerUp}
-        className="relative mt-5 h-11 w-full cursor-pointer"
+        className="relative mx-3.5 mt-5 h-11 cursor-pointer"
       >
         <div aria-hidden="true" className="absolute -top-5 h-5 w-full overflow-hidden font-mono text-[12px] tabular-nums text-[var(--text-secondary)]">
           {ticks.map((time) => (
@@ -446,7 +457,7 @@ export const TrimBar = memo(function TrimBar({
             </span>
           ))}
         </div>
-        <div className="relative flex h-full w-full items-center overflow-hidden rounded-md bg-[var(--surface-backdrop)]">
+        <div className="relative flex h-full w-full items-center overflow-hidden">
           <canvas ref={waveCanvasRef} aria-hidden="true" className="pointer-events-none block h-full w-full" />
 
           {(suggestions ?? trim.pauses?.cuts)?.filter((cut) => cut.endSec > view.start && cut.startSec < view.start + view.span).map((cut) => (
@@ -458,20 +469,29 @@ export const TrimBar = memo(function TrimBar({
                 'pointer-events-none absolute inset-y-0 border-x-2',
                 suggestions
                   ? 'border-dashed border-[var(--warning)] bg-[var(--warning)]/20'
-                  : 'border-[var(--accent)] bg-[repeating-linear-gradient(135deg,#090b0dee_0_4px,#22415aee_4px_7px)]'
+                  : 'border-[var(--accent)] bg-[repeating-linear-gradient(135deg,#090b0dee_0_4px,color-mix(in_oklab,var(--accent)_32%,#090b0d)_4px_7px)]'
               )}
               style={{ left: `${percent(cut.startSec)}%`, width: `${((cut.endSec - cut.startSec) / view.span) * 100}%` }}
             />
           ))}
-          <div style={{ width: `${visible(startPct)}%` }} className="pointer-events-none absolute inset-y-0 left-0 bg-black/55" />
-          <div style={{ width: `${100 - visible(endPct)}%` }} className="pointer-events-none absolute inset-y-0 right-0 bg-black/55" />
-          <div
-            style={{ left: `${visible(startPct)}%`, width: `${visible(endPct) - visible(startPct)}%` }}
-            className="pointer-events-none absolute inset-y-0 border-y-2 border-[var(--accent)] bg-[var(--accent)]/10"
-          />
+          <div style={{ width: `${visible(startPct)}%` }} className="pointer-events-none absolute inset-y-0 left-0 bg-[var(--surface-base)]/70" />
+          <div style={{ width: `${100 - visible(endPct)}%` }} className="pointer-events-none absolute inset-y-0 right-0 bg-[var(--surface-base)]/70" />
         </div>
+        {endPct > 0 && startPct < 100 && (
+          <div
+            aria-hidden="true"
+            style={{
+              left: startShown ? `calc(${startPct}% - ${BRACKET_REACH}px)` : 0,
+              right: endShown ? `calc(${100 - endPct}% - ${BRACKET_REACH}px)` : 0
+            }}
+            className={cn(
+              'pointer-events-none absolute inset-y-0 bg-[var(--accent)]/11',
+              startShown && 'rounded-l-[5.5px]', endShown && 'rounded-r-[5.5px]'
+            )}
+          />
+        )}
 
-        {/* In & Out handles: generous 24px hit area around crisp 10px visual grip */}
+        {/* Trim brackets. Their 24px hit areas reach further out than in, so clicks near the edge still scrub. */}
         {(['start', 'end'] as const).map((edge) => {
           const isStart = edge === 'start'
           const pct = isStart ? startPct : endPct
@@ -482,7 +502,7 @@ export const TrimBar = memo(function TrimBar({
               role="slider"
               aria-label={isStart ? 'Trim start' : 'Trim end'}
               title="Left and Right move one source frame. Hold Shift to move one second."
-              hidden={pct < -1e-7 || pct > 100 + 1e-7}
+              hidden={!(isStart ? startShown : endShown)}
               aria-valuemin={isStart ? 0 : Math.min(durationSec, trim.startSec + 0.5)}
               aria-valuemax={isStart ? Math.max(0, trim.endSec - 0.5) : durationSec}
               aria-valuenow={val}
@@ -495,14 +515,17 @@ export const TrimBar = memo(function TrimBar({
               onPointerCancel={handlePointerUp}
               style={{
                 left: `${pct}%`,
-                marginLeft: narrow ? (isStart ? -24 : 0) : undefined,
-                justifyContent: narrow ? (isStart ? 'flex-end' : 'flex-start') : undefined
+                marginLeft: isStart ? -18 - inset : inset - 6
               }}
-              className="absolute inset-y-0 z-20 -ml-3 flex w-6 cursor-ew-resize items-center justify-center"
+              className="group absolute inset-y-0 z-20 w-6 cursor-ew-resize"
             >
-              <div className={cn('flex h-full w-2.5 items-center justify-center bg-[var(--accent)]', isStart ? 'rounded-l' : 'rounded-r')}>
-                <div className="h-4 w-0.5 rounded bg-white/90" />
-              </div>
+              <div
+                style={isStart ? { left: 18 + inset - BRACKET_REACH } : { right: 18 + inset - BRACKET_REACH }}
+                className={cn(
+                  'absolute inset-y-0 w-[8.5px] border-4 border-[var(--accent)] group-hover:border-[var(--accent-hover)]',
+                  isStart ? 'rounded-l-[5.5px] border-r-0' : 'rounded-r-[5.5px] border-l-0'
+                )}
+              />
             </div>
           )
         })}
@@ -512,8 +535,10 @@ export const TrimBar = memo(function TrimBar({
           ref={playheadRef}
           hidden={initialPlayheadPct < 0 || initialPlayheadPct > 100}
           style={{ left: `${initialPlayheadPct}%` }}
-          className="pointer-events-none absolute inset-y-0 z-30 w-0.5 bg-[var(--text-primary)]"
+          className="pointer-events-none absolute inset-y-0 z-30 -ml-px w-0.5 bg-[var(--text-primary)] before:absolute before:-left-1 before:-top-2 before:h-[9px] before:w-2.5 before:bg-[var(--text-primary)] before:[clip-path:polygon(0_0,100%_0,100%_45%,50%_100%,0_45%)]"
         />
+        <HoverFrame trackRef={trackRef} proxyPath={proxyPath} proxyUrl={proxyUrl}
+          durationSec={safeDur} aspect={sourceAspect} view={view} />
       </div>
     </footer>
   )

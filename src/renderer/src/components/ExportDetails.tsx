@@ -56,7 +56,7 @@ export function ExportDetails(props: ExportDetailsProps) {
   return (
     <Popover.Root>
       <Popover.Trigger aria-label="Export details" title="Filename, folder and export settings"
-        className="titlebar-no-drag grid h-6 w-6 place-items-center rounded-r border-l border-black/20 bg-[var(--accent)] text-[var(--accent-foreground)] hover:bg-[var(--accent-hover)]">
+        className="titlebar-no-drag grid h-7 w-7 place-items-center rounded-l-[2.5px] rounded-r-lg bg-[var(--accent)] text-[var(--accent-foreground)] hover:bg-[var(--accent-hover)]">
         <ChevronDown size={14} />
       </Popover.Trigger>
       <Popover.Portal>

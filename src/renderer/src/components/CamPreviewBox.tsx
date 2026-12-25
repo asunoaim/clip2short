@@ -156,14 +156,14 @@ export function CamPreviewBox({ layout, sourceWidth, sourceHeight, onLiveChange,
         onKeyDown={(e) => onKey(e, dest)}
         onPointerDown={(e) => start(e, 'move', dest)}
         {...pointerHandlers}
-        style={destRectStyle(dest)}
-        className="group pointer-events-auto absolute z-10 cursor-move border border-transparent outline-none focus-visible:border-[var(--facecam)] group-hover/preview:border-[var(--facecam)]"
+        style={destRectStyle(dest, { '--frame': 'var(--facecam)' } as React.CSSProperties)}
+        className="crop-frame group pointer-events-auto absolute z-10 cursor-move outline-none [&:not(:focus-visible)]:group-[:not(:hover)]/preview:border-transparent [&:not(:focus-visible)]:group-[:not(:hover)]/preview:shadow-none"
       >
         <ResizeHandles
           handles={CORNER_HANDLES}
           colorVar="var(--facecam)"
           size="sm"
-          handleClassName="flex opacity-0 group-focus-visible:opacity-100 group-hover/preview:opacity-100"
+          handleClassName="opacity-0 group-focus-visible:opacity-100 group-hover/preview:opacity-100"
           onStart={(e, corner) => start(e, corner, dest)}
           pointerHandlers={pointerHandlers}
         />
