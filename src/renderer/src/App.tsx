@@ -2512,6 +2512,9 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
               key={clip.id}
               fps={clip.metadata.fps}
               previewFps={clip.proxyFps}
+              proxyPath={clip.proxyPath}
+              proxyUrl={clip.proxyUrl}
+              sourceAspect={sourceAspect}
               pauseControls={(onSuggestions) => (
                 <PauseControls
                   key={clip.id}

@@ -5,8 +5,8 @@ colors:
   surface-backdrop: "oklch(0.145 0.005 260)"
   surface-base: "oklch(0.18 0.005 260)"
   surface-raised: "oklch(0.22 0.006 260)"
-  accent: "oklch(0.66 0.165 245)"
-  facecam: "oklch(0.77 0.145 78)"
+  accent: "oklch(0.842 0.058 230)"
+  facecam: "oklch(0.661 0.165 1)"
   hud: "oklch(0.76 0.13 165)"
 typography:
   body:
@@ -25,11 +25,17 @@ This guide describes the intended experience. Some interactions below are design
 
 ## Colors
 
-Keep the dark, neutral workspace. Blue gives Clip2Short personality and makes the active tab, selected layout, trim range and export action easy to find. Use a subtle blue tint for selection and a stronger fill for the primary action.
+Keep the dark, neutral workspace. Ice blue gives Clip2Short personality and makes the active tab, selected layout, trim range and export action easy to find. Use a subtle ice tint for selection and a stronger fill for the primary action.
 
-Carry the same cues from layout diagrams to crop handles. Blue identifies gameplay, amber identifies the camera and mint identifies screen cutouts. Pair color with labels, shapes or outlines. Keep keyboard focus distinct from selection.
+Carry the same cues from layout diagrams to crop handles. Ice blue identifies gameplay, berry identifies the camera and mint identifies screen cutouts. Keep amber for warnings and orange-red for errors, so neither looks like the camera. Pair color with labels, shapes or outlines. Keep keyboard focus distinct from selection.
 
 The values above come from the [editor stylesheet](src/renderer/src/index.css). Reuse its variables in the app.
+
+## Brackets
+
+The [logo](assets/icon.svg) puts two brackets around a vertical video. Reuse that shape for what the creator is keeping: the selected layout, the trim range and the corners of a crop. The outer radius is about 1.4 times the line and the arm about 2.1 times. Ends are cut flat.
+
+Leave room inside a bracket so it never touches what it holds. The playhead must stay clear at the first and last frame. On footage, add a thin dark edge so pale blue stays visible. Draw a side handle only where that side can be dragged.
 
 ## Typography
 
@@ -50,11 +56,11 @@ Group controls with spacing and alignment. Use subtle dividers where groups need
 | Framing | Drag directly on the video. Offer center snapping, keyboard nudges and a temporary magnified view while adjusting an edge. A thin strip of stray gameplay should be easy to spot and remove. |
 | Camera suggestions | If a camera is detected, offer a quiet way to try Split. Keep the chosen layout until the creator accepts. |
 | Audio | Lead with recognizable names such as Mic, Game 1 and Game 2 when known. Keep volume and mute visible. Put less frequent track settings one step away. Distinguish listening volume from the exported mix. |
-| Timeline | Prioritize playback, start, end and finished length. Keep frame stepping available. Show technical details such as preview frame rate when they help explain what the creator sees. |
+| Timeline | Prioritize playback, start, end and finished length. Show the frame under the pointer. Move it with the pointer without easing, and animate only its fade. Keep frame stepping available. Show technical details such as preview frame rate when they help explain what the creator sees. |
 | Captions | Suggest a position clear of the crosshair and camera. Adapt it to layout changes until the creator moves it manually. Preserve that placement afterward. |
 | Help | Put routine explanations behind a help control that works with mouse and keyboard. Keep warnings and important changes visible. Name the action and its consequence. |
 
-For example, help for **Fill frame** could say “Drag the blue box on the original video. The Short shows the area inside the box. The same crop applies from start to finish.”
+For example, help for **Fill frame** could say “Drag the ice blue box on the original video. The Short shows the area inside the box. The same crop applies from start to finish.”
 
 ## Do's and Don'ts
 

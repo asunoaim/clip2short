@@ -99,7 +99,7 @@ Open the pause panel again and choose **Restore pause** beside a cut to bring it
 | A wide view with room for a camera | **Wide blur** fills the space around the game with blur. |
 | The entire recording | **Fit with blur** keeps all four edges visible. |
 
-When Clip2Short spots a camera on a new recording, a dashed amber box marks it on the original video. Choose **Use in Split** to put the camera above the game, or **No cam** to dismiss the suggestion. You can also keep editing. The suggestion alone never changes the Short.
+When Clip2Short spots a camera on a new recording, a dashed pink box marks it on the original video. Choose **Use in Split** to put the camera above the game, or **No cam** to dismiss the suggestion. You can also keep editing. The suggestion alone never changes the Short.
 
 Grab a crop handle on the original video to see an 8× close-up. The dimmed area falls outside the crop. Hold Alt while dragging for finer control, or focus the crop and press Shift with an arrow key to resize it. The close-up uses the preview video and stays out of the export.
 

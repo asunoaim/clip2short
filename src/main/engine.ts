@@ -56,6 +56,7 @@ import {
   decodePcm16Wav,
   type PairwiseCorrelation
 } from '@shared/audio-analysis'
+import { buildHoverSheetArgs } from '@shared/hover-frames'
 import { parseWhisperJsonBytes } from '@shared/captions'
 import { isGpuRelatedWhisperError } from '@shared/whisper-devices'
 import {
@@ -93,6 +94,7 @@ type EngineRequest = RequestBase &
     | { type: 'capabilities'; refresh?: 'models' }
     | { type: 'import'; jobId: string; filePath: string }
     | { type: 'thumb'; jobId: string; filePath: string }
+    | { type: 'hover-frames'; jobId: string; proxyPath: string; durationSec: number }
     | { type: 'detect-speech'; jobId: string; request: SpeechRequest }
     | { type: 'transcribe'; jobId: string; request: TranscribeRequest }
     | {
@@ -1040,6 +1042,38 @@ async function handleThumb(
   }
 }
 
+/** Makes one picture of small frames so hovering over the timeline never waits for a seek. */
+async function handleHoverFrames(
+  jobId: string, proxyPath: string, durationSec: number, resourcesPath?: string, userDataPath?: string
+): Promise<string> {
+  lowPriorityJobs.add(jobId)
+  // Starts with the clip id, so the cache keeps it as long as the clip is open.
+  const base = proxyPath.replace(/(\.copy)?\.mp4$/i, '')
+  const sheetPath = `${base}.frames.jpg`
+  const partPath = `${base}.${jobId.slice(0, 6)}.part.jpg`
+  try {
+    if (existsSync(sheetPath)) {
+      touchFileMtime(sheetPath)
+    } else {
+      const caps = await ensureCapabilities(resourcesPath, userDataPath)
+      throwIfCancelled(jobId)
+      assertUsableFfmpeg(caps, 'import', resourcesPath)
+      await execFileTracked(jobId, caps.ffmpegPath, buildHoverSheetArgs(proxyPath, partPath, durationSec), {
+        timeout: 5 * 60_000, maxBuffer: 1024 * 1024
+      })
+      throwIfCancelled(jobId)
+      await renameWithRetry(partPath, sheetPath, 6, 80)
+    }
+    return `media://proxy/${encodeURIComponent(sheetPath)}`
+  } catch (error) {
+    await unlinkWithRetry(partPath)
+    throw error
+  } finally {
+    lowPriorityJobs.delete(jobId)
+    cancelledJobs.delete(jobId)
+  }
+}
+
 interface CachedProbeMeta {
   version: 3
   filePath: string
@@ -1673,6 +1707,9 @@ process.parentPort?.on('message', async (event) => {
         break
       case 'thumb':
         result = await handleThumb(msg.jobId, msg.filePath, msg.resourcesPath, msg.userDataPath)
+        break
+      case 'hover-frames':
+        result = await handleHoverFrames(msg.jobId, msg.proxyPath, msg.durationSec, msg.resourcesPath, msg.userDataPath)
         break
       case 'detect-speech':
         result = await handleDetectSpeech(msg.jobId, msg.request, msg.resourcesPath, msg.userDataPath)

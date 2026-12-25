@@ -125,10 +125,10 @@ export function HudPreviewBoxes({
             }}
             onPointerDown={(e) => beginDrag(e, cutout, 'move')}
             {...pointerHandlers}
-            style={destRectStyle(dest)}
+            style={destRectStyle(dest, { '--frame': 'var(--hud)' } as React.CSSProperties)}
             className={cn(
-              'group pointer-events-auto absolute cursor-move border hover:border-[var(--hud)]',
-              selected ? 'z-20 border-[var(--hud)]' : 'z-10 border-transparent'
+              'crop-frame group pointer-events-auto absolute cursor-move',
+              selected ? 'z-20' : 'z-10 [&:not(:hover)]:border-transparent [&:not(:hover)]:shadow-none'
             )}
           >
             <span
@@ -143,7 +143,7 @@ export function HudPreviewBoxes({
               handles={CORNER_HANDLES}
               colorVar="var(--hud)"
               size="sm"
-              handleClassName={selected ? 'flex' : 'hidden group-hover:flex'}
+              handleClassName={selected ? undefined : 'hidden group-hover:block'}
               onStart={(e, corner) => beginDrag(e, cutout, corner)}
               pointerHandlers={pointerHandlers}
             />

@@ -22,13 +22,13 @@ export function framingHelp({ mode, gameplayRect, wideBlurShowCam }: LayoutConfi
     return `${action} ${duration}`
   }
 
-  const boxes = 'On the original video, frame the game with the blue box and the camera with the amber box.'
+  const boxes = 'On the original video, frame the game with the blue box and the camera with the pink box.'
   const placement = 'Move or resize the camera in the preview.'
   if (mode === 'split') return `${boxes} Drag the divider in the preview to change the camera height. ${duration}`
   if (mode === 'pip') return `${boxes} ${placement} ${duration}`
 
   const camera = wideBlurShowCam === false
     ? 'Turn on Show cam to add a camera.'
-    : `Frame the camera with the amber box on the original video. ${placement}`
+    : `Frame the camera with the pink box on the original video. ${placement}`
   return `Adjust Gameplay Height to change how much space the game fills. ${camera} ${duration}`
 }

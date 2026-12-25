@@ -127,22 +127,21 @@ export function useBoxInteraction<TDrag extends object, TState>({
 export const CORNER_HANDLES: readonly ('nw' | 'ne' | 'sw' | 'se')[] = ['nw', 'ne', 'sw', 'se']
 export const ALL_HANDLES: readonly BoxHandle[] = ['n', 'e', 's', 'w', 'nw', 'ne', 'sw', 'se']
 
-const HANDLE_POS_LG: Record<BoxHandle, string> = {
-  n: 'inset-x-3 -top-1.5 h-3 cursor-ns-resize',
-  s: 'inset-x-3 -bottom-1.5 h-3 cursor-ns-resize',
-  w: 'inset-y-3 -left-1.5 w-3 cursor-ew-resize',
-  e: 'inset-y-3 -right-1.5 w-3 cursor-ew-resize',
+// Hit areas are larger than the drawn handles. Corners shrink on tiny boxes so the middle stays free to move.
+const HANDLE_POS: Record<BoxHandle, string> = {
+  n: 'inset-x-3 -top-2 h-3.5 cursor-ns-resize',
+  s: 'inset-x-3 -bottom-2 h-3.5 cursor-ns-resize',
+  w: 'inset-y-3 -left-2 w-3.5 cursor-ew-resize',
+  e: 'inset-y-3 -right-2 w-3.5 cursor-ew-resize',
   nw: '-left-3 -top-3 cursor-nwse-resize',
   ne: '-right-3 -top-3 cursor-nesw-resize',
   sw: '-bottom-3 -left-3 cursor-nesw-resize',
   se: '-bottom-3 -right-3 cursor-nwse-resize'
 }
 
-const HANDLE_POS_SM: Record<'nw' | 'ne' | 'sw' | 'se', string> = {
-  nw: '-left-2.5 -top-2.5 cursor-nwse-resize',
-  ne: '-right-2.5 -top-2.5 cursor-nesw-resize',
-  sw: '-bottom-2.5 -left-2.5 cursor-nesw-resize',
-  se: '-bottom-2.5 -right-2.5 cursor-nwse-resize'
+const HANDLE_SIZE: Record<'sm' | 'lg', Record<string, string>> = {
+  lg: { '--line': '4px', '--arm': '20px', '--inset': '7px' },
+  sm: { '--line': '3px', '--arm': '13px', '--inset': '8px' }
 }
 
 export function ResizeHandles<H extends BoxHandle>({
@@ -170,29 +169,20 @@ export function ResizeHandles<H extends BoxHandle>({
     <>
       {handles.map((handle) => {
         const isCorner = handle.length === 2
-        const color = handle === activeHandle ? 'white' : colorVar
         return (
           <div
             key={handle}
             onPointerDown={(e) => onStart(e, handle)}
             {...pointerHandlers}
+            style={{ ...HANDLE_SIZE[size], '--handle': handle === activeHandle ? 'white' : colorVar } as CSSProperties}
             className={cn(
-              'absolute items-center justify-center',
-              size === 'lg' ? cn('flex', isCorner && 'size-6', HANDLE_POS_LG[handle]) : cn('size-5', HANDLE_POS_SM[handle as 'nw' | 'ne' | 'sw' | 'se']),
+              'absolute',
+              isCorner && 'h-[calc(12px+min(16px,30cqh))] w-[calc(12px+min(16px,30cqw))]',
+              HANDLE_POS[handle],
               handleClassName
             )}
           >
-            <span
-              style={isCorner ? { borderColor: color } : { backgroundColor: color }}
-              className={cn(
-                'pointer-events-none rounded-[2px]',
-                isCorner
-                  ? cn(size === 'lg' ? 'size-3' : 'size-2.5', 'border-2 bg-[var(--surface-base)]')
-                  : handle === 'n' || handle === 's'
-                    ? 'h-1 w-4'
-                    : 'h-4 w-1'
-              )}
-            />
+            <span data-handle={handle} className={isCorner ? 'crop-corner' : 'crop-side'} />
           </div>
         )
       })}

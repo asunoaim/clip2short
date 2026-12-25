@@ -242,15 +242,19 @@ export const CropCanvas = memo(function CropCanvas({
         onMouseDown={!hudId ? (e) => e.preventDefault() : undefined}
         onPointerDown={(e) => beginDrag(e, region, rect, 'move')}
         {...pointerHandlers}
-        style={normRectStyle(rect, { borderColor: colorVar })}
+        style={normRectStyle(rect, { '--frame': colorVar } as React.CSSProperties)}
         className={cn(
-          'absolute cursor-move border-2 bg-transparent',
+          'crop-frame absolute cursor-move',
           hudId ? (isActive ? 'z-30' : 'z-20') : isCam || isActive ? 'z-20' : 'z-10'
         )}
       >
         <span
           style={{ backgroundColor: colorVar }}
-          className="pointer-events-none absolute left-1 top-1 rounded px-1.5 py-0.5 text-[12px] font-semibold leading-none text-black"
+          className={cn(
+            'pointer-events-none absolute whitespace-nowrap rounded px-1.5 py-0.5 text-[12px] font-semibold leading-none text-black',
+            // Cutouts are small, so their label sits outside and leaves the picture visible
+            !hudId ? 'left-1.5 top-1.5' : rect.y + rect.h > 0.92 ? '-right-1 bottom-[calc(100%+7px)]' : '-right-1 top-[calc(100%+7px)]'
+          )}
         >
           {label}
         </span>
@@ -316,7 +320,7 @@ export const CropCanvas = memo(function CropCanvas({
           </div>
         )}
 
-        {(layout.hudCutouts ?? []).map((c, i) => renderBox(`hud:${c.id}`, c.source, `Copy ${i + 1}`, 'var(--hud)'))}
+        {(layout.hudCutouts ?? []).map((c, i) => renderBox(`hud:${c.id}`, c.source, `Cutout ${i + 1}`, 'var(--hud)'))}
 
         {layout.mode === 'blur' && (
           <div className="pointer-events-none absolute inset-x-0 bottom-3 flex justify-center">

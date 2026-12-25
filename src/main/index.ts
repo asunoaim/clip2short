@@ -330,7 +330,7 @@ async function createHiddenCaptionWindow(): Promise<BrowserWindow> {
 
 const MEDIA_STREAM_CHUNK_BYTES = 2 * 1024 * 1024
 const MEDIA_STAT_CACHE_TTL_MS = 5000
-const ALLOWED_MEDIA_EXTENSIONS = new Set(['.mp4', '.m4a'])
+const ALLOWED_MEDIA_EXTENSIONS = new Set(['.mp4', '.m4a', '.jpg'])
 const mediaStatCache = new Map<string, { size: number; expiresAt: number }>()
 
 async function getCachedMediaFileSize(filePath: string): Promise<number | null> {
@@ -447,7 +447,7 @@ function registerMediaProtocol(library: Library): void {
 
     const baseHeaders = {
       'Accept-Ranges': 'bytes',
-      'Content-Type': ext === '.m4a' ? 'audio/mp4' : 'video/mp4',
+      'Content-Type': ext === '.m4a' ? 'audio/mp4' : ext === '.jpg' ? 'image/jpeg' : 'video/mp4',
       'Cache-Control': 'no-store'
     }
 
@@ -780,6 +780,28 @@ function registerIpcHandlers({ errorLog, presetsStore, modelManager, library }: 
       })
     }
   )
+  const hoverJobs = new Set<string>()
+  ipcMain.handle('engine:hover-frames', async (_ev, proxyPath: string, durationSec: number, jobId: string) => {
+    if (
+      typeof jobId !== 'string' || typeof proxyPath !== 'string' || !(durationSec > 0 && durationSec < 1e6) ||
+      extname(proxyPath).toLowerCase() !== '.mp4' || !isInsideProxyRoot(proxyPath)
+    ) {
+      return null
+    }
+    hoverJobs.add(jobId)
+    try {
+      return await callEngine<string>({ type: 'hover-frames', jobId, proxyPath, durationSec })
+    } catch (err) {
+      if (!appQuitting && errorMessage(err) !== 'CANCELLED') errorLog.append('hover-frames', errorMessage(err))
+      return null
+    } finally {
+      hoverJobs.delete(jobId)
+    }
+  })
+  ipcMain.handle('engine:cancel-hover-frames', async (_ev, jobId: string) => {
+    if (hoverJobs.has(jobId)) await callEngine({ type: 'cancel', jobId })
+  })
+
   ipcMain.handle('facecam:cancel', (_ev, searchId: string) => facecamSearches.get(searchId)?.())
 
   ipcMain.handle('engine:detect-speech', async (_ev, request: SpeechRequest, jobId: string) => {
