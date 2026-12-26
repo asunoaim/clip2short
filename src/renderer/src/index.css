@@ -295,3 +295,17 @@
 .timeline-pan:enabled:hover::-webkit-slider-thumb {
   background: var(--text-secondary);
 }
+
+/* The logo's brackets around the picture you are about to open. */
+.bracket-tile::after {
+  content: '';
+  position: absolute;
+  inset: -4px;
+  border: 3px solid var(--accent);
+  border-radius: 7px;
+  opacity: 0;
+  pointer-events: none;
+  mask: linear-gradient(90deg, #000 14px, transparent 0 calc(100% - 14px), #000 0);
+}
+button:enabled:hover > .bracket-tile::after,
+button:focus-visible > .bracket-tile::after { opacity: 1; }

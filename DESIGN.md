@@ -37,9 +37,15 @@ The [logo](assets/icon.svg) puts two brackets around a vertical video. Reuse tha
 
 Leave room inside a bracket so it never touches what it holds. The playhead must stay clear at the first and last frame. On footage, add a thin dark edge so pale blue stays visible. Draw a side handle only where that side can be dragged.
 
+In the library, put brackets around the picture under the pointer or keyboard focus. Mark the clip that is already open with a plain outline.
+
 ## Tabs
 
 Underline the open tab that switches a whole side panel. Use a filled box for choices inside a panel, so the two levels stay distinct.
+
+## Home
+
+Keep the same Home with or without a recordings folder: the headline, **Open recording** and the example picture. Below them, show one row of either recordings or drafts. The whole folder has its own page. Home should fit the smallest window without scrolling.
 
 ## Typography
 
