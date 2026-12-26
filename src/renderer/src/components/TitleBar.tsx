@@ -120,10 +120,11 @@ export const TitleBar = memo(function TitleBar({
             <Tooltip.Root>
               <Tooltip.Trigger render={<span role="group" tabIndex={0} />}
                 aria-label={earlierName ? `${fileName} · ${earlierName}` : fileName}
-                className="ml-1 flex min-w-0 max-w-[300px] overflow-hidden whitespace-nowrap text-[12px] text-[var(--text-secondary)]">
-                <span className="truncate">{characters.slice(0, -12).join('')}</span>
+                className="ml-1 flex min-w-0 max-w-[300px] overflow-hidden whitespace-pre text-[12px] text-[var(--text-secondary)]">
+                {/* Not `truncate`: its nowrap drops a space where the name splits */}
+                <span className="overflow-hidden text-ellipsis">{characters.slice(0, -12).join('')}</span>
                 {/* Place any second ellipsis before the suffix so the extension stays visible. */}
-                <span dir="rtl" className="max-w-full shrink-0 truncate">
+                <span dir="rtl" className="max-w-full shrink-0 overflow-hidden text-ellipsis">
                   <bdi dir="ltr">{characters.slice(-12).join('')}</bdi>
                 </span>
                 {earlierName && <span className="ml-1 max-w-32 shrink-0 truncate">· {earlierName}</span>}

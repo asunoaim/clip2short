@@ -47,7 +47,8 @@ export function TileName({ name }: { name: string }) {
   const chars = Array.from(name)
   return (
     <span className="mt-1 flex w-full whitespace-pre text-[12px] text-[var(--text-primary)] group-focus-visible:hidden" aria-hidden="true">
-      <span className="truncate">{chars.slice(0, -9).join('')}</span>
+      {/* Not `truncate`: its nowrap drops a space where the name splits */}
+      <span className="overflow-hidden text-ellipsis">{chars.slice(0, -9).join('')}</span>
       <span className="shrink-0">{chars.slice(-9).join('')}</span>
     </span>
   )
