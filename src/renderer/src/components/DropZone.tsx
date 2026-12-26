@@ -153,10 +153,10 @@ export function DropZone({
       <div className="flex w-full max-w-5xl items-center gap-10 p-6 xl:gap-14">
         <div className="flex min-w-0 flex-1 flex-col items-start">
           <h1 className="text-balance text-[26px] font-semibold leading-tight text-[var(--text-primary)]">
-            Drop a gameplay or stream clip
+            Drop a recording to make a Short
           </h1>
           <p className="mt-3 max-w-sm text-pretty text-[14px] text-[var(--text-secondary)]">
-            Works with OBS .mkv, ShadowPlay, AMD ReLive, and Twitch clips. Your source file is never modified.
+            Works with OBS, ShadowPlay, AMD ReLive and Twitch clips. Your original file is never changed.
           </p>
           {importProgress ? progressBlock : (
             <button
