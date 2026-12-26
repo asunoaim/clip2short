@@ -32,8 +32,8 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
       <div className="flex h-dvh w-full flex-col items-center justify-center bg-[var(--surface-backdrop)] p-6 text-[var(--text-primary)]">
         <div className="w-full max-w-md rounded-xl border border-[var(--border-strong)] bg-[var(--surface-base)] p-6">
           <div className="flex items-center gap-2.5">
-            <div className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-[var(--danger)]/40 bg-[var(--danger)]/10">
-              <AlertTriangle className="size-4 text-[var(--danger)]" strokeWidth={1.5} />
+            <div className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-[var(--warning)]/40 bg-[var(--warning)]/10">
+              <AlertTriangle className="size-4 text-[var(--warning)]" strokeWidth={1.5} />
             </div>
             <div>
               <h1 className="text-[15px] font-semibold text-[var(--text-primary)]">

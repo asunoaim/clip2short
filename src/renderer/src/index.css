@@ -21,7 +21,6 @@
   --diagram-blur: oklch(0.37 0.018 255);
   --hud: oklch(0.76 0.13 165);
   --warning: oklch(0.78 0.15 72);
-  --danger: oklch(0.68 0.19 35);
   --success: oklch(0.72 0.15 152);
 
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);

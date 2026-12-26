@@ -4,7 +4,8 @@ import { formatCompactDuration, formatShortDuration } from '@shared/timecode'
 import type { RecentDraft } from '@shared/library'
 import { cn } from '@renderer/lib/cn'
 import { useThumbOnScreen, type LibraryController } from '@renderer/lib/useLibrary'
-import { HOME_TILES, homeRow, TileName } from './LibraryPanel'
+import { formatDate, HOME_TILES, homeRow, TileName } from './LibraryPanel'
+import { Notice, textLink } from './StatusPrimitives'
 
 export type LocateDraft = (path: string, key: string, onMismatch: () => void, earlierId?: string) => void
 
@@ -89,15 +90,11 @@ export function RecentDrafts({ all = false, onCount, pictures, disabled, onOpen,
     }
   }
 
-  const status = (
-    <>
-      {error && <p role="alert" className="mt-1 text-[var(--warning)] [overflow-wrap:anywhere]">{error}</p>}
-      {missing && !disabled && <button type="button" className="mt-1 h-7 rounded border border-[var(--border-strong)] px-2 hover:bg-[var(--surface-hover)]"
-        disabled={busy} onClick={() => locate(missing)}>Locate recording</button>}
-    </>
+  const status = error && (
+    <Notice actions={missing && !disabled && (
+      <button type="button" className={cn(textLink, 'disabled:opacity-45')} disabled={busy} onClick={() => locate(missing)}>Locate recording</button>
+    )}>{error}</Notice>
   )
-  const savedAt = (draft: RecentDraft) =>
-    new Date(draft.savedAt).toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'short' })
   const removeButton = (draft: RecentDraft, className: string) => (
     <button
       type="button"
@@ -137,7 +134,7 @@ export function RecentDrafts({ all = false, onCount, pictures, disabled, onOpen,
       {loaded && !drafts.length && !error && (
         <p className="text-pretty text-[var(--text-muted)]">No drafts yet. Clip2Short saves your edits here.</p>
       )}
-      {(error || missing) && <div className="mb-3">{status}</div>}
+      {status && <div className="mb-3">{status}</div>}
       <ul className={homeRow}>
         {(all ? drafts : drafts.slice(0, HOME_TILES)).map((draft) => (
           <li key={draft.key} className="group/draft relative min-w-0">
@@ -152,7 +149,7 @@ export function RecentDrafts({ all = false, onCount, pictures, disabled, onOpen,
               <TileName name={draft.name} />
               <span className="sr-only text-[12px] [overflow-wrap:anywhere] group-focus-visible:not-sr-only group-focus-visible:mt-1">{draft.name}</span>
               <span className="w-full truncate pr-7 tabular-nums text-[var(--text-muted)]">
-                {savedAt(draft)}{draft.activeName && ` · ${draft.activeName}`}
+                {formatDate(draft.savedAt, true)}{draft.activeName && ` · ${draft.activeName}`}
               </span>
             </button>
             {/* The zero-height anchor keeps the button on the date line when Earlier Shorts opens */}

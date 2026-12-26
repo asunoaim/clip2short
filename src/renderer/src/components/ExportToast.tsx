@@ -3,7 +3,7 @@ import { Check, Copy, FolderOpen, TriangleAlert } from 'lucide-react'
 import type { ExportResult, JobProgress } from '@shared/types'
 import { formatFileSize, formatShortDuration, middleTruncateFilename } from '@shared/timecode'
 import { basename } from '@renderer/lib/editorKeys'
-import { ChoiceToast, DismissButton, JobProgressBar, textLink } from './StatusPrimitives'
+import { ChoiceToast, DismissButton, JobProgressBar, Notice, textLink } from './StatusPrimitives'
 
 interface ExportToastProps {
   onRetry?: () => void
@@ -61,9 +61,28 @@ export function ExportToast({
   const endedEarlyAt = result?.endedEarlyAtSec === undefined ? null : formatShortDuration(result.endedEarlyAtSec)
   const exportedFileName = result ? basename(result.outputPath) : null
 
+  if (error && showOutcome) {
+    return (
+      <Notice title="Export failed" onDismiss={onDismiss} dismissLabel="Dismiss error" className="pointer-events-auto w-full max-w-80" actions={
+        <>
+          {onRetry && (
+            <>
+              <button type="button" className={textLink} onClick={onRetry}>Try again</button>
+              <button type="button" className={textLink} onClick={onPickFolder}>Change folder</button>
+            </>
+          )}
+          <button type="button" className={textLink} onClick={() => window.clip2short.openErrorLog()}>Open log</button>
+        </>
+      }>
+        {sourceName && <p title={sourceName} className="text-[var(--text-secondary)]">From {middleTruncateFilename(sourceName, 36)}</p>}
+        {error}
+      </Notice>
+    )
+  }
+
   return (
-    <div className="pointer-events-auto w-full max-w-80 rounded-lg border border-[var(--border-strong)] bg-[var(--surface-raised)] p-3 shadow-lg">
-      {sourceName && (progress || result || error) && !hasChoice && (
+    <div className="pointer-events-auto w-full max-w-80 shrink-0 rounded-lg border border-[var(--border-strong)] bg-[var(--surface-raised)] p-3">
+      {sourceName && (progress || result) && !hasChoice && (
         <p title={sourceName} className="mb-1 truncate text-[12px] text-[var(--text-secondary)]">
           From {middleTruncateFilename(sourceName, 36)}
         </p>
@@ -89,11 +108,11 @@ export function ExportToast({
           dismissLabel="Cancel export"
           onDismiss={onCancelPendingChoice}
           primaryAction={{
-            label: pendingStaleCaptionsChoice.rangeLabel ? 'Update & Export' : 'Generate & Export',
+            label: pendingStaleCaptionsChoice.rangeLabel ? 'Update & export' : 'Generate & export',
             onClick: onUpdateCaptionsAndExport
           }}
           secondaryAction={{
-            label: pendingStaleCaptionsChoice.rangeLabel ? 'Export anyway' : 'Skip Captions',
+            label: pendingStaleCaptionsChoice.rangeLabel ? 'Export anyway' : 'Skip captions',
             onClick: pendingStaleCaptionsChoice.rangeLabel ? onExportAnyway : onExportWithoutCaptions
           }}
         />
@@ -109,8 +128,8 @@ export function ExportToast({
           }
           dismissLabel="Cancel export"
           onDismiss={onCancelPendingChoice}
-          primaryAction={pendingCaptionsChoice.waiting ? undefined : { label: 'Wait & Export', onClick: onWaitForCaptionsExport }}
-          secondaryAction={pendingCaptionsChoice.waiting ? undefined : { label: 'Skip Captions', onClick: onExportWithoutCaptions }}
+          primaryAction={pendingCaptionsChoice.waiting ? undefined : { label: 'Wait & export', onClick: onWaitForCaptionsExport }}
+          secondaryAction={pendingCaptionsChoice.waiting ? undefined : { label: 'Skip captions', onClick: onExportWithoutCaptions }}
         />
       )}
 
@@ -178,26 +197,6 @@ export function ExportToast({
         </div>
       )}
 
-      {error && showOutcome && (
-        <div role="alert" className="flex items-start justify-between gap-2">
-          <div className="min-w-0">
-            <div className="text-[13px] font-medium text-[var(--danger)]">Export failed</div>
-            <p className="mt-0.5 max-h-28 overflow-y-auto text-pretty text-[12px] text-[var(--text-secondary)] [overflow-wrap:anywhere]">
-              {error}
-            </p>
-            <div className="mt-2 flex flex-wrap gap-3 text-[12px]">
-              {onRetry && (
-                <>
-                  <button type="button" className={textLink} onClick={onRetry}>Try again</button>
-                  <button type="button" className={textLink} onClick={onPickFolder}>Change folder</button>
-                </>
-              )}
-              <button type="button" className={textLink} onClick={() => window.clip2short.openErrorLog()}>Open log</button>
-            </div>
-          </div>
-          <DismissButton label="Dismiss error" onClick={onDismiss} />
-        </div>
-      )}
     </div>
   )
 }

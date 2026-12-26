@@ -63,9 +63,9 @@ Open **Captions** and download one speech model. Small uses about 190 MB. Try Tu
 
 **Include in this Short** controls the preview and the exported video. Turn it off to keep your words for later. **Auto-caption new recordings** sets the starting choice for a new recording. Drafts keep their own choice, even when you apply a preset.
 
-If a new transcript would replace words you edited, choose **Keep edits** or **Replace captions**. Press `Ctrl+Z` to restore the previous words and speech settings together. If you export before generating captions, choose **Generate & Export** to create them or **Skip Captions** to export without them.
+If a new transcript would replace words you edited, choose **Keep edits** or **Replace captions**. Press `Ctrl+Z` to restore the previous words and speech settings together. If you export before generating captions, choose **Generate & export** to create them or **Skip captions** to export without them.
 
-**Auto** under **Style** keeps captions out of the areas that Shorts, TikTok and Reels usually cover with their own buttons. It also avoids the center of the recording and the camera when space allows. Long lines wrap before they reach the buttons on the right. Drag captions in the preview or adjust **Vertical Position** to keep a fixed height across layouts. Drafts and presets remember your choice. Select **Auto** to let Clip2Short place captions again.
+**Auto** under **Style** keeps captions out of the areas that Shorts, TikTok and Reels usually cover with their own buttons. It also avoids the center of the recording and the camera when space allows. Long lines wrap before they reach the buttons on the right. Drag captions in the preview or adjust **Vertical position** to keep a fixed height across layouts. Drafts and presets remember your choice. Select **Auto** to let Clip2Short place captions again.
 
 Double-click a word to correct it. Check words with a dotted underline. **Hide text** keeps the audio. Select a long word and choose **Split**, or choose **Merge** and select a neighbor. Check the preview before pressing **OK**.
 

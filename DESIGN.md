@@ -12,7 +12,6 @@ colors:
   facecam: "oklch(0.661 0.165 1)"
   hud: "oklch(0.76 0.13 165)"
   warning: "oklch(0.78 0.15 72)"
-  danger: "oklch(0.68 0.19 35)"
   success: "oklch(0.72 0.15 152)"
 typography:
   body:
@@ -33,11 +32,11 @@ This guide describes the intended experience. Some interactions below are design
 
 Keep the dark, neutral workspace. Ice blue gives Clip2Short personality and makes the active tab, selected layout, trim range and export action easy to find. Use a subtle ice tint for selection and a stronger fill for the primary action.
 
-Carry the same cues from layout diagrams to crop handles. Ice blue identifies gameplay, berry identifies the camera and mint identifies screen cutouts. Keep amber for warnings and orange-red for errors, so neither looks like the camera. Pair color with labels, shapes or outlines. Keep keyboard focus distinct from selection.
+Carry the same cues from layout diagrams to crop handles. Ice blue identifies gameplay, berry identifies the camera and mint identifies screen cutouts. Use orange for every warning and error. Never use red, because it looks like the camera. Pair color with labels, shapes or outlines. Keep keyboard focus distinct from selection.
 
 Ice blue means selected, kept or the main action. Anything off or removed is grey: a muted track, a pause that was cut. Say it in words too, such as **Muted** in place of the volume, because grey alone is easy to miss.
 
-On the original video, keep every area that reaches the Short bright and darken the rest. The timeline, the crop close-up and the example picture on Home follow the same rule. Avoid reds near berry in illustrations.
+On the original video, keep every area that reaches the Short bright and darken the rest. The timeline, the crop close-up and the example picture on Home follow the same rule. Avoid reds in illustrations too.
 
 The values above come from the [editor stylesheet](src/renderer/src/index.css). Reuse its variables in the app.
 
@@ -80,6 +79,11 @@ Group controls with spacing and alignment. Use subtle dividers where groups need
 | Audio | Lead with recognizable names such as Mic, Game 1 and Game 2 when known. Keep volume and mute visible. Put less frequent track settings one step away. Distinguish listening volume from the exported mix. |
 | Timeline | Prioritize playback, start, end and finished length. Show the frame under the pointer. Move it with the pointer without easing, and animate only its fade. Keep frame stepping available. Keep the controls in one row and let them wrap in a small window. Put technical details such as preview frame rate in tooltips. |
 | Captions | Suggest a position clear of the crosshair and camera. Adapt it to layout changes until the creator moves it manually. Preserve that placement afterward. |
+| Problems | Show every problem in the same orange box with an icon, what happened and what to do next. A short note may stay plain orange text beside the field it is about. |
+| Export status | Dock it at the bottom of the right panel, so it covers neither video. |
+| Dropping a file | Darken the window, draw one ice blue line around it and say **Drop to open**. Use the same look on every screen. |
+| Settings | Give each group a 13px semibold heading. Use a switch for on or off and an ice blue outline for the chosen option. Capitalize only the first word of a label. |
+| Tags on the video | Put the camera and cutout tags outside their frames. |
 | Buttons | Give each popup or panel one ice blue main button. Outline the others. Actions that look like text are ice blue and underlined under the pointer. |
 | Help | Put routine explanations behind a help control that works with mouse and keyboard. Keep explanations off the footage. Keep warnings and important changes visible. Name the action and its consequence. |
 

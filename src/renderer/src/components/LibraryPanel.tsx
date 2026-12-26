@@ -4,6 +4,7 @@ import { MAX_LISTED_CLIPS, type LibraryClip, type LibraryThumb } from '@shared/l
 import { formatCompactDuration, formatFileSize } from '@shared/timecode'
 import { cn } from '@renderer/lib/cn'
 import { basename } from '@renderer/lib/editorKeys'
+import { Notice } from './StatusPrimitives'
 import { useThumbOnScreen, type LibraryController } from '@renderer/lib/useLibrary'
 
 interface LibraryPanelProps {
@@ -23,13 +24,18 @@ const textButton =
 const iconButton =
   'pressable inline-flex size-6 shrink-0 items-center justify-center rounded text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]'
 
-const shortDate = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short' })
-const yearDate = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', year: 'numeric' })
+const day = { day: 'numeric', month: 'short' } as const
+const time = { hour: 'numeric', minute: '2-digit' } as const
+const dates = [
+  [new Intl.DateTimeFormat(undefined, day), new Intl.DateTimeFormat(undefined, { ...day, ...time })],
+  [new Intl.DateTimeFormat(undefined, { ...day, year: 'numeric' }), new Intl.DateTimeFormat(undefined, { ...day, year: 'numeric', ...time })]
+] as const
 const fullDate = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 
-function formatDate(ms: number): string {
+/** Leaves out the year when it is the current one */
+export function formatDate(ms: number, withTime = false): string {
   const date = new Date(ms)
-  return (date.getFullYear() === new Date().getFullYear() ? shortDate : yearDate).format(date)
+  return dates[date.getFullYear() === new Date().getFullYear() ? 0 : 1][withTime ? 1 : 0].format(date)
 }
 
 /** Home shows this many clips or drafts in its one row */
@@ -209,7 +215,7 @@ export function LibraryPanel({ library, openPath, variant, onHome, disabled = fa
     return (
       <div className="text-[12px]">
         {message && (
-          <p role="alert" className="mb-2 text-pretty text-[var(--warning)] [overflow-wrap:anywhere]">{message}</p>
+          <Notice className="mb-2">{message}</Notice>
         )}
         {error ? (
           <button type="button" onClick={library.pickFolder} className={textButton}>Change folder</button>
@@ -294,14 +300,7 @@ export function LibraryPanel({ library, openPath, variant, onHome, disabled = fa
           </div>}
         </div>
       )}
-      {message && (
-        <p
-          role="alert"
-          className="mt-1 shrink-0 text-pretty text-[12px] text-[var(--warning)] [overflow-wrap:anywhere]"
-        >
-          {message}
-        </p>
-      )}
+      {message && <Notice className={cn('mt-1', !start && 'px-2')}>{message}</Notice>}
       {!start && exportsLine && (
         <button
           type="button"

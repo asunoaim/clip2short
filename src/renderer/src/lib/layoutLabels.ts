@@ -11,7 +11,7 @@ export function fillDescription(aspect: number) {
 }
 
 export function framingHelp({ mode, gameplayRect, wideBlurShowCam }: LayoutConfig) {
-  if (mode === 'blur') return 'The whole video fits. Adjust Background Blur to soften the space around it.'
+  if (mode === 'blur') return 'The whole video fits. Adjust Background blur to soften the space around it.'
 
   const wholeFrame = gameplayRect.w >= 0.999 && gameplayRect.h >= 0.999
   const duration = 'The same crop applies from start to finish.'
@@ -30,5 +30,5 @@ export function framingHelp({ mode, gameplayRect, wideBlurShowCam }: LayoutConfi
   const camera = wideBlurShowCam === false
     ? 'Turn on Show camera to add a camera.'
     : `Frame the camera with the pink box on the original video. ${placement}`
-  return `Adjust Gameplay Height to change how much space the game fills. ${camera} ${duration}`
+  return `Adjust Gameplay height to change how much space the game fills. ${camera} ${duration}`
 }

@@ -4,7 +4,7 @@ import { Bookmark, Plus, Trash2 } from 'lucide-react'
 import type { LayoutMode, SavedPreset } from '@shared/types'
 import { fillDescription, layoutNames } from '../lib/layoutLabels'
 import { navigateOptions } from '../lib/editorKeys'
-import { panelTab, panelTabs, primaryButton } from './StatusPrimitives'
+import { Notice, panelTab, panelTabs, primaryButton } from './StatusPrimitives'
 import { useInlineHelp } from './useInlineHelp'
 import { cn } from '@renderer/lib/cn'
 
@@ -208,7 +208,7 @@ export const LayoutRail = memo(function LayoutRail({
           )}
 
           {presetError && (
-            <p role="alert" className="mt-2 text-pretty text-[12px] text-[var(--danger)]">{presetError}</p>
+            <Notice className="mt-2 px-2">{presetError}</Notice>
           )}
 
           {removed && (
@@ -248,7 +248,7 @@ export const LayoutRail = memo(function LayoutRail({
                   onClick={async () => {
                     if (await changePreset(() => onDeletePreset(p.id), 'delete')) setRemoved(p)
                   }}
-                  className="hidden size-6 shrink-0 items-center justify-center rounded text-[var(--text-muted)] hover:text-[var(--danger)] focus-visible:inline-flex group-hover:inline-flex group-focus-within:inline-flex"
+                  className="hidden size-6 shrink-0 items-center justify-center rounded text-[var(--text-muted)] hover:text-[var(--text-primary)] focus-visible:inline-flex group-hover:inline-flex group-focus-within:inline-flex"
                 >
                   <Trash2 className="size-3" strokeWidth={1.5} />
                 </button>

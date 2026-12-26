@@ -253,8 +253,8 @@ export const CropCanvas = memo(function CropCanvas({
           style={{ backgroundColor: colorVar }}
           className={cn(
             'pointer-events-none absolute whitespace-nowrap rounded px-1.5 py-0.5 text-[12px] font-semibold leading-none text-black',
-            // Cutouts are small, so their label sits outside and leaves the picture visible
-            !hudId ? 'left-1.5 top-1.5' : rect.y + rect.h > 0.92 ? '-right-1 bottom-[calc(100%+7px)]' : '-right-1 top-[calc(100%+7px)]'
+            // Cameras and cutouts are small, so their label sits outside and leaves the picture visible
+            region === 'gameplay' || (rect.y < 0.08 && rect.y + rect.h > 0.92) ? 'left-1.5 top-1.5' : rect.y + rect.h > 0.92 ? '-right-1 bottom-[calc(100%+7px)]' : '-right-1 top-[calc(100%+7px)]'
           )}
         >
           {label}

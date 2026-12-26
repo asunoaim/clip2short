@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { AlertTriangle, FolderOpen, Info } from 'lucide-react'
+import { FolderOpen, Info } from 'lucide-react'
 import type { EngineCapabilities, JobProgress } from '@shared/types'
 import { cn } from '@renderer/lib/cn'
 import { navigateOptions } from '@renderer/lib/editorKeys'
@@ -7,7 +7,7 @@ import type { LibraryController } from '@renderer/lib/useLibrary'
 import { HOME_TILES } from './LibraryPanel'
 import { RecentDrafts, type LocateDraft } from './RecentDrafts'
 import { SampleRecording } from './SampleRecording'
-import { JobProgressBar, panelTab, primaryButton, textLink } from './StatusPrimitives'
+import { DropOverlay, JobProgressBar, Notice, panelTab, primaryButton, textLink } from './StatusPrimitives'
 
 interface DropZoneProps {
   capabilities: EngineCapabilities | null
@@ -81,26 +81,16 @@ export function DropZone({
   const alerts = (
     <>
       {errorMessage && (
-        <div role="alert" className="mt-6 flex w-full items-start gap-2 rounded-md border border-[var(--danger)]/40 bg-[var(--danger)]/10 px-3 py-2 text-left text-[12px] text-[var(--text-primary)]">
-          <AlertTriangle className="mt-0.5 size-4 shrink-0 text-[var(--danger)]" strokeWidth={1.5} />
-          <div className="min-w-0">
-            <p className="font-medium">Could not open recording</p>
-            <p className="text-pretty">{errorMessage}</p>
-            <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1">
-              <button type="button" className={textLink} onClick={onRetry}>Try again</button>
-              <button type="button" className={textLink} onClick={onPickFile}>Choose another recording</button>
-              <button type="button" className={textLink} onClick={() => window.clip2short.openErrorLog()}>Open log</button>
-            </div>
-          </div>
-        </div>
+        <Notice title="Could not open recording" className="mt-6 w-full" actions={
+          <>
+            <button type="button" className={textLink} onClick={onRetry}>Try again</button>
+            <button type="button" className={textLink} onClick={onPickFile}>Choose another recording</button>
+            <button type="button" className={textLink} onClick={() => window.clip2short.openErrorLog()}>Open log</button>
+          </>
+        }>{errorMessage}</Notice>
       )}
 
-      {engineWarning && (
-        <div className="mt-5 flex w-full items-start gap-2 rounded-md border border-[var(--warning)]/40 bg-[var(--warning)]/10 px-3 py-2 text-left text-[12px] text-[var(--text-secondary)]">
-          <AlertTriangle className="mt-0.5 size-4 shrink-0 text-[var(--warning)]" strokeWidth={1.5} />
-          <span className="text-pretty">{engineWarning}</span>
-        </div>
-      )}
+      {engineWarning && <Notice role="status" className="mt-5 w-full">{engineWarning}</Notice>}
 
       {capabilities?.ffmpegFound && capabilities.lgplStatus === 'unknown' && (
         <div className="mt-5 flex w-full items-start gap-2 rounded-md border border-[var(--border-strong)] bg-[var(--surface-raised)] px-3 py-2 text-left text-[12px] text-[var(--text-secondary)]">
@@ -142,7 +132,8 @@ export function DropZone({
 
   if (hasLibrary && wholeFolder) {
     return (
-      <main {...dropHandlers} className={cn('flex min-h-0 flex-1 flex-col items-center bg-[var(--surface-backdrop)] px-6 pt-4', dragging && 'outline-1 -outline-offset-8 outline-dashed outline-[var(--accent)]')}>
+      <main {...dropHandlers} className="flex min-h-0 flex-1 flex-col items-center bg-[var(--surface-backdrop)] px-6 pt-4">
+        {dragging && <DropOverlay />}
         <div className="flex min-h-0 w-full max-w-5xl flex-1 flex-col px-6">
           <div className="shrink-0 *:mb-4 *:mt-0">{progressBlock}{alerts}</div>
           {renderLibrary('start', () => {
@@ -158,12 +149,8 @@ export function DropZone({
 
   return (
     <main {...dropHandlers} className="flex min-h-0 flex-1 flex-col items-center justify-center-safe overflow-y-auto bg-[var(--surface-backdrop)] p-6 *:shrink-0">
-      <div
-        className={cn(
-          'flex w-full max-w-5xl items-center gap-10 rounded-xl border border-dashed p-6 xl:gap-14',
-          dragging ? 'border-[var(--accent)] bg-[var(--surface-raised)]' : 'border-transparent'
-        )}
-      >
+      {dragging && <DropOverlay />}
+      <div className="flex w-full max-w-5xl items-center gap-10 p-6 xl:gap-14">
         <div className="flex min-w-0 flex-1 flex-col items-start">
           <h1 className="text-balance text-[26px] font-semibold leading-tight text-[var(--text-primary)]">
             Drop a gameplay or stream clip
