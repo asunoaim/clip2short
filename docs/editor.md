@@ -29,7 +29,7 @@ Press `?` or click the keyboard icon in the title bar to see the editor shortcut
 
 ## Choose export settings
 
-**Frame rate** controls how many frames the video shows each second. Clip2Short starts at 30 fps for recordings below 50 fps and 60 fps for faster ones. You can also choose **120 fps** when the original recording averages about 120 fps or more, including 119.88, 144 and 240 fps. Raising the frame rate above the recording’s rate repeats frames.
+**Frame rate** controls how many frames the video shows each second. Clip2Short starts at 30 fps for recordings below 50 fps and 60 fps for faster ones. You can also choose **120 fps** when the original recording averages about 120 fps or more, including 119.88, 144 and 240 fps. Raising the frame rate above the recording’s rate repeats frames. The preview inside the app may run at 30 fps to stay smooth. That never affects the exported video.
 
 **Quality** starts at **Recommended** for each new recording. Clip2Short uses the original video’s data rate, picture size and frame rate to choose a setting for the vertical video. If the file only reports a total data rate, Clip2Short subtracts the audio when it can. Otherwise it uses the frame rate to pick a starting point. Exporting compresses the picture again, so the result may lose some detail.
 
@@ -41,17 +41,17 @@ Drag toward **Smaller file** to save space. If the slider reaches the amber rang
 
 For recordings longer than three minutes, Clip2Short starts with the last three minutes selected. Drag either edge to choose a different range. You can still export a longer selection.
 
-Scroll over the waveform to zoom around the pointer. Hold Shift and scroll to pan, or drag the bar above the time markers. **Zoom to selection** fills the timeline with the selected range. **Zoom out to full clip** shows the entire recording. Neither changes the export.
+Scroll over the waveform to zoom around the pointer. Hold Shift and scroll to pan, or drag the bar below the waveform. The button at the far right fills the timeline with the selected range. Press it again to show the entire recording. Zooming never changes the export.
 
 **Start** and **End** show tenths of a second. Select either field to see milliseconds. If you enter `0:22.350`, the field shows `0:22.4` until you select it again. **Length** accounts for pause cuts and shows extra digits when rounding could hide a difference from three minutes.
 
 Type seconds or a time such as `1:02:03.500` into **Start** or **End** and press Enter. Use Up or Down in either field to move one source frame. The player arrows step at the same rate. A lower frame rate preview can show the same image on adjacent steps. Export reads the original recording. You can also select a trim handle and press Left or Right. Hold Shift with Left or Right to move one second.
 
-Choose **Browse folder** to see a folder of recordings. **Show exports** includes the Shorts you saved there. Use **Older** and **Newer** to browse folders with more than 1,000 clips.
+Choose **Browse folder** on **Home** to see a folder of recordings. **Home** then shows its four newest clips. Choose **Show all** to open the whole folder, change it or go into its subfolders. **Show exports** includes the Shorts you saved there. Use **Older** and **Newer** to browse folders with more than 1,000 clips.
 
 ## Resume a draft
 
-Clip2Short saves edits on your PC even when you drop a recording into the editor or open it outside the library. Look for **Draft saved** beside the filename. Choose **Home** to return to **Recent drafts** and the full library. If a recording moved, select its draft, choose **Locate recording** and pick the original file. Exporting keeps the draft.
+Clip2Short saves edits on your PC even when you drop a recording into the editor or open it outside the library. Look for **Draft saved** beside the filename. Choose **Home** to find your **Recent drafts**. Once you choose a recordings folder, they move to the **Drafts** tab. Each draft shows a small picture from its recording. If a recording moved, select its draft, choose **Locate recording** and pick the original file. Exporting keeps the draft.
 
 Clip2Short matches moved recordings by file size, modification time and duration. If the original folder still exists, opening the moved recording can also restore its draft automatically. To discard saved edits, use the trash button beside the draft. The recording and exported videos stay on disk.
 

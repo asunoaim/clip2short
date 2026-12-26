@@ -1,5 +1,5 @@
 import { memo, useEffect, useRef, useState } from 'react'
-import { Pause, Play, Square, SkipBack, SkipForward, Volume1, Volume2, VolumeX, ZoomIn, ZoomOut } from 'lucide-react'
+import { Pause, Play, Square, SkipBack, SkipForward, FoldHorizontal, UnfoldHorizontal, Volume1, Volume2, VolumeX, ZoomIn, ZoomOut } from 'lucide-react'
 import type { SpeechRange, TrimRange } from '@shared/types'
 import { clamp } from '@shared/layout'
 import { outputDuration } from '@shared/pauses'
@@ -57,8 +57,7 @@ function PreviewVolume({ volume, onChange, onToggleMute }: PreviewVolumeProps) {
   const display = `${volume}%`
 
   return (
-    <div className="ml-3 flex items-center gap-2 text-[var(--text-secondary)]">
-      <span className="text-[12px]">Preview</span>
+    <div className="ml-2 flex items-center gap-2 text-[var(--text-secondary)]">
       <button
         type="button"
         aria-label={action}
@@ -68,7 +67,7 @@ function PreviewVolume({ volume, onChange, onToggleMute }: PreviewVolumeProps) {
       >
         <Icon aria-hidden="true" className="size-4" strokeWidth={1.5} />
       </button>
-      <div className="mr-1.5 w-20 xl:w-24" title="Preview volume only. Double-click to reset to 100%.">
+      <div className="mr-1.5 w-20 xl:w-24" title={`Preview volume ${display}. Export volume stays the same. Double-click to reset to 100%.`}>
         <SliderInput
           label="Preview volume"
           value={volume}
@@ -81,7 +80,6 @@ function PreviewVolume({ volume, onChange, onToggleMute }: PreviewVolumeProps) {
           onChange={onChange}
         />
       </div>
-      <span className="w-[4ch] text-right font-mono text-[12px] tabular-nums">{display}</span>
     </div>
   )
 }
@@ -109,6 +107,9 @@ export const TrimBar = memo(function TrimBar({
   const ticks = rulerTicks(view, width)
   const fractions = ticks.length > 1 && ticks[1] - ticks[0] < 0.999
   const ratesDiffer = previewFps && Math.round(previewFps) !== Math.round(fps)
+  const rateHint = ratesDiffer
+    ? `Source ${Math.round(fps)} fps · Preview ${Math.round(previewFps)} fps. Exports use the original recording.`
+    : undefined
   const stepHint = ratesDiffer ? ' The preview can repeat or skip frames.' : ''
   const percent = (sec: number) => 100 * position(view, sec)
   const visible = (pct: number) => clamp(pct, 0, 100)
@@ -325,14 +326,19 @@ export const TrimBar = memo(function TrimBar({
   // On a very short selection the hit areas move fully outside, so they never cover each other.
   const inset = ((endPct - startPct) * width) / 100 < 24 ? 6 : 0
   const initialPlayheadPct = percent(playbackClock.get())
+  const zoomedOut = view.span >= safeDur
+  const selectionView = timelineView(safeDur, trim.startSec, trim.endSec - trim.startSec)
+  const onSelection = Math.abs(view.start - selectionView.start) < 0.001 && Math.abs(view.span - selectionView.span) < 0.001
+  const fitLabel = onSelection ? 'Show full clip' : 'Zoom to selection'
+  const FitIcon = onSelection ? FoldHorizontal : UnfoldHorizontal
   const zoom = (factor: number) => {
     const ratio = position(view, playbackClock.get())
     setView(zoomAt(view, safeDur, ratio >= 0 && ratio <= 1 ? ratio : 0.5, factor))
   }
 
   return (
-    <footer className="flex shrink-0 flex-col gap-1 border-t border-[var(--border-hairline)] bg-[var(--surface-base)] px-4 py-2">
-      <div className="flex items-center justify-between">
+    <footer className="relative flex shrink-0 flex-col gap-1 border-t border-[var(--border-hairline)] bg-[var(--surface-base)] px-4 pb-3 pt-2">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <div className="flex items-center gap-1">
           <button
             type="button"
@@ -366,7 +372,7 @@ export const TrimBar = memo(function TrimBar({
             <SkipForward className="size-3.5" strokeWidth={1.5} />
           </button>
 
-          <span ref={timecodeRef} style={{ minWidth: `${trimTime(durationSec).length}ch` }} className="ml-2 text-right font-mono text-[13px] tabular-nums text-[var(--text-primary)]">
+          <span ref={timecodeRef} title={rateHint} style={{ minWidth: `${trimTime(durationSec).length}ch` }} className="ml-2 text-right font-mono text-[13px] tabular-nums text-[var(--text-primary)]">
             {isPlaying ? compactTime(playbackClock.get()) : trimTime(playbackClock.get())}
           </span>
           <span className="font-mono text-[12px] tabular-nums text-[var(--text-muted)]">
@@ -375,67 +381,42 @@ export const TrimBar = memo(function TrimBar({
           {previewVolume && <PreviewVolume {...previewVolume} />}
         </div>
 
-        {ratesDiffer && (
-          <span className="text-[12px] tabular-nums text-[var(--text-muted)]" title={'Step by source frame.' + stepHint}>
-            Source {Math.round(fps)} fps · Preview {Math.round(previewFps)} fps
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-[var(--text-secondary)]">
+          {(['start', 'end'] as const).map((edge) => (
+            <TrimTimeField
+              key={edge}
+              edge={edge}
+              seconds={edge === 'start' ? trim.startSec : trim.endSec}
+              onChange={(time) => changeEdge(edge, time)}
+              fps={fps}
+              trim={trim}
+              duration={durationSec}
+            />
+          ))}
+          <span className={cn('tabular-nums', overShortLimit && 'text-[var(--warning)]')}>
+            Length <strong className={cn('font-medium', !overShortLimit && 'text-[var(--text-primary)]')}>{timelineLength(clipLength)}</strong>
+            {!!trim.pauses?.cuts.length && ' after cuts'}
+            {overShortLimit && ' · Over 3 min'}
+            {showInitialTrim && ' · Last 3 minutes selected'}
           </span>
-        )}
-        <div className="flex items-center gap-2 text-[12px]">
-          {pauseControls(setSuggestions)}
         </div>
-      </div>
 
-      <div className="flex items-center gap-3 text-[12px] text-[var(--text-secondary)]">
-        {(['start', 'end'] as const).map((edge) => (
-          <TrimTimeField
-            key={edge}
-            edge={edge}
-            seconds={edge === 'start' ? trim.startSec : trim.endSec}
-            onChange={(time) => changeEdge(edge, time)}
-            fps={fps}
-            trim={trim}
-            duration={durationSec}
-          />
-        ))}
-        <span className={cn('shrink-0 tabular-nums', overShortLimit && 'text-[var(--warning)]')}>
-          Length <strong className={cn('font-medium', !overShortLimit && 'text-[var(--text-primary)]')}>{timelineLength(clipLength)}</strong>
-          {!!trim.pauses?.cuts.length && ' after cuts'}
-          {overShortLimit && ' · Over 3 min'}
-          {showInitialTrim && ' · Last 3 minutes selected'}
-        </span>
-        {view.span >= safeDur ? (
-          <div className="flex-1" />
-        ) : (
-          <input
-            type="range"
-            aria-label="Pan timeline"
-            aria-valuetext={trimTime(view.start)}
-            min={0}
-            max={safeDur - view.span}
-            step="any"
-            value={view.start}
-            className="timeline-pan mx-2 h-7 min-w-0 flex-1"
-            style={{ '--pan-width': `${(view.span / safeDur) * 100}%` } as React.CSSProperties}
-            title="Pan timeline or hold Shift and scroll over the waveform"
-            onChange={(e) => setView(timelineView(safeDur, Number(e.target.value), view.span))}
-          />
-        )}
-        <div className="flex items-center gap-1">
+        <div className="ml-auto flex items-center gap-1 text-[12px] text-[var(--text-secondary)]">
+          <div className="mr-1 flex items-center gap-2 text-[var(--text-primary)]">
+            {pauseControls(setSuggestions)}
+          </div>
           <button type="button" className={toolBtnClass} aria-label="Zoom out" title="Zoom out"
-            disabled={view.span >= safeDur} onClick={() => zoom(2)}>
+            disabled={zoomedOut} onClick={() => zoom(2)}>
             <ZoomOut className="size-4" strokeWidth={1.5} />
           </button>
           <button type="button" className={toolBtnClass} aria-label="Zoom in" title="Zoom in"
             disabled={view.span <= 0.5} onClick={() => zoom(0.5)}>
             <ZoomIn className="size-4" strokeWidth={1.5} />
           </button>
-          <button type="button" className={toolBtnClass}
-            onClick={() => setView(timelineView(safeDur, trim.startSec, trim.endSec - trim.startSec))}>
-            Zoom to selection
-          </button>
-          <button type="button" className={toolBtnClass} disabled={view.span >= safeDur}
-            onClick={() => setView(timelineView(safeDur, 0, safeDur))}>
-            Zoom out to full clip
+          <button type="button" className={toolBtnClass} aria-label={fitLabel} title={fitLabel}
+            disabled={onSelection && zoomedOut}
+            onClick={() => setView(onSelection ? timelineView(safeDur, 0, safeDur) : selectionView)}>
+            <FitIcon className="size-4" strokeWidth={1.5} />
           </button>
         </div>
       </div>
@@ -540,6 +521,21 @@ export const TrimBar = memo(function TrimBar({
         <HoverFrame trackRef={trackRef} proxyPath={proxyPath} proxyUrl={proxyUrl}
           durationSec={safeDur} aspect={sourceAspect} view={view} />
       </div>
+      {!zoomedOut && (
+        <input
+          type="range"
+          aria-label="Pan timeline"
+          aria-valuetext={trimTime(view.start)}
+          min={0}
+          max={safeDur - view.span}
+          step="any"
+          value={view.start}
+          className="timeline-pan absolute inset-x-[30px] bottom-0 h-3"
+          style={{ '--pan-width': `${(view.span / safeDur) * 100}%` } as React.CSSProperties}
+          title="Pan timeline or hold Shift and scroll over the waveform"
+          onChange={(e) => setView(timelineView(safeDur, Number(e.target.value), view.span))}
+        />
+      )}
     </footer>
   )
 })

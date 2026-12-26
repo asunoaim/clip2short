@@ -26,9 +26,6 @@ export function TrimTimeField({ edge, seconds, onChange, trim, duration, fps }: 
   return (
     <label className="relative flex items-center gap-1.5">
       {edge === 'start' ? 'Start' : 'End'}
-      <kbd className="rounded border border-[var(--border-strong)] px-1 text-[var(--text-secondary)]">
-        {edge === 'start' ? 'I' : 'O'}
-      </kbd>
       <input
         ref={input}
         type="text"
@@ -36,8 +33,8 @@ export function TrimTimeField({ edge, seconds, onChange, trim, duration, fps }: 
         aria-label={`Trim ${edge} time`}
         aria-invalid={!!error}
         aria-describedby={message ? id : undefined}
-        title="Enter seconds or h:mm:ss.sss. Up and Down move one source frame. Esc cancels."
-        className="h-7 w-[110px] rounded border border-[var(--border-strong)] bg-[var(--surface-backdrop)] px-1 text-center font-mono tabular-nums text-[var(--text-primary)] aria-invalid:border-[var(--warning)]"
+        title={`Press ${edge === 'start' ? 'I' : 'O'} to use the playhead. Enter seconds or h:mm:ss.sss. Up and Down move one source frame. Esc cancels.`}
+        className="h-7 w-[88px] rounded border border-[var(--border-strong)] bg-[var(--surface-backdrop)] px-1 text-center font-mono tabular-nums text-[var(--text-primary)] aria-invalid:border-[var(--warning)]"
         value={text ?? (focused ? trimTime(seconds) : compactTime(seconds))}
         onFocus={() => {
           cancel.current = false

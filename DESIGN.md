@@ -37,6 +37,16 @@ The [logo](assets/icon.svg) puts two brackets around a vertical video. Reuse tha
 
 Leave room inside a bracket so it never touches what it holds. The playhead must stay clear at the first and last frame. On footage, add a thin dark edge so pale blue stays visible. Draw a side handle only where that side can be dragged.
 
+In the library, put brackets around the picture under the pointer or keyboard focus. Mark the clip that is already open with a plain outline.
+
+## Tabs
+
+Underline the open tab that switches a whole side panel. Use a filled box for choices inside a panel, so the two levels stay distinct.
+
+## Home
+
+Keep the same Home with or without a recordings folder: the headline, **Open recording** and the example picture. Below them, show one row of either recordings or drafts. The whole folder has its own page. Home should fit the smallest window without scrolling.
+
 ## Typography
 
 Use the Segoe UI family. Give active values and frequent labels enough size and contrast to read quickly. Reserve muted text for secondary details. The timeline should be as easy to read as the rest of the editor.
@@ -56,7 +66,7 @@ Group controls with spacing and alignment. Use subtle dividers where groups need
 | Framing | Drag directly on the video. Offer center snapping, keyboard nudges and a temporary magnified view while adjusting an edge. A thin strip of stray gameplay should be easy to spot and remove. |
 | Camera suggestions | If a camera is detected, offer a quiet way to try Split. Keep the chosen layout until the creator accepts. |
 | Audio | Lead with recognizable names such as Mic, Game 1 and Game 2 when known. Keep volume and mute visible. Put less frequent track settings one step away. Distinguish listening volume from the exported mix. |
-| Timeline | Prioritize playback, start, end and finished length. Show the frame under the pointer. Move it with the pointer without easing, and animate only its fade. Keep frame stepping available. Show technical details such as preview frame rate when they help explain what the creator sees. |
+| Timeline | Prioritize playback, start, end and finished length. Show the frame under the pointer. Move it with the pointer without easing, and animate only its fade. Keep frame stepping available. Keep the controls in one row and let them wrap in a small window. Put technical details such as preview frame rate in tooltips. |
 | Captions | Suggest a position clear of the crosshair and camera. Adapt it to layout changes until the creator moves it manually. Preserve that placement afterward. |
 | Help | Put routine explanations behind a help control that works with mouse and keyboard. Keep warnings and important changes visible. Name the action and its consequence. |
 

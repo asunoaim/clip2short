@@ -4,14 +4,16 @@ import { MAX_LISTED_CLIPS, type LibraryClip, type LibraryThumb } from '@shared/l
 import { formatCompactDuration, formatFileSize } from '@shared/timecode'
 import { cn } from '@renderer/lib/cn'
 import { basename } from '@renderer/lib/editorKeys'
-import type { LibraryController } from '@renderer/lib/useLibrary'
+import { useThumbOnScreen, type LibraryController } from '@renderer/lib/useLibrary'
 
 interface LibraryPanelProps {
   library: LibraryController
   /** Path of the clip open in the editor */
   openPath: string | null
-  /** The rail is 160px wide; the start screen has the whole window */
-  variant: 'rail' | 'start'
+  /** The rail is 160px wide, `start` has the whole window and `latest` is one row on Home */
+  variant: 'rail' | 'start' | 'latest'
+  /** Leaves the whole folder and returns to Home */
+  onHome?: () => void
   disabled?: boolean
 }
 
@@ -28,6 +30,21 @@ const fullDate = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeS
 function formatDate(ms: number): string {
   const date = new Date(ms)
   return (date.getFullYear() === new Date().getFullYear() ? shortDate : yearDate).format(date)
+}
+
+/** Home shows this many clips or drafts in its one row */
+export const HOME_TILES = 4
+export const homeRow = '-mx-1 grid grid-cols-4 gap-3'
+
+/** Shortens the middle, so names that differ only at the end stay apart */
+export function TileName({ name }: { name: string }) {
+  const chars = Array.from(name)
+  return (
+    <span className="mt-1 flex w-full whitespace-pre text-[12px] text-[var(--text-primary)] group-focus-visible:hidden" aria-hidden="true">
+      <span className="truncate">{chars.slice(0, -9).join('')}</span>
+      <span className="shrink-0">{chars.slice(-9).join('')}</span>
+    </span>
+  )
 }
 
 /** Memoized: the panel re-renders with every crop drag and time update of the editor */
@@ -50,20 +67,7 @@ const ClipTile = memo(function ClipTile({
   useEffect(() => {
     if (open) ref.current?.scrollIntoView({ block: 'nearest' })
   }, [open])
-  const chars = Array.from(clip.name)
-  const tail = chars.slice(-9).join('')
-  useEffect(() => {
-    const el = ref.current
-    if (!el) return
-    const observer = new IntersectionObserver((entries) => {
-      onWantThumb(clip.key, entries[entries.length - 1].isIntersecting)
-    })
-    observer.observe(el)
-    return () => {
-      observer.disconnect()
-      onWantThumb(clip.key, false)
-    }
-  }, [clip.key, onWantThumb])
+  useThumbOnScreen(ref, clip.key, onWantThumb)
 
   return (
     <li ref={ref} className="min-w-0">
@@ -79,22 +83,19 @@ const ClipTile = memo(function ClipTile({
           'group flex w-full min-w-0 flex-col rounded-md focus-visible:-outline-offset-2 border p-1 text-left disabled:opacity-45',
           open
             ? 'border-[var(--accent)] bg-[var(--surface-raised)]'
-            : 'border-transparent hover:bg-[var(--surface-raised)]'
+            : 'border-transparent'
         )}
       >
-        <span className="relative block aspect-video w-full overflow-hidden rounded bg-[var(--surface-raised)]">
+        <span className={cn('relative block aspect-video w-full rounded-md bg-[var(--surface-raised)]', !open && 'bracket-tile')}>
           {thumb === null && <span className="grid h-full place-items-center text-[12px] text-[var(--warning)]">Can’t read preview</span>}
-          {thumb && <img src={thumb.image} alt="" draggable={false} className="size-full object-cover" />}
+          {thumb && <img src={thumb.image} alt="" draggable={false} className="size-full rounded-md object-cover" />}
           {thumb && thumb.durationSec > 0 && (
             <span className="absolute bottom-1 right-1 rounded bg-[var(--surface-base)] px-1 py-0.5 text-[12px] leading-none tabular-nums text-[var(--text-primary)]">
               {formatCompactDuration(thumb.durationSec)}
             </span>
           )}
         </span>
-        <span className="mt-1 flex w-full text-[12px] text-[var(--text-primary)] group-focus-visible:hidden" aria-hidden="true">
-          <span className="truncate">{chars.slice(0, -9).join('')}</span>
-          <span className="shrink-0">{tail}</span>
-        </span>
+        <TileName name={clip.name} />
         <span className="sr-only text-[12px] [overflow-wrap:anywhere] group-focus-visible:not-sr-only group-focus-visible:mt-1">{clip.name}</span>
         <span className="flex w-full items-center justify-between gap-2 text-[12px] text-[var(--text-muted)]">
           <span className="min-w-0 truncate tabular-nums">{formatDate(clip.mtimeMs)}</span>
@@ -109,14 +110,22 @@ const ClipTile = memo(function ClipTile({
   )
 })
 
-export function LibraryPanel({ library, openPath, variant, disabled = false }: LibraryPanelProps) {
+export function LibraryPanel({ library, openPath, variant, onHome, disabled = false }: LibraryPanelProps) {
   const { listing, loading, notice, thumbs, setVisible } = library
-  const start = variant === 'start'
+  const start = variant !== 'rail'
+  const latest = variant === 'latest'
 
   useEffect(() => {
     setVisible(true)
     return () => setVisible(false)
   }, [setVisible])
+
+  // The editor's list may be on an older page; Home always shows the newest clips
+  const { goToPage } = library
+  const older = latest && (listing.offset ?? 0) > 0
+  useEffect(() => {
+    if (older) goToPage(0)
+  }, [older, goToPage])
 
   if (!listing.folder) {
     return (
@@ -153,15 +162,75 @@ export function LibraryPanel({ library, openPath, variant, disabled = false }: L
         : `Show exports (${hiddenExports.toLocaleString()})`
       : null
 
-  return (
-    <div className="flex min-h-0 w-full flex-1 flex-col">
-      <div className="flex shrink-0 items-center gap-1">
-        {subpath.length > 0 && (
+  const folderList = folders.length > 0 && (
+    <ul
+      className={cn(
+        'mt-2 flex shrink-0 overflow-y-auto',
+        start ? 'max-h-24 flex-wrap gap-1.5' : 'max-h-32 flex-col'
+      )}
+    >
+      {folders.map((name) => (
+        <li key={name} className="min-w-0 max-w-full">
           <button
             type="button"
-            aria-label="Back to the folder above"
-            title="Back to the folder above"
-            onClick={() => library.openFolder(subpath.slice(0, -1))}
+            title={name}
+            onClick={() => library.openFolder([...subpath, name])}
+            className={cn(
+              'pressable flex w-full min-w-0 items-center gap-1.5 rounded text-[12px] text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]',
+              start ? 'h-7 max-w-60 border border-[var(--border-hairline)] px-2' : 'h-8 px-1'
+            )}
+          >
+            <Folder className="size-3.5 shrink-0" strokeWidth={1.5} />
+            <span className="truncate">{name}</span>
+          </button>
+        </li>
+      ))}
+    </ul>
+  )
+  const tile = (clip: LibraryClip) => (
+    <ClipTile
+      key={clip.key}
+      clip={clip}
+      thumb={thumbs.get(clip.key)}
+      open={openPath !== null && clip.path.toLowerCase() === openPath.toLowerCase()}
+      disabled={disabled}
+      onOpen={library.openClip}
+      onWantThumb={library.wantThumb}
+    />
+  )
+
+  if (latest) {
+    return (
+      <div className="text-[12px]">
+        {message && (
+          <p role="alert" className="mb-2 text-pretty text-[var(--warning)] [overflow-wrap:anywhere]">{message}</p>
+        )}
+        {error ? (
+          <button type="button" onClick={library.pickFolder} className={textButton}>Change folder</button>
+        ) : clips.length > 0 ? (
+          <ul className={homeRow}>{clips.slice(0, HOME_TILES).map(tile)}</ul>
+        ) : (
+          <>
+            <p className="text-pretty text-[var(--text-muted)]">
+              {loading ? 'Reading folder…' : folders.length > 0 ? 'Choose a folder to see its clips.' : 'No clips in this folder'}
+            </p>
+            {folderList}
+          </>
+        )}
+      </div>
+    )
+  }
+
+  return (
+    <div className="flex min-h-0 w-full flex-1 flex-col">
+      <div className={cn('flex shrink-0 items-center', start ? 'gap-2' : 'gap-1')}>
+        {(subpath.length > 0 || onHome) && (
+          <button
+            type="button"
+            autoFocus={onHome !== undefined}
+            aria-label={subpath.length > 0 ? 'Back to the folder above' : 'Back to Home'}
+            title={subpath.length > 0 ? 'Back to the folder above' : 'Back to Home'}
+            onClick={() => (subpath.length > 0 ? library.openFolder(subpath.slice(0, -1)) : onHome?.())}
             className={cn(iconButton, '-ml-1')}
           >
             <ArrowLeft className="size-3.5" strokeWidth={1.5} />
@@ -171,7 +240,7 @@ export function LibraryPanel({ library, openPath, variant, disabled = false }: L
           title={[listing.folder, ...subpath].join('\\')}
           className={cn(
             'min-w-0 truncate font-medium text-[var(--text-primary)]',
-            start ? 'text-[13px]' : 'text-[12px]'
+            start ? 'text-[15px] font-semibold' : 'text-[12px]'
           )}
         >
           {here}
@@ -237,31 +306,7 @@ export function LibraryPanel({ library, openPath, variant, disabled = false }: L
         </button>
       )}
 
-      {folders.length > 0 && (
-        <ul
-          className={cn(
-            'mt-2 flex shrink-0 overflow-y-auto',
-            start ? 'max-h-24 flex-wrap gap-1.5' : 'max-h-32 flex-col'
-          )}
-        >
-          {folders.map((name) => (
-            <li key={name} className="min-w-0 max-w-full">
-              <button
-                type="button"
-                title={name}
-                onClick={() => library.openFolder([...subpath, name])}
-                className={cn(
-                  'pressable flex w-full min-w-0 items-center gap-1.5 rounded text-[12px] text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]',
-                  start ? 'h-7 max-w-60 border border-[var(--border-hairline)] px-2' : 'h-8 px-1'
-                )}
-              >
-                <Folder className="size-3.5 shrink-0" strokeWidth={1.5} />
-                <span className="truncate">{name}</span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
+      {folderList}
 
       <div key={JSON.stringify([listing.folder, subpath, page])} className="-mx-1 mt-2 min-h-0 flex-1 overflow-y-auto overflow-x-hidden [scrollbar-width:thin]">
         {clips.length === 0 ? (
@@ -274,20 +319,10 @@ export function LibraryPanel({ library, openPath, variant, disabled = false }: L
           <ul
             className={cn(
               'grid',
-              start ? 'grid-cols-[repeat(auto-fill,minmax(176px,1fr))] gap-2' : 'grid-cols-1 gap-1'
+              start ? 'grid-cols-[repeat(auto-fill,minmax(200px,1fr))] gap-x-2 gap-y-3' : 'grid-cols-1 gap-1'
             )}
           >
-            {clips.map((clip) => (
-              <ClipTile
-                key={clip.key}
-                clip={clip}
-                thumb={thumbs.get(clip.key)}
-                open={openPath !== null && clip.path.toLowerCase() === openPath.toLowerCase()}
-                disabled={disabled}
-                onOpen={library.openClip}
-                onWantThumb={library.wantThumb}
-              />
-            ))}
+            {clips.map(tile)}
           </ul>
         )}
       </div>

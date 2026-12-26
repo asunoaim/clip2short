@@ -354,7 +354,7 @@ export const VerticalPreview = memo(function VerticalPreview({
         expanded ? 'absolute right-4 top-3 max-w-48 flex-col items-end gap-2' : 'preview-toolbar gap-1'
       )}>
         <span title="1080×1920" className={expanded ? 'tabular-nums text-[var(--text-muted)]' : 'min-w-0 truncate'}>
-          {expanded ? 'Clean preview · 1080×1920' : <>9:16<span className="@max-[240px]:hidden"> Preview</span></>}
+          {expanded ? 'Clean preview · 1080×1920' : <>Vertical<span className="@max-[240px]:hidden"> preview</span></>}
         </span>
         <div className="flex shrink-0 items-center gap-1">
           {!expanded && <select

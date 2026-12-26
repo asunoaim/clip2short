@@ -4,6 +4,7 @@ import { Bookmark, Plus, Trash2 } from 'lucide-react'
 import type { LayoutMode, SavedPreset } from '@shared/types'
 import { fillDescription, layoutNames } from '../lib/layoutLabels'
 import { navigateOptions } from '../lib/editorKeys'
+import { panelTab, panelTabs } from './StatusPrimitives'
 import { useInlineHelp } from './useInlineHelp'
 import { cn } from '@renderer/lib/cn'
 
@@ -105,7 +106,7 @@ export const LayoutRail = memo(function LayoutRail({
         role="tablist"
         aria-label="Left panel"
         onKeyDown={navigateOptions}
-        className="mb-1 grid h-8 shrink-0 grid-cols-2 rounded-md border border-[var(--border-hairline)] bg-[var(--surface-backdrop)] p-0.5"
+        className={cn(panelTabs, 'mb-1 grid-cols-2')}
       >
         {(['layout', 'library'] as const).map((id) => (
           <button
@@ -115,12 +116,7 @@ export const LayoutRail = memo(function LayoutRail({
             tabIndex={tab === id ? 0 : -1}
             aria-selected={tab === id}
             onClick={() => setTab(id)}
-            className={cn(
-              'flex items-center justify-center gap-1 rounded text-[12px] font-medium transition-colors',
-              tab === id
-                ? 'bg-[var(--accent)]/20 text-[var(--text-primary)]'
-                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-            )}
+            className={panelTab}
           >
             {id === 'layout' ? 'Layout' : 'Library'}
           </button>
@@ -140,6 +136,7 @@ export const LayoutRail = memo(function LayoutRail({
                   role="radio"
                   tabIndex={active ? 0 : -1}
                   aria-checked={active}
+                  title={active ? undefined : descriptions[mode]}
                   onClick={() => onSelectMode(mode)}
                   className={cn(
                     'pressable flex items-center gap-1.5 rounded border border-transparent py-1.5 pl-2.5 pr-1.5 text-left font-medium',
@@ -151,7 +148,7 @@ export const LayoutRail = memo(function LayoutRail({
                   <ModeGlyph mode={mode} active={active} wideCam={wideCam} />
                   <div className="min-w-0">
                     <div className="truncate text-[13px]">{layoutNames[mode]}</div>
-                    <div className="truncate text-[12px] font-normal text-[var(--text-muted)]">{descriptions[mode]}</div>
+                    {active && <div className="truncate text-[12px] font-normal text-[var(--text-muted)]">{descriptions[mode]}</div>}
                   </div>
                 </button>
               )

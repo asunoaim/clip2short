@@ -1307,11 +1307,12 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
     })
   }, [closeGuardFileName, hasEditsSinceExport, isExportRunning, isSavingDraft, sessionKey, updateBlocked])
 
-  const renderLibrary = (variant: 'rail' | 'start'): React.ReactNode => (
+  const renderLibrary = (variant: 'rail' | 'start' | 'latest', onHome?: () => void): React.ReactNode => (
     <LibraryPanel
       library={library}
       openPath={clip?.metadata.filePath ?? null}
       variant={variant}
+      onHome={onHome}
       disabled={!engineReady || importProgress !== null || exportProgress !== null}
     />
   )
@@ -2196,7 +2197,8 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
               void refreshCapabilities()
             }}
             isRetryingEngineCheck={isCheckingEngine}
-            libraryPanel={renderLibrary('start')}
+            library={library}
+            renderLibrary={renderLibrary}
             hasLibrary={library.listing.folder !== null}
           />
         ) : (

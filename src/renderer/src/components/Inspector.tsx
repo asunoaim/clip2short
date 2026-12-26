@@ -21,7 +21,7 @@ import { navigateOptions } from '../lib/editorKeys'
 import { cn } from '@renderer/lib/cn'
 import { HairlineSlider, SliderInput } from './HairlineSlider'
 import { useInlineHelp } from './useInlineHelp'
-import { optionPill } from './StatusPrimitives'
+import { optionPill, panelTab, panelTabs } from './StatusPrimitives'
 
 export type InspectorTab = 'layout' | 'captions' | 'export'
 /** 'same': the search found the box that is already framed */
@@ -230,12 +230,6 @@ function TrackOptions({ name, title, audioIndex, solo, onSoloTrack, isCaptionSou
   )
 }
 
-const inspectorTab = cn(
-  'flex flex-col items-center justify-center gap-px rounded whitespace-nowrap text-[12px] leading-none font-medium',
-  'text-[var(--text-secondary)] hover:text-[var(--text-primary)]',
-  'aria-selected:bg-[var(--accent)]/20 aria-selected:text-[var(--text-primary)]'
-)
-
 export const Inspector = memo(function Inspector({
   activeTab, onSelectTab, captionsPanel, captionTabStatus,
   layout, metadata, trackNames, audioMix, initialMix, soloTrack, onSoloTrack,
@@ -268,9 +262,16 @@ export const Inspector = memo(function Inspector({
     )
 
   const { fps: sourceFps, audioTracks } = metadata
+  const audioHelp = useInlineHelp('Audio mix', [
+    'Volume and mute affect the export.',
+    mixNeedsLimiter(audioMix) && 'If this mix gets too loud, Clip2Short turns down the peaks so they don’t crackle.',
+    initialMix?.some((m) => !m.enabled) ? 'The starting mix uses the combined track to avoid echo.'
+      : initialMix?.some((m) => m.gain === 0.63) && 'Game starts at 63% so speech is easier to hear.'
+  ].filter(Boolean).join(' '))
   const { qualityRatio } = exportSettings
   const frameRates = exportFrameRates(sourceFps)
-  const frameRate = useInlineHelp('Frame rate', frameRateHint(sourceFps, frameRates.includes(120)))
+  const frameRate = useInlineHelp('Frame rate', frameRateHint(sourceFps, frameRates.includes(120)) +
+    ' This only changes the exported video. The preview inside the app may run at 30 fps to stay smooth.')
   const folder = useInlineHelp('Export folder',
     'Choose a folder for future exports. If a filename already exists, Clip2Short adds a number to keep both videos.')
 
@@ -280,7 +281,7 @@ export const Inspector = memo(function Inspector({
         role="tablist"
         aria-label="Inspector sections"
         onKeyDown={navigateOptions}
-        className="mb-3 grid h-8 shrink-0 grid-cols-3 rounded-md border border-[var(--border-hairline)] bg-[var(--surface-backdrop)] p-0.5"
+        className={cn(panelTabs, 'mb-3 grid-cols-3')}
       >
         {(
           [
@@ -297,7 +298,7 @@ export const Inspector = memo(function Inspector({
             aria-selected={activeTab === id}
             title={id === 'captions' && showCaptionPartial ? 'Trim extends past transcribed captions' : undefined}
             onClick={() => onSelectTab(id)}
-            className={inspectorTab}
+            className={panelTab}
           >
             {id === 'captions' ? (
               <>
@@ -337,15 +338,15 @@ export const Inspector = memo(function Inspector({
                   Reset
                 </button>
               )}
-              <button
-                type="button"
-                disabled={preparing || facecamStatus === 'searching'}
-                onClick={onFindFacecam}
-                className={subtleButton}
-              >
-                {facecamStatus === 'searching' ? 'Searching…' : 'Find cam'}
-              </button>
             </div>
+            <button
+              type="button"
+              disabled={preparing || facecamStatus === 'searching'}
+              onClick={onFindFacecam}
+              className="pressable mt-2 flex h-8 w-full items-center justify-center rounded border border-[var(--border-strong)] bg-[var(--surface-raised)] text-[13px] font-medium text-[var(--text-primary)] hover:bg-[var(--surface-hover)] disabled:pointer-events-none disabled:opacity-45"
+            >
+              {facecamStatus === 'searching' ? 'Searching…' : 'Find camera'}
+            </button>
             <div
               role="status"
               className="mt-1 flex min-h-6 items-center justify-between gap-2 text-[12px] text-[var(--text-muted)] empty:hidden"
@@ -526,7 +527,10 @@ export const Inspector = memo(function Inspector({
 
           <section className="border-t border-[var(--border-hairline)] pt-3">
             <div className="flex items-center justify-between">
-              <h2 className="text-[13px] font-semibold">Audio mix</h2>
+              <div className="flex items-center gap-1">
+                <h2 className="text-[13px] font-semibold">Audio mix</h2>
+                {audioTracks.length > 0 && audioHelp.button}
+              </div>
               <span className="text-[12px] tabular-nums text-[var(--text-muted)]">
                 {soloTrack !== null ? (
                   <button type="button" className={smallButton} onClick={() => onSoloTrack?.(null)}>
@@ -538,17 +542,7 @@ export const Inspector = memo(function Inspector({
               </span>
             </div>
 
-            {audioTracks.length > 0 && (
-              <div className="mt-1 text-[12px] text-[var(--text-muted)]">
-                <p>Volume and mute affect the export.</p>
-                {mixNeedsLimiter(audioMix) && <p>If this mix gets too loud, Clip2Short turns down the peaks so they don’t crackle.</p>}
-                {initialMix?.some((m) => !m.enabled) ? (
-                  <p>The starting mix uses the combined track to avoid echo.</p>
-                ) : initialMix?.some((m) => m.gain === 0.63) ? (
-                  <p>Game starts at 63% so speech is easier to hear.</p>
-                ) : null}
-              </div>
-            )}
+            {audioTracks.length > 0 && audioHelp.description}
             {soloTrack !== null && (
               <p role="status" className="mt-1 text-[12px] text-[var(--text-secondary)]">
                 {trackNames[soloTrack]} solo · Export uses the full mix.

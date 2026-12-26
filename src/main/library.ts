@@ -351,19 +351,21 @@ export class Library {
 
   /** 'later' when asking again after the next read can help; null when there is no picture. */
   async thumb(key: string, jobId: string): Promise<LibraryThumb | 'later' | null> {
-    const clip = isClipKey(key) ? this.listed.get(key) : undefined
-    if (!clip) return 'later'
+    if (!isClipKey(key)) return 'later'
+    const draft = this.file.clips[key]
+    const path = this.listed.get(key)?.path ?? (draft?.edited ? draft.path : undefined)
+    if (!path) return 'later'
     const cached = await this.thumbnails.lookup(key)
     if (cached) return cached
     try {
-      const st = await stat(clip.path)
-      if (clipKey(clip.path, st.size, st.mtimeMs) !== key) return 'later'
+      const st = await stat(path)
+      if (clipKey(path, st.size, st.mtimeMs) !== key) return 'later'
       // Cloud-only files hold no data on disk, and reading them would download them
       const cloudOnly = st.size > 0 && st.blocks === 0
       if (cloudOnly) return null
       if (Math.abs(Date.now() - st.mtimeMs) < RECENT_MS) return 'later'
       this.runningThumbs.add(jobId)
-      const made = await this.opts.makeThumb(clip.path, jobId).finally(() => {
+      const made = await this.opts.makeThumb(path, jobId).finally(() => {
         this.runningThumbs.delete(jobId)
       })
       return await this.thumbnails.store(key, made.durationSec, made.jpeg)
