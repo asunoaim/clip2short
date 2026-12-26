@@ -50,6 +50,7 @@ import {
 import { ShortcutReference } from './components/ShortcutReference'
 import { TitleBar } from './components/TitleBar'
 import { DropZone } from './components/DropZone'
+import { cn } from './lib/cn'
 import { cameraAction } from './lib/cameraAction'
 import { LayoutRail } from './components/LayoutRail'
 import { CropCanvas } from './components/CropCanvas'
@@ -61,7 +62,7 @@ import { ExportToast } from './components/ExportToast'
 import { CamPreviewBox } from './components/CamPreviewBox'
 import { HudPreviewBoxes } from './components/HudPreviewBoxes'
 import { LibraryPanel } from './components/LibraryPanel'
-import { ChoiceToast, DismissButton, JobProgressBar } from './components/StatusPrimitives'
+import { ChoiceToast, DismissButton, JobProgressBar, primaryButton, textLink } from './components/StatusPrimitives'
 import {
   basename,
   blurActive,
@@ -978,7 +979,7 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
       setTranscribeError(null)
       setExportResult(null)
       setExportError(null)
-      setImportProgress({ jobId, kind: 'import', stage: 'Inspecting clip…', percent: 5, etaSec: null })
+      setImportProgress({ jobId, kind: 'import', stage: 'Inspecting recording…', percent: 5, etaSec: null })
 
       const initialize = async (imported: ImportedClip, image: HTMLImageElement | null) => {
         const libraryClip = await window.clip2short
@@ -2003,7 +2004,7 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
                 </Dialog.Description>
                 <div className="mt-4 flex justify-end gap-2">
                   <Dialog.Close className="h-8 rounded px-2 hover:bg-[var(--surface-hover)]">Keep edits</Dialog.Close>
-                  <button type="button" className="h-8 rounded border border-[var(--border-strong)] bg-[var(--surface-raised)] px-3 font-medium hover:bg-[var(--surface-hover)]"
+                  <button type="button" className={cn(primaryButton, 'h-8 rounded px-3')}
                     onClick={() => { setReplacement(null); retranscribe(replacement) }}>
                     Replace captions
                   </button>
@@ -2270,14 +2271,14 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
                     {importError && !importProgress && (
                       <div role="alert" className="pointer-events-auto flex w-full max-w-80 items-start justify-between gap-2 rounded-lg border border-[var(--border-strong)] bg-[var(--surface-raised)] p-3 shadow-lg">
                         <div className="min-w-0">
-                          <div className="text-[13px] font-medium text-[var(--danger)]">Could not open clip</div>
+                          <div className="text-[13px] font-medium text-[var(--danger)]">Could not open recording</div>
                           <p className="mt-0.5 max-h-28 overflow-y-auto text-pretty text-[12px] text-[var(--text-secondary)] [overflow-wrap:anywhere]">
                             {importError.message}
                           </p>
-                          <div className="mt-2 flex gap-3 text-[12px]">
-                            <button onClick={() => requestImportFile(importError.path)}>Try again</button>
-                            <button onClick={handleOpenDialog}>Choose another clip</button>
-                            <button onClick={() => window.clip2short.openErrorLog()}>Open log</button>
+                          <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[12px]">
+                            <button className={textLink} onClick={() => requestImportFile(importError.path)}>Try again</button>
+                            <button className={textLink} onClick={handleOpenDialog}>Choose another recording</button>
+                            <button className={textLink} onClick={() => window.clip2short.openErrorLog()}>Open log</button>
                           </div>
                         </div>
                         <DismissButton label="Dismiss import error" onClick={() => setImportError(null)} />
@@ -2297,11 +2298,11 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
                     {pendingOpenClipPath && (
                       <div
                         role="alertdialog"
-                        aria-label="Open another clip?"
+                        aria-label="Open another recording?"
                         className="pointer-events-auto w-full max-w-80 rounded-lg border border-[var(--border-strong)] bg-[var(--surface-raised)] p-3 shadow-lg"
                       >
                         <ChoiceToast
-                          title="Open another clip?"
+                          title="Open another recording?"
                           description={
                             <>
                               Current edits to{' '}
@@ -2310,10 +2311,10 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
                               <span className="text-[var(--text-primary)] [overflow-wrap:anywhere]">{pendingFileName}</span>.
                             </>
                           }
-                          dismissLabel="Keep current clip"
+                          dismissLabel="Keep current recording"
                           onDismiss={() => setPendingOpenClipPath(null)}
                           primaryAction={{
-                            label: 'Open new clip',
+                            label: 'Open new recording',
                             onClick: () => {
                               const target = pendingOpenClipPath
                               setPendingOpenClipPath(null)
@@ -2569,7 +2570,7 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
             <div className="flex flex-col items-center rounded-xl border border-dashed border-[var(--accent)] bg-[var(--surface-base)] px-8 py-6 text-center">
               <Film className="size-6 text-[var(--accent)]" strokeWidth={1.5} />
               <div className="mt-2 text-[15px] font-medium text-[var(--text-primary)]">
-                Drop clip to open
+                Drop recording to open
               </div>
               <p className="mt-1 text-[12px] text-[var(--text-secondary)]">
                 Replaces the current session

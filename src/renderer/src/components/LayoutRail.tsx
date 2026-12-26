@@ -4,7 +4,7 @@ import { Bookmark, Plus, Trash2 } from 'lucide-react'
 import type { LayoutMode, SavedPreset } from '@shared/types'
 import { fillDescription, layoutNames } from '../lib/layoutLabels'
 import { navigateOptions } from '../lib/editorKeys'
-import { panelTab, panelTabs } from './StatusPrimitives'
+import { panelTab, panelTabs, primaryButton } from './StatusPrimitives'
 import { useInlineHelp } from './useInlineHelp'
 import { cn } from '@renderer/lib/cn'
 
@@ -68,10 +68,10 @@ export const LayoutRail = memo(function LayoutRail({
   const savingPreset = useRef(false)
 
   const presetHelp = useInlineHelp('Save preset',
-    'Reuse this layout, crops, cutouts and caption style on other clips.')
+    'Reuse this layout, crops, cutouts and caption style on other recordings.')
 
   const descriptions = {
-    split: 'Cam on top', pip: 'Over game', 'wide-blur': wideCam ? 'Cam on' : 'Cam off',
+    split: 'Camera on top', pip: 'Over game', 'wide-blur': wideCam ? 'Camera on' : 'Camera off',
     blur: 'Whole video', full: fillDescription(sourceAspect)
   }
 
@@ -118,7 +118,7 @@ export const LayoutRail = memo(function LayoutRail({
             onClick={() => setTab(id)}
             className={panelTab}
           >
-            {id === 'layout' ? 'Layout' : 'Library'}
+            {id === 'layout' ? 'Layout' : 'Recordings'}
           </button>
         ))}
       </div>
@@ -192,7 +192,7 @@ export const LayoutRail = memo(function LayoutRail({
               <div className="flex gap-1">
                 <button
                   type="submit"
-                  className="pressable flex-1 rounded bg-[var(--surface-raised)] py-1 text-[12px] font-medium text-[var(--text-primary)] hover:bg-[var(--surface-hover)]"
+                  className={cn(primaryButton, 'flex-1 rounded py-1 text-[12px]')}
                 >
                   Save
                 </button>

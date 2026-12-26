@@ -213,7 +213,7 @@ export function HoverFrame({ trackRef, proxyPath, proxyUrl, durationSec, aspect,
   return (
     <div ref={popupRef} aria-hidden="true" data-shown="false" className="hover-frame">
       <canvas ref={canvasRef} width={width * 2} height={height * 2} style={{ width, height }} className="block rounded" />
-      <div ref={timeRef} className="pt-0.5 text-center font-mono text-[12px] tabular-nums text-[var(--text-primary)]" />
+      <div ref={timeRef} className="pt-0.5 text-center text-[12px] tabular-nums text-[var(--text-primary)]" />
     </div>
   )
 }

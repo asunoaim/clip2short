@@ -4,6 +4,13 @@ import type { JobProgress } from '@shared/types'
 import { cn } from '@renderer/lib/cn'
 import { clampPercent } from '@renderer/lib/editorKeys'
 
+/** The one main action of a popup or panel. Add size and shape where it is used. */
+export const primaryButton =
+  'pressable bg-[var(--accent)] font-medium text-[var(--accent-foreground)] hover:bg-[var(--accent-hover)] disabled:opacity-45'
+
+/** An action that looks like text */
+export const textLink = 'text-[var(--accent)] hover:underline'
+
 export function optionPill(active: boolean, extra?: string): string {
   return cn(
     active
@@ -135,7 +142,7 @@ export function ChoiceToast({
               type="button"
               onClick={primaryAction.onClick}
               className={cn(
-                'pressable inline-flex h-7 flex-1 items-center justify-center rounded border border-[var(--border-strong)] bg-[var(--surface-base)] px-2 text-[12px] font-medium text-[var(--text-primary)] hover:bg-[var(--surface-hover)]',
+                primaryButton, 'inline-flex h-7 flex-1 items-center justify-center rounded px-2 text-[12px]',
                 primaryAction.className
               )}
             >

@@ -329,7 +329,7 @@ export const TrimBar = memo(function TrimBar({
   const zoomedOut = view.span >= safeDur
   const selectionView = timelineView(safeDur, trim.startSec, trim.endSec - trim.startSec)
   const onSelection = Math.abs(view.start - selectionView.start) < 0.001 && Math.abs(view.span - selectionView.span) < 0.001
-  const fitLabel = onSelection ? 'Show full clip' : 'Zoom to selection'
+  const fitLabel = onSelection ? 'Show full recording' : 'Zoom to selection'
   const FitIcon = onSelection ? FoldHorizontal : UnfoldHorizontal
   const zoom = (factor: number) => {
     const ratio = position(view, playbackClock.get())
@@ -372,10 +372,10 @@ export const TrimBar = memo(function TrimBar({
             <SkipForward className="size-3.5" strokeWidth={1.5} />
           </button>
 
-          <span ref={timecodeRef} title={rateHint} style={{ minWidth: `${trimTime(durationSec).length}ch` }} className="ml-2 text-right font-mono text-[13px] tabular-nums text-[var(--text-primary)]">
+          <span ref={timecodeRef} title={rateHint} style={{ minWidth: `${trimTime(durationSec).length}ch` }} className="ml-2 text-right text-[13px] tabular-nums text-[var(--text-primary)]">
             {isPlaying ? compactTime(playbackClock.get()) : trimTime(playbackClock.get())}
           </span>
-          <span className="font-mono text-[12px] tabular-nums text-[var(--text-muted)]">
+          <span className="text-[12px] tabular-nums text-[var(--text-muted)]">
             / {compactTime(durationSec)}
           </span>
           {previewVolume && <PreviewVolume {...previewVolume} />}
@@ -430,7 +430,7 @@ export const TrimBar = memo(function TrimBar({
         onPointerCancel={handlePointerUp}
         className="relative mx-3.5 mt-5 h-11 cursor-pointer"
       >
-        <div aria-hidden="true" className="absolute -top-5 h-5 w-full overflow-hidden font-mono text-[12px] tabular-nums text-[var(--text-secondary)]">
+        <div aria-hidden="true" className="absolute -top-5 h-5 w-full overflow-hidden text-[12px] tabular-nums text-[var(--text-secondary)]">
           {ticks.map((time) => (
             <span key={time} style={{ left: `${percent(time)}%` }}
               className="absolute bottom-0 whitespace-nowrap border-l border-[var(--border-strong)] pl-1">
@@ -450,7 +450,7 @@ export const TrimBar = memo(function TrimBar({
                 'pointer-events-none absolute inset-y-0 border-x-2',
                 suggestions
                   ? 'border-dashed border-[var(--warning)] bg-[var(--warning)]/20'
-                  : 'border-[var(--accent)] bg-[repeating-linear-gradient(135deg,#090b0dee_0_4px,color-mix(in_oklab,var(--accent)_32%,#090b0d)_4px_7px)]'
+                  : 'border-[var(--text-muted)] bg-[repeating-linear-gradient(135deg,#090b0dee_0_4px,color-mix(in_oklab,var(--text-muted)_40%,#090b0d)_4px_7px)]'
               )}
               style={{ left: `${percent(cut.startSec)}%`, width: `${((cut.endSec - cut.startSec) / view.span) * 100}%` }}
             />

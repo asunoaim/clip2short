@@ -1,6 +1,8 @@
 import { Popover } from '@base-ui/react/popover'
 import { RefreshCw } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
+import { cn } from '@renderer/lib/cn'
+import { primaryButton } from './StatusPrimitives'
 
 type Result = Awaited<ReturnType<typeof window.clip2short.checkForUpdates>>
 
@@ -31,6 +33,7 @@ export function UpdateButton({ compact, blocked: blockReason }: { compact: boole
   const [result, setResult] = useState<Result | 'checking' | 'failed'>('checking')
   const [progress, setProgress] = useState<number | null>(null)
   const [error, setError] = useState('')
+  const [found, setFound] = useState(false)
 
   const [retryAt, setRetryAt] = useState<number | null>(null)
   useEffect(() => {
@@ -107,8 +110,11 @@ export function UpdateButton({ compact, blocked: blockReason }: { compact: boole
   }
 
   const available = typeof result === 'object' ? result.update : null
+  // Without an update there is nothing to do here. Once found, the button stays while a new check runs.
+  if (available && !found) setFound(true)
+  if (!found) return null
   const label = progress !== null ? `Updating ${progress}%`
-    : available ? 'Update available' : 'Check for updates'
+    : 'Update available'
   const action = 'h-7 rounded border border-[var(--border-strong)] px-2 hover:bg-[var(--surface-hover)]'
   return (
     <Popover.Root open={open} onOpenChange={(next) => {
@@ -123,7 +129,7 @@ export function UpdateButton({ compact, blocked: blockReason }: { compact: boole
       >
         <RefreshCw aria-hidden="true" className="size-4" strokeWidth={1.5} />
         <span className={compact ? 'hidden xl:inline' : 'tabular-nums'}>{label}</span>
-        {compact && available && (
+        {compact && (
           <span className="tabular-nums xl:hidden">{progress !== null ? progress + '%' : 'Update'}</span>
         )}
       </Popover.Trigger>
@@ -155,7 +161,7 @@ export function UpdateButton({ compact, blocked: blockReason }: { compact: boole
                 </button>
                 <div className="flex items-center gap-2">
                   {error ? <button className={action} onClick={check}>Check again</button>
-                    : result.canInstall && !blockReason && <button className={action} onClick={install}>Update and restart</button>}
+                    : result.canInstall && !blockReason && <button className={cn(primaryButton, 'h-7 rounded px-2')} onClick={install}>Update and restart</button>}
                   <Popover.Close className={action} onClick={() => remember(laterKey, result.update!)}>Later</Popover.Close>
                 </div>
                 {error && <p role="alert">{error}</p>}

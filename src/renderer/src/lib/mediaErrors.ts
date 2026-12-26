@@ -10,7 +10,7 @@ export function importProblem(message: string): string {
   if (/ffmpeg.*(missing|not found|not installed)|media engine exited/i.test(message)) {
     return 'The video tools could not start. Restart Clip2Short and try again.'
   }
-  return 'The recording may be incomplete or still saving. Wait and try again, or choose another clip.'
+  return 'The recording may be incomplete or still saving. Wait and try again, or choose another recording.'
 }
 
 export function exportProblem(message: string): string {

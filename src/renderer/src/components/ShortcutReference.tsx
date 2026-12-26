@@ -42,7 +42,7 @@ const groups = [
   {
     title: 'Files and edits',
     rows: [
-      ['Open clip', 'Ctrl + O'],
+      ['Open recording', 'Ctrl + O'],
       ['Undo', 'Ctrl + Z'],
       ['Redo', 'Ctrl + Shift + Z'],
       ['Export Short', 'Ctrl + E'],

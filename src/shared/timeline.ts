@@ -69,7 +69,7 @@ export function trimError(time: number | null, edge: Edge, trim: TrimRange, dura
   if (time === null) return 'Enter seconds or a time like 1:02.500.'
   if (time < 0 || time > duration) return 'Choose a time from 0 to ' + trimTime(duration) + '.'
   if (moveEdge(trim, edge, time, duration)[edge === 'start' ? 'startSec' : 'endSec'] !== time) {
-    return duration < 0.5 ? 'This clip is too short to trim.' : 'Leave at least 0.5 seconds between Start and End.'
+    return duration < 0.5 ? 'This recording is too short to trim.' : 'Leave at least 0.5 seconds between Start and End.'
   }
   return null
 }

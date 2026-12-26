@@ -28,7 +28,7 @@ export function framingHelp({ mode, gameplayRect, wideBlurShowCam }: LayoutConfi
   if (mode === 'pip') return `${boxes} ${placement} ${duration}`
 
   const camera = wideBlurShowCam === false
-    ? 'Turn on Show cam to add a camera.'
+    ? 'Turn on Show camera to add a camera.'
     : `Frame the camera with the pink box on the original video. ${placement}`
   return `Adjust Gameplay Height to change how much space the game fills. ${camera} ${duration}`
 }

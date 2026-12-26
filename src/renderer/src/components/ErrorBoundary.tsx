@@ -56,7 +56,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
               className="pressable inline-flex h-8 flex-1 items-center justify-center gap-1.5 rounded-md border border-[var(--border-strong)] bg-[var(--surface-raised)] px-3 text-[13px] font-medium text-[var(--text-primary)] hover:bg-[var(--surface-hover)]"
             >
               <RotateCcw className="size-3.5" strokeWidth={1.5} />
-              <span>Reload App</span>
+              <span>Reload app</span>
             </button>
             <button
               type="button"
@@ -66,7 +66,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
               className="pressable inline-flex h-8 items-center justify-center gap-1.5 rounded-md border border-[var(--border-hairline)] bg-transparent px-3 text-[13px] text-[var(--text-secondary)] hover:bg-[var(--surface-raised)] hover:text-[var(--text-primary)]"
             >
               <FileText className="size-3.5" strokeWidth={1.5} />
-              <span>Open Error Log</span>
+              <span>Open error log</span>
             </button>
           </div>
         </div>

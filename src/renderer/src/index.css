@@ -47,6 +47,10 @@
     line-height: 1.4;
   }
 
+  kbd {
+    font-family: inherit;
+  }
+
   :focus-visible {
     outline: 2px solid var(--text-primary);
     outline-offset: 1px;
@@ -296,7 +300,7 @@
   background: var(--text-secondary);
 }
 
-/* The logo's brackets around the picture you are about to open. */
+/* The logo's brackets around the picture you are about to open, or the one that is open. */
 .bracket-tile::after {
   content: '';
   position: absolute;
@@ -308,4 +312,5 @@
   mask: linear-gradient(90deg, #000 14px, transparent 0 calc(100% - 14px), #000 0);
 }
 button:enabled:hover > .bracket-tile::after,
-button:focus-visible > .bracket-tile::after { opacity: 1; }
+button:focus-visible > .bracket-tile::after,
+.bracket-open::after { opacity: 1; }

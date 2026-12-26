@@ -13,7 +13,7 @@
 
 ## Make your first Short
 
-1. **Open a recording.** Drop a clip onto the window or press `Ctrl+O`. Clip2Short accepts MP4, MKV, MOV, WebM, AVI and M4V files.
+1. **Open a recording.** Drop a recording onto the window or press `Ctrl+O`. Clip2Short accepts MP4, MKV, MOV, WebM, AVI and M4V files.
 2. **Pick the moment.** Drag the edges of the blue selection or press `I` and `O` to set the start and end. **Length** shows how long the finished video will be after any pause cuts.
 3. **Frame the action.** Drag the blue box over the part you want to keep. Check the vertical preview as you move it. Use **Add cutout** to bring a score or minimap back into view.
 4. **Check the sound.** If OBS recorded your mic and game separately, adjust each track. Open **Captions** to transcribe the selection and correct individual words.
@@ -47,11 +47,11 @@ Scroll over the waveform to zoom around the pointer. Hold Shift and scroll to pa
 
 Type seconds or a time such as `1:02:03.500` into **Start** or **End** and press Enter. Use Up or Down in either field to move one source frame. The player arrows step at the same rate. A lower frame rate preview can show the same image on adjacent steps. Export reads the original recording. You can also select a trim handle and press Left or Right. Hold Shift with Left or Right to move one second.
 
-Choose **Browse folder** on **Home** to see a folder of recordings. **Home** then shows its four newest clips. Choose **Show all** to open the whole folder, change it or go into its subfolders. **Show exports** includes the Shorts you saved there. Use **Older** and **Newer** to browse folders with more than 1,000 clips.
+Choose **Browse folder** on **Home** to see a folder of recordings. **Home** then shows its four newest recordings. Choose **Show all** to open the whole folder, change it or go into its subfolders. **Show exports** includes the Shorts you saved there. Use **Older** and **Newer** to browse folders with more than 1,000 recordings.
 
 ## Resume a draft
 
-Clip2Short saves edits on your PC even when you drop a recording into the editor or open it outside the library. Look for **Draft saved** beside the filename. Choose **Home** to find your **Recent drafts**. Once you choose a recordings folder, they move to the **Drafts** tab. Each draft shows a small picture from its recording. If a recording moved, select its draft, choose **Locate recording** and pick the original file. Exporting keeps the draft.
+Clip2Short saves edits on your PC even when you drop a recording into the editor or open it outside the library. Look for **Draft saved** beside the filename. Choose **Home** and open the **Drafts** tab to find it. Each draft shows a small picture from its recording. If a recording moved, select its draft, choose **Locate recording** and pick the original file. Exporting keeps the draft.
 
 Clip2Short matches moved recordings by file size, modification time and duration. If the original folder still exists, opening the moved recording can also restore its draft automatically. To discard saved edits, use the trash button beside the draft. The recording and exported videos stay on disk.
 
@@ -85,7 +85,7 @@ If the app cannot identify a microphone, it leaves separate tracks at their orig
 
 Choose **Shorten pauses** beside the timeline. Pick the microphone track if the recording has separate tracks, then choose **Find pauses**. The app includes a 0.9 MB speech detector and scans on your PC.
 
-Clip2Short keeps one second on each side of a pause by default. Adjust the slider between zero and two seconds. Press play beside a proposed cut to hear it. Choose **Keep pause** to leave that pause in, then **Apply cuts**. Dashed gaps are suggestions. Playback and export skip the striped gaps.
+Clip2Short keeps one second on each side of a pause by default. Adjust the slider between zero and two seconds. Press play beside a proposed cut to hear it. Choose **Keep pause** to leave that pause in, then **Apply cuts**. Dashed gaps are suggestions. Playback and export skip the grey striped gaps.
 
 Open the pause panel again and choose **Restore pause** beside a cut to bring it back. **Restore all pauses** brings them all back. You can reopen **Review suggestions** without reapplying any cuts. Clip2Short can reuse the scan when you trim within the scanned range. If you expand the selection beyond that range, choose **Scan selection** to check the new audio.
 
@@ -99,10 +99,10 @@ Open the pause panel again and choose **Restore pause** beside a cut to bring it
 | A wide view with room for a camera | **Wide blur** fills the space around the game with blur. |
 | The entire recording | **Fit with blur** keeps all four edges visible. |
 
-When Clip2Short spots a camera on a new recording, a dashed pink box marks it on the original video. Choose **Use in Split** to put the camera above the game, or **No cam** to dismiss the suggestion. You can also keep editing. The suggestion alone never changes the Short.
+When Clip2Short spots a camera on a new recording, a dashed pink box marks it on the original video. Choose **Use in Split** to put the camera above the game, or **No camera** to dismiss the suggestion. You can also keep editing. The suggestion alone never changes the Short.
 
-Grab a crop handle on the original video to see an 8× close-up. The dimmed area falls outside the crop. Hold Alt while dragging for finer control, or focus the crop and press Shift with an arrow key to resize it. The close-up uses the preview video and stays out of the export.
+The bright areas of the original video appear in the Short. Everything darker stays out. Grab a crop handle to see an 8× close-up. Hold Alt while dragging for finer control, or focus the crop and press Shift with an arrow key to resize it. The close-up uses the preview video and stays out of the export.
 
-Framing applies throughout the Short. Clip2Short remembers framing for recordings of the same size. Choose **Save preset** to reuse a layout with its crops, cutouts and caption style on another clip. Use **Undo delete** to restore the last preset you removed.
+Framing applies throughout the Short. Clip2Short remembers framing for recordings of the same size. Choose **Save preset** to reuse a layout with its crops, cutouts and caption style on another recording. Use **Undo delete** to restore the last preset you removed.
 
 Expand the preview to hide editing boxes and guides. Press Esc to return. Turn on the Shorts, Reels or TikTok guides to check where platform controls might cover the action. The guides stay out of the export.

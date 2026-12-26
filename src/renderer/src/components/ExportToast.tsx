@@ -3,7 +3,7 @@ import { Check, Copy, FolderOpen, TriangleAlert } from 'lucide-react'
 import type { ExportResult, JobProgress } from '@shared/types'
 import { formatFileSize, formatShortDuration, middleTruncateFilename } from '@shared/timecode'
 import { basename } from '@renderer/lib/editorKeys'
-import { ChoiceToast, DismissButton, JobProgressBar } from './StatusPrimitives'
+import { ChoiceToast, DismissButton, JobProgressBar, textLink } from './StatusPrimitives'
 
 interface ExportToastProps {
   onRetry?: () => void
@@ -173,7 +173,7 @@ export function ExportToast({
             onClick={onMakeAnother}
             className="mt-1 h-7 w-full rounded text-[12px] text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]"
           >
-            Open another clip
+            Open another recording
           </button>
         </div>
       )}
@@ -188,11 +188,11 @@ export function ExportToast({
             <div className="mt-2 flex flex-wrap gap-3 text-[12px]">
               {onRetry && (
                 <>
-                  <button type="button" className="hover:underline" onClick={onRetry}>Try again</button>
-                  <button type="button" className="hover:underline" onClick={onPickFolder}>Change folder</button>
+                  <button type="button" className={textLink} onClick={onRetry}>Try again</button>
+                  <button type="button" className={textLink} onClick={onPickFolder}>Change folder</button>
                 </>
               )}
-              <button type="button" className="hover:underline" onClick={() => window.clip2short.openErrorLog()}>Open log</button>
+              <button type="button" className={textLink} onClick={() => window.clip2short.openErrorLog()}>Open log</button>
             </div>
           </div>
           <DismissButton label="Dismiss error" onClick={onDismiss} />
