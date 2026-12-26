@@ -32,8 +32,8 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
       <div className="flex h-dvh w-full flex-col items-center justify-center bg-[var(--surface-backdrop)] p-6 text-[var(--text-primary)]">
         <div className="w-full max-w-md rounded-xl border border-[var(--border-strong)] bg-[var(--surface-base)] p-6">
           <div className="flex items-center gap-2.5">
-            <div className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-[var(--danger)]/40 bg-[var(--danger)]/10">
-              <AlertTriangle className="size-4 text-[var(--danger)]" strokeWidth={1.5} />
+            <div className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-[var(--warning)]/40 bg-[var(--warning)]/10">
+              <AlertTriangle className="size-4 text-[var(--warning)]" strokeWidth={1.5} />
             </div>
             <div>
               <h1 className="text-[15px] font-semibold text-[var(--text-primary)]">
@@ -56,7 +56,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
               className="pressable inline-flex h-8 flex-1 items-center justify-center gap-1.5 rounded-md border border-[var(--border-strong)] bg-[var(--surface-raised)] px-3 text-[13px] font-medium text-[var(--text-primary)] hover:bg-[var(--surface-hover)]"
             >
               <RotateCcw className="size-3.5" strokeWidth={1.5} />
-              <span>Reload App</span>
+              <span>Reload app</span>
             </button>
             <button
               type="button"
@@ -66,7 +66,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
               className="pressable inline-flex h-8 items-center justify-center gap-1.5 rounded-md border border-[var(--border-hairline)] bg-transparent px-3 text-[13px] text-[var(--text-secondary)] hover:bg-[var(--surface-raised)] hover:text-[var(--text-primary)]"
             >
               <FileText className="size-3.5" strokeWidth={1.5} />
-              <span>Open Error Log</span>
+              <span>Open error log</span>
             </button>
           </div>
         </div>

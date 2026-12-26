@@ -680,7 +680,7 @@ function registerIpcHandlers({ errorLog, presetsStore, modelManager, library }: 
 
   ipcMain.handle('dialog:open-clip', async () => {
     const picked = await pickFromDialog({
-      title: 'Choose a gameplay or stream clip',
+      title: 'Choose a recording',
       defaultPath: getDialogStartDir('lastClipDir'),
       properties: ['openFile'],
       filters: [
@@ -707,7 +707,7 @@ function registerIpcHandlers({ errorLog, presetsStore, modelManager, library }: 
 
   ipcMain.handle('library:pick-folder', async () => {
     const picked = await pickFromDialog({
-      title: 'Choose the folder with your clips',
+      title: 'Choose the folder with your recordings',
       defaultPath: library.getFolder() ?? app.getPath('videos'),
       properties: ['openDirectory']
     })

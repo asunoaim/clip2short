@@ -21,7 +21,7 @@ import { navigateOptions } from '../lib/editorKeys'
 import { cn } from '@renderer/lib/cn'
 import { HairlineSlider, SliderInput } from './HairlineSlider'
 import { useInlineHelp } from './useInlineHelp'
-import { optionPill, panelTab, panelTabs } from './StatusPrimitives'
+import { optionPill, panelTab, panelTabs, sectionHeading, SwitchRow, textLink } from './StatusPrimitives'
 
 export type InspectorTab = 'layout' | 'captions' | 'export'
 /** 'same': the search found the box that is already framed */
@@ -31,6 +31,8 @@ interface InspectorProps {
   activeTab: InspectorTab
   onSelectTab: (tab: InspectorTab) => void
   captionsPanel: ReactNode
+  /** Sits below every tab, such as the export status */
+  footer?: React.ReactNode
   captionTabStatus: { percent: number } | 'partial' | null
   layout: LayoutConfig
   metadata: ClipMetadata
@@ -118,7 +120,7 @@ function QualityControl({ metadata, audioMix, exportDurationSec, exportSettings,
     <section className="border-t border-[var(--border-hairline)] pt-3 tabular-nums">
       <div className="flex h-6 items-center justify-between">
         <div className="flex items-center gap-1">
-          <h2 className="font-medium text-[var(--text-primary)]">Quality</h2>
+          <h2 className={sectionHeading}>Quality</h2>
           {qualityHelp.button}
         </div>
         {qualityRatio !== 1 && (
@@ -132,7 +134,7 @@ function QualityControl({ metadata, audioMix, exportDurationSec, exportSettings,
         <span>
           <span className="text-[var(--text-primary)]">Estimated {size}</span> for {formatShortDuration(exportDurationSec)}
         </span>
-        <span className="shrink-0 font-mono text-[var(--text-primary)]" title="Target video data rate in megabits per second">
+        <span className="shrink-0 text-[var(--text-primary)]" title="Target video data rate in megabits per second">
           {bitrateMbps} Mbps
         </span>
       </div>
@@ -231,7 +233,7 @@ function TrackOptions({ name, title, audioIndex, solo, onSoloTrack, isCaptionSou
 }
 
 export const Inspector = memo(function Inspector({
-  activeTab, onSelectTab, captionsPanel, captionTabStatus,
+  activeTab, onSelectTab, captionsPanel, footer, captionTabStatus,
   layout, metadata, trackNames, audioMix, initialMix, soloTrack, onSoloTrack,
   captionSourceIndex, exportSettings, exportDurationSec, capabilities,
   facecamStatus, onFindFacecam, onApplySuggestedCam, onDismissSuggestedCam, framingNote, onResetFraming,
@@ -241,7 +243,7 @@ export const Inspector = memo(function Inspector({
 }: InspectorProps) {
   const framing = useInlineHelp('Framing', framingHelp(layout))
   const cutouts = useInlineHelp('Screen cutouts',
-    'Choose Add cutout. Drag the Copy box over a score or minimap on the original video. Move the matching Place box where you want it in the Short.')
+    'Choose Add cutout. Drag Cutout 1 over a score or minimap on the original video. Then move Place 1 where you want it in the Short.')
   const [optionsOpen, setOptionsOpen] = useState(false)
   const hudCutouts = layout.hudCutouts ?? []
   const usesFacecam = layoutShowsCam(layout)
@@ -324,13 +326,13 @@ export const Inspector = memo(function Inspector({
           <section>
             <div className="flex flex-wrap items-center gap-1">
               <div className="mr-auto flex items-center gap-1">
-                <h2 className="text-[13px] font-semibold">Framing</h2>
+                <h2 className={sectionHeading}>Framing</h2>
                 {framing.button}
               </div>
               {layout.mode !== 'blur' && (
                 <button
                   type="button"
-                  className={smallButton}
+                  className={subtleButton}
                   aria-label="Reset framing"
                   title="Reset framing for this layout. Keep the cutouts, captions and sound."
                   onClick={onResetFraming}
@@ -353,31 +355,31 @@ export const Inspector = memo(function Inspector({
             >
               {suggesting ? (
                 <>
-                  <span className="text-[var(--text-secondary)]">Is this your cam?</span>
+                  <span className="text-[var(--text-secondary)]">Is this your camera?</span>
                   <span className="flex shrink-0 gap-1">
                     <button type="button" onClick={onApplySuggestedCam} className={smallButton}>
-                      {usesFacecam ? 'Use cam' : 'Use in Split'}
+                      {usesFacecam ? 'Use camera' : 'Use in Split'}
                     </button>
                     <button type="button" onClick={onDismissSuggestedCam} className={smallButton}>
-                      {usesFacecam ? 'Dismiss' : 'No cam'}
+                      {usesFacecam ? 'Dismiss' : 'No camera'}
                     </button>
                   </span>
                 </>
               ) : facecamStatus === 'none' ? (
-                <span>No cam found in this clip</span>
+                <span>No camera found in this recording</span>
               ) : facecamStatus === 'same' && usesFacecam ? (
-                <span>Your cam is already framed</span>
+                <span>Your camera is already framed</span>
               ) : framingNote ? (
                 <span>
-                  {framingNote === 'facecam' ? 'Cam found' : framingNote === 'preset' ? 'Preset applied'
-                    : 'Reused framing from a clip of the same size'}
+                  {framingNote === 'facecam' ? 'Camera found' : framingNote === 'preset' ? 'Preset applied'
+                    : 'Reused framing from a recording of the same size'}
                 </span>
               ) : null}
             </div>
 
             {framing.description}
 
-            <div className="flex flex-col gap-1">
+            <div className="mt-1.5 flex flex-col gap-1">
               {(layout.mode === 'pip' || layout.mode === 'wide-blur' || layout.mode === 'blur') && (
                 <button
                   type="button"
@@ -400,7 +402,7 @@ export const Inspector = memo(function Inspector({
                           type="button"
                           onClick={() => onLayoutCommit({ ...layout, pipPosition: pos, pipX: undefined, pipY: undefined })}
                           className={cn(
-                            'pressable h-7 rounded border text-[12px] capitalize',
+                            'pressable h-7 rounded border text-[12px] first-letter:uppercase',
                             optionPill(layout.pipX === undefined && layout.pipPosition === pos, 'bg-transparent')
                           )}
                         >
@@ -413,7 +415,7 @@ export const Inspector = memo(function Inspector({
 
                 {layout.mode === 'wide-blur' && (
                   <HairlineSlider
-                    label="Gameplay Height"
+                    label="Gameplay height"
                     value={layout.blurGameplayHeight ?? 0.8}
                     min={0.45}
                     max={0.92}
@@ -428,7 +430,7 @@ export const Inspector = memo(function Inspector({
 
                 {(layout.mode === 'wide-blur' || layout.mode === 'blur') && (
                   <HairlineSlider
-                    label="Background Blur"
+                    label="Background blur"
                     value={layout.blurStrength}
                     min={10}
                     max={42}
@@ -441,29 +443,11 @@ export const Inspector = memo(function Inspector({
                 )}
 
                 {layout.mode === 'wide-blur' && (
-                  <div className="mt-1 flex items-center justify-between py-0.5">
-                    <span className="text-[12px] text-[var(--text-secondary)]">Show cam</span>
-                    <button
-                      type="button"
-                      role="switch"
-                      aria-checked={layout.wideBlurShowCam !== false}
-                      aria-label="Show cam"
-                      onClick={() => onLayoutCommit({ ...layout, wideBlurShowCam: layout.wideBlurShowCam === false })}
-                      className={cn(
-                        'inline-flex h-4 w-7 items-center rounded-full border p-0.5 motion-safe:transition-colors',
-                        layout.wideBlurShowCam !== false
-                          ? 'border-[var(--accent)] bg-[var(--accent)]'
-                          : 'border-[var(--border-strong)] bg-[var(--surface-raised)]'
-                      )}
-                    >
-                      <span
-                        className={cn(
-                          'size-2.5 rounded-full motion-safe:transition-transform',
-                          layout.wideBlurShowCam !== false ? 'translate-x-3 bg-[var(--accent-foreground)]' : 'translate-x-0 bg-[var(--text-primary)]'
-                        )}
-                      />
-                    </button>
-                  </div>
+                  <SwitchRow
+                    label="Show camera"
+                    checked={layout.wideBlurShowCam !== false}
+                    onChange={(show) => onLayoutCommit({ ...layout, wideBlurShowCam: show })}
+                  />
                 )}
               </div>
             </div>
@@ -471,7 +455,7 @@ export const Inspector = memo(function Inspector({
 
           <section className="border-t border-[var(--border-hairline)] pt-3">
             <div className="flex flex-wrap items-center gap-1">
-              <h2 className="text-[13px] font-semibold">
+              <h2 className={sectionHeading}>
                 Screen cutouts
               </h2>
               {cutouts.button}
@@ -528,7 +512,7 @@ export const Inspector = memo(function Inspector({
           <section className="border-t border-[var(--border-hairline)] pt-3">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-1">
-                <h2 className="text-[13px] font-semibold">Audio mix</h2>
+                <h2 className={sectionHeading}>Audio mix</h2>
                 {audioTracks.length > 0 && audioHelp.button}
               </div>
               <span className="text-[12px] tabular-nums text-[var(--text-muted)]">
@@ -565,7 +549,7 @@ export const Inspector = memo(function Inspector({
                   return (
                     <div key={track.audioIndex} role="group" aria-label={name} className="py-1.5">
                       <div className="flex items-center gap-2">
-                        <span className="shrink-0 text-[13px] font-medium">{name}</span>
+                        <span className={cn('shrink-0 text-[13px] font-medium', !mix.enabled && 'text-[var(--text-muted)]')}>{name}</span>
                         <span title={track.title} className="min-w-0 flex-1 truncate text-[12px] text-[var(--text-muted)]">
                           {trackSubtitle(name, track.title)}
                         </span>
@@ -585,11 +569,11 @@ export const Inspector = memo(function Inspector({
                           aria-label={(mix.enabled ? 'Mute ' : 'Unmute ') + name}
                           title={mix.enabled ? 'Mute in mix and export' : 'Unmute in mix and export'}
                           onClick={() => toggleTrack(track.audioIndex)}
-                          className={trackIconButton(!mix.enabled)}
+                          className={cn(trackIconButton(false), !mix.enabled && 'bg-[var(--surface-hover)] text-[var(--text-primary)]')}
                         >
                           {mix.enabled ? <Volume2 className="size-4" /> : <VolumeX className="size-4" />}
                         </button>
-                        <div className={cn('mx-1 flex-1', !mix.enabled && 'opacity-60')}>
+                        <div className={cn('mx-1 flex-1', !mix.enabled && 'opacity-50 grayscale')}>
                           <SliderInput
                             label={name + ' volume'}
                             value={mix.gain}
@@ -603,7 +587,9 @@ export const Inspector = memo(function Inspector({
                             onCommit={(v) => updateTrackGain(track.audioIndex, v, true)}
                           />
                         </div>
-                        <span className="w-[4ch] text-right font-mono text-[12px] tabular-nums">{display}</span>
+                        <span className={cn('w-9 shrink-0 text-right text-[12px] tabular-nums', !mix.enabled && 'font-semibold')}>
+                          {mix.enabled ? display : 'Muted'}
+                        </span>
                       </div>
                     </div>
                   )
@@ -623,7 +609,7 @@ export const Inspector = memo(function Inspector({
         <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto -ml-1 px-1 pb-1 text-[12px] text-[var(--text-secondary)] [scrollbar-width:thin]">
           <section>
             <div className="flex items-center gap-1">
-              <h2 className="font-medium text-[var(--text-primary)]">Export folder</h2>
+              <h2 className={sectionHeading}>Export folder</h2>
               {folder.button}
             </div>
             <p className="mt-1">{exportSettings.outputDir ? 'Used for all recordings until you reset it.' : 'Beside each recording.'}</p>
@@ -637,7 +623,7 @@ export const Inspector = memo(function Inspector({
                 Change folder
               </button>
               {exportSettings.outputDir && (
-                <button type="button" onClick={onClearOutputFolder} className="h-7 hover:underline">
+                <button type="button" onClick={onClearOutputFolder} className={cn(textLink, 'h-7')}>
                   Use recording folder
                 </button>
               )}
@@ -646,7 +632,7 @@ export const Inspector = memo(function Inspector({
           <section className="border-t border-[var(--border-hairline)] pt-3">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-1">
-                <h2 className="font-medium text-[var(--text-primary)]">Frame rate</h2>
+                <h2 className={sectionHeading}>Frame rate</h2>
                 {frameRate.button}
               </div>
               {sourceFps > 0 && <span className="tabular-nums">Source {Number(sourceFps.toFixed(2))} fps</span>}
@@ -684,7 +670,7 @@ export const Inspector = memo(function Inspector({
             exportDurationSec={exportDurationSec} exportSettings={exportSettings}
             onExportSettingsChange={onExportSettingsChange} />
           <details className="border-t border-[var(--border-hairline)] pt-2">
-            <summary className="cursor-pointer py-1 font-medium text-[var(--text-primary)]">Diagnostics</summary>
+            <summary className={cn(sectionHeading, 'cursor-pointer py-1')}>Diagnostics</summary>
             <dl className="mt-1 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 [overflow-wrap:anywhere]">
               <dt>Encoder</dt><dd>{formatEncoderLabel(capabilities?.selectedEncoder)}</dd>
               <dt>FFmpeg</dt>
@@ -697,7 +683,7 @@ export const Inspector = memo(function Inspector({
             <button
               type="button"
               onClick={() => window.clip2short.openErrorLog().catch(() => {})}
-              className="mt-2 inline-flex h-7 items-center gap-1 hover:underline"
+              className={cn(textLink, 'mt-2 inline-flex h-7 items-center gap-1')}
             >
               <FileText className="size-3.5" strokeWidth={1.5} />
               Open log
@@ -705,6 +691,8 @@ export const Inspector = memo(function Inspector({
           </details>
         </div>
       )}
+
+      {footer}
     </aside>
   )
 })

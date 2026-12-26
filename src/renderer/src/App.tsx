@@ -9,7 +9,6 @@ import {
   sanitizeSession, type ClipSession, type ShortList, type ShortEdit
 } from '@shared/session'
 import { PauseControls } from './components/PauseControls'
-import { Film } from 'lucide-react'
 import { Tooltip } from '@base-ui/react/tooltip'
 import { Dialog } from '@base-ui/react/dialog'
 import type {
@@ -50,6 +49,7 @@ import {
 import { ShortcutReference } from './components/ShortcutReference'
 import { TitleBar } from './components/TitleBar'
 import { DropZone } from './components/DropZone'
+import { cn } from './lib/cn'
 import { cameraAction } from './lib/cameraAction'
 import { LayoutRail } from './components/LayoutRail'
 import { CropCanvas } from './components/CropCanvas'
@@ -61,7 +61,7 @@ import { ExportToast } from './components/ExportToast'
 import { CamPreviewBox } from './components/CamPreviewBox'
 import { HudPreviewBoxes } from './components/HudPreviewBoxes'
 import { LibraryPanel } from './components/LibraryPanel'
-import { ChoiceToast, DismissButton, JobProgressBar } from './components/StatusPrimitives'
+import { ChoiceToast, DismissButton, DropOverlay, JobProgressBar, Notice, primaryButton, textLink } from './components/StatusPrimitives'
 import {
   basename,
   blurActive,
@@ -978,7 +978,7 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
       setTranscribeError(null)
       setExportResult(null)
       setExportError(null)
-      setImportProgress({ jobId, kind: 'import', stage: 'Inspecting clip…', percent: 5, etaSec: null })
+      setImportProgress({ jobId, kind: 'import', stage: 'Inspecting recording…', percent: 5, etaSec: null })
 
       const initialize = async (imported: ImportedClip, image: HTMLImageElement | null) => {
         const libraryClip = await window.clip2short
@@ -1978,6 +1978,53 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
       ? 'partial'
       : null
 
+  // Beside the settings, so it never covers a video. The expanded preview hides them, so there it floats.
+  const exportToast = clip && (
+    <ExportToast
+      key={exportResult?.outputPath}
+      onRetry={exportSource?.clipId === clip.id ? handleExport : undefined}
+      onPickFolder={handlePickOutputFolder}
+      sourceName={exportSource?.fileName}
+      length={exportSource?.length}
+      captions={exportSource?.captions}
+      progress={exportProgress}
+      result={exportResult}
+      error={exportError}
+      pendingCaptionsChoice={
+        pendingCaptionsChoice && transcribeProgress
+          ? { percent: transcribeProgress.percent, waiting: pendingCaptionsChoice.waiting }
+          : null
+      }
+      pendingStaleCaptionsChoice={pendingStaleCaptionsChoice}
+      onWaitForCaptionsExport={() => setPendingCaptionsChoice({ waiting: true })}
+      onExportWithoutCaptions={() => void runExportNow({ includeCaptions: false })}
+      onUpdateCaptionsAndExport={() => {
+        const curClip = clipRef.current
+        const curModel = activeModelIdRef.current
+        const curSnap = liveSnapshotRef.current
+        setPendingStaleCaptionsChoice(null)
+        if (!curClip || !capabilitiesRef.current?.installedModels.includes(curModel)) {
+          setSoloTrack(null)
+          setInspectorTab('captions')
+          return
+        }
+        setPendingCaptionsChoice({ waiting: true })
+        void transcribeSnapshot(curClip, curSnap, curModel, Boolean(curSnap.captions))
+      }}
+      onExportAnyway={() => void runExportNow({ includeCaptions: true })}
+      onCancelPendingChoice={clearPendingChoices}
+      onCancel={handleCancelJob}
+      onDismiss={() => {
+        setExportResult(null)
+        setExportError(null)
+      }}
+      onMakeAnother={() => {
+        setExportResult(null)
+        handleOpenDialog()
+      }}
+    />
+  )
+
   return (
     <Tooltip.Provider delay={350}>
       <div
@@ -2003,7 +2050,7 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
                 </Dialog.Description>
                 <div className="mt-4 flex justify-end gap-2">
                   <Dialog.Close className="h-8 rounded px-2 hover:bg-[var(--surface-hover)]">Keep edits</Dialog.Close>
-                  <button type="button" className="h-8 rounded border border-[var(--border-strong)] bg-[var(--surface-raised)] px-3 font-medium hover:bg-[var(--surface-hover)]"
+                  <button type="button" className={cn(primaryButton, 'h-8 rounded px-3')}
                     onClick={() => { setReplacement(null); retranscribe(replacement) }}>
                     Replace captions
                   </button>
@@ -2268,20 +2315,21 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
                     )}
 
                     {importError && !importProgress && (
-                      <div role="alert" className="pointer-events-auto flex w-full max-w-80 items-start justify-between gap-2 rounded-lg border border-[var(--border-strong)] bg-[var(--surface-raised)] p-3 shadow-lg">
-                        <div className="min-w-0">
-                          <div className="text-[13px] font-medium text-[var(--danger)]">Could not open clip</div>
-                          <p className="mt-0.5 max-h-28 overflow-y-auto text-pretty text-[12px] text-[var(--text-secondary)] [overflow-wrap:anywhere]">
-                            {importError.message}
-                          </p>
-                          <div className="mt-2 flex gap-3 text-[12px]">
-                            <button onClick={() => requestImportFile(importError.path)}>Try again</button>
-                            <button onClick={handleOpenDialog}>Choose another clip</button>
-                            <button onClick={() => window.clip2short.openErrorLog()}>Open log</button>
-                          </div>
-                        </div>
-                        <DismissButton label="Dismiss import error" onClick={() => setImportError(null)} />
-                      </div>
+                      <Notice
+                        title="Could not open recording"
+                        className="pointer-events-auto w-full max-w-80"
+                        onDismiss={() => setImportError(null)}
+                        dismissLabel="Dismiss import error"
+                        actions={
+                          <>
+                            <button type="button" className={textLink} onClick={() => requestImportFile(importError.path)}>Try again</button>
+                            <button type="button" className={textLink} onClick={handleOpenDialog}>Choose another recording</button>
+                            <button type="button" className={textLink} onClick={() => window.clip2short.openErrorLog()}>Open log</button>
+                          </>
+                        }
+                      >
+                        {importError.message}
+                      </Notice>
                     )}
 
                     {droppedFiles?.path === clip.metadata.filePath && !importProgress && (
@@ -2297,11 +2345,11 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
                     {pendingOpenClipPath && (
                       <div
                         role="alertdialog"
-                        aria-label="Open another clip?"
+                        aria-label="Open another recording?"
                         className="pointer-events-auto w-full max-w-80 rounded-lg border border-[var(--border-strong)] bg-[var(--surface-raised)] p-3 shadow-lg"
                       >
                         <ChoiceToast
-                          title="Open another clip?"
+                          title="Open another recording?"
                           description={
                             <>
                               Current edits to{' '}
@@ -2310,10 +2358,10 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
                               <span className="text-[var(--text-primary)] [overflow-wrap:anywhere]">{pendingFileName}</span>.
                             </>
                           }
-                          dismissLabel="Keep current clip"
+                          dismissLabel="Keep current recording"
                           onDismiss={() => setPendingOpenClipPath(null)}
                           primaryAction={{
-                            label: 'Open new clip',
+                            label: 'Open new recording',
                             onClick: () => {
                               const target = pendingOpenClipPath
                               setPendingOpenClipPath(null)
@@ -2329,49 +2377,7 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
                       </div>
                     )}
 
-                    <ExportToast
-                      key={exportResult?.outputPath}
-                      onRetry={exportSource?.clipId === clip.id ? handleExport : undefined}
-                      onPickFolder={handlePickOutputFolder}
-                      sourceName={exportSource?.fileName}
-                      length={exportSource?.length}
-                      captions={exportSource?.captions}
-                      progress={exportProgress}
-                      result={exportResult}
-                      error={exportError}
-                      pendingCaptionsChoice={
-                        pendingCaptionsChoice && transcribeProgress
-                          ? { percent: transcribeProgress.percent, waiting: pendingCaptionsChoice.waiting }
-                          : null
-                      }
-                      pendingStaleCaptionsChoice={pendingStaleCaptionsChoice}
-                      onWaitForCaptionsExport={() => setPendingCaptionsChoice({ waiting: true })}
-                      onExportWithoutCaptions={() => void runExportNow({ includeCaptions: false })}
-                      onUpdateCaptionsAndExport={() => {
-                        const curClip = clipRef.current
-                        const curModel = activeModelIdRef.current
-                        const curSnap = liveSnapshotRef.current
-                        setPendingStaleCaptionsChoice(null)
-                        if (!curClip || !capabilitiesRef.current?.installedModels.includes(curModel)) {
-                          setSoloTrack(null)
-                          setInspectorTab('captions')
-                          return
-                        }
-                        setPendingCaptionsChoice({ waiting: true })
-                        void transcribeSnapshot(curClip, curSnap, curModel, Boolean(curSnap.captions))
-                      }}
-                      onExportAnyway={() => void runExportNow({ includeCaptions: true })}
-                      onCancelPendingChoice={clearPendingChoices}
-                      onCancel={handleCancelJob}
-                      onDismiss={() => {
-                        setExportResult(null)
-                        setExportError(null)
-                      }}
-                      onMakeAnother={() => {
-                        setExportResult(null)
-                        handleOpenDialog()
-                      }}
-                    />
+                    {expanded && exportToast}
                   </div>
                 </div>
 
@@ -2421,6 +2427,7 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
                 <Inspector
                   key={clip.id}
                   preparing={!clip.proxyUrl}
+                  footer={!expanded && exportToast && <div className="mt-3 shrink-0 empty:hidden">{exportToast}</div>}
                   activeTab={inspectorTab}
                   onSelectTab={(tab) => {
                     setSoloTrack(null)
@@ -2564,19 +2571,7 @@ export function App({ recovery }: { recovery: RefObject<DraftStatus> }) {
           </div>
         )}
 
-        {clip && isDraggingOverEditor && (
-          <div className="pointer-events-none fixed inset-0 top-[40px] z-50 flex items-center justify-center bg-[var(--surface-backdrop)]/90 p-6">
-            <div className="flex flex-col items-center rounded-xl border border-dashed border-[var(--accent)] bg-[var(--surface-base)] px-8 py-6 text-center">
-              <Film className="size-6 text-[var(--accent)]" strokeWidth={1.5} />
-              <div className="mt-2 text-[15px] font-medium text-[var(--text-primary)]">
-                Drop clip to open
-              </div>
-              <p className="mt-1 text-[12px] text-[var(--text-secondary)]">
-                Replaces the current session
-              </p>
-            </div>
-          </div>
-        )}
+        {clip && isDraggingOverEditor && <DropOverlay replaces={clip.metadata.fileName} />}
       </div>
     </Tooltip.Provider>
   )

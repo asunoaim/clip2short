@@ -97,45 +97,47 @@ export const TitleBar = memo(function TitleBar({
 
         {fileName && (
           <button type="button" onClick={onHome} disabled={Boolean(homeBlocked)}
-            title={homeBlocked ?? 'Recent drafts and full library'}
+            title={homeBlocked ?? 'Recordings and drafts'}
             className="titlebar-no-drag h-6 shrink-0 rounded px-1.5 text-[12px] text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] disabled:opacity-50">
             Home
           </button>
         )}
 
-        <IconHintButton label="Open clip" shortcut="Ctrl+O" onClick={onOpenClip}>
+        <IconHintButton label="Open recording" shortcut="Ctrl+O" onClick={onOpenClip}>
           <FolderOpen className="size-4" strokeWidth={1.5} />
         </IconHintButton>
 
-        <IconHintButton label="Undo" shortcut="Ctrl+Z" disabled={!canUndo} onClick={onUndo}>
-          <Undo2 className="size-4" strokeWidth={1.5} />
-        </IconHintButton>
-
-        <IconHintButton label="Redo" shortcut="Ctrl+Shift+Z" disabled={!canRedo} onClick={onRedo}>
-          <Redo2 className="size-4" strokeWidth={1.5} />
-        </IconHintButton>
-
         {fileName && (
-          <Tooltip.Root>
-            <Tooltip.Trigger render={<span role="group" tabIndex={0} />}
-              aria-label={earlierName ? `${fileName} · ${earlierName}` : fileName}
-              className="ml-1 flex min-w-0 max-w-[300px] overflow-hidden whitespace-nowrap text-[12px] text-[var(--text-secondary)]">
-              <span className="truncate">{characters.slice(0, -12).join('')}</span>
-              {/* Place any second ellipsis before the suffix so the extension stays visible. */}
-              <span dir="rtl" className="max-w-full shrink-0 truncate">
-                <bdi dir="ltr">{characters.slice(-12).join('')}</bdi>
-              </span>
-              {earlierName && <span className="ml-1 max-w-32 shrink-0 truncate">· {earlierName}</span>}
-            </Tooltip.Trigger>
-            <Tooltip.Portal>
-              <Tooltip.Positioner side="bottom" sideOffset={8} className="z-50">
-                <Tooltip.Popup className="max-w-96 rounded border border-[var(--border-strong)] bg-[var(--surface-raised)] px-2 py-1 text-[12px] text-[var(--text-primary)] [overflow-wrap:anywhere]">
-                  {fileName}{earlierName && ` · ${earlierName}`}
-                  {earlierName && <p className="text-[var(--text-secondary)]">Find the other Shorts on Home under Earlier Shorts.</p>}
-                </Tooltip.Popup>
-              </Tooltip.Positioner>
-            </Tooltip.Portal>
-          </Tooltip.Root>
+          <>
+            <IconHintButton label="Undo" shortcut="Ctrl+Z" disabled={!canUndo} onClick={onUndo}>
+              <Undo2 className="size-4" strokeWidth={1.5} />
+            </IconHintButton>
+
+            <IconHintButton label="Redo" shortcut="Ctrl+Shift+Z" disabled={!canRedo} onClick={onRedo}>
+              <Redo2 className="size-4" strokeWidth={1.5} />
+            </IconHintButton>
+
+            <Tooltip.Root>
+              <Tooltip.Trigger render={<span role="group" tabIndex={0} />}
+                aria-label={earlierName ? `${fileName} · ${earlierName}` : fileName}
+                className="ml-1 flex min-w-0 max-w-[300px] overflow-hidden whitespace-nowrap text-[12px] text-[var(--text-secondary)]">
+                <span className="truncate">{characters.slice(0, -12).join('')}</span>
+                {/* Place any second ellipsis before the suffix so the extension stays visible. */}
+                <span dir="rtl" className="max-w-full shrink-0 truncate">
+                  <bdi dir="ltr">{characters.slice(-12).join('')}</bdi>
+                </span>
+                {earlierName && <span className="ml-1 max-w-32 shrink-0 truncate">· {earlierName}</span>}
+              </Tooltip.Trigger>
+              <Tooltip.Portal>
+                <Tooltip.Positioner side="bottom" sideOffset={8} className="z-50">
+                  <Tooltip.Popup className="max-w-96 rounded border border-[var(--border-strong)] bg-[var(--surface-raised)] px-2 py-1 text-[12px] text-[var(--text-primary)] [overflow-wrap:anywhere]">
+                    {fileName}{earlierName && ` · ${earlierName}`}
+                    {earlierName && <p className="text-[var(--text-secondary)]">Find the other Shorts on Home under Earlier Shorts.</p>}
+                  </Tooltip.Popup>
+                </Tooltip.Positioner>
+              </Tooltip.Portal>
+            </Tooltip.Root>
+          </>
         )}
         <span
           role="status"

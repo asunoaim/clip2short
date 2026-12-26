@@ -21,7 +21,6 @@
   --diagram-blur: oklch(0.37 0.018 255);
   --hud: oklch(0.76 0.13 165);
   --warning: oklch(0.78 0.15 72);
-  --danger: oklch(0.68 0.19 35);
   --success: oklch(0.72 0.15 152);
 
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
@@ -45,6 +44,10 @@
   body {
     font-size: 13px;
     line-height: 1.4;
+  }
+
+  kbd {
+    font-family: inherit;
   }
 
   :focus-visible {
@@ -296,7 +299,7 @@
   background: var(--text-secondary);
 }
 
-/* The logo's brackets around the picture you are about to open. */
+/* The logo's brackets around the picture you are about to open, or the one that is open. */
 .bracket-tile::after {
   content: '';
   position: absolute;
@@ -308,4 +311,5 @@
   mask: linear-gradient(90deg, #000 14px, transparent 0 calc(100% - 14px), #000 0);
 }
 button:enabled:hover > .bracket-tile::after,
-button:focus-visible > .bracket-tile::after { opacity: 1; }
+button:focus-visible > .bracket-tile::after,
+.bracket-open::after { opacity: 1; }

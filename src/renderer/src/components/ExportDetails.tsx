@@ -45,7 +45,7 @@ function Details({ source, dir, name, length, fps, bitrateMbps, lowQuality, capt
         <p className="max-h-24 overflow-y-auto text-[var(--text-primary)] [overflow-wrap:anywhere]">{plan?.dir ?? dir}</p>
         <div className="mt-1 flex justify-between gap-1">
           <button type="button" className="h-7 text-[var(--accent)] hover:underline" onClick={onPickFolder}>Change folder</button>
-          {dir && <button type="button" className="h-7 hover:underline" onClick={onClearFolder}>Use recording folder</button>}
+          {dir && <button type="button" className="h-7 text-[var(--accent)] hover:underline" onClick={onClearFolder}>Use recording folder</button>}
         </div>
       </div>
     </Popover.Popup>

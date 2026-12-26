@@ -63,7 +63,7 @@ export function getCloseConfirmationCopy(state: CloseGuardState): CloseConfirmat
   }
   return {
     message: 'Close without exporting?',
-    detail: `Your edits to ${quoted ?? 'this clip'} haven’t been exported yet. If you close now, they’re lost.`,
+    detail: `Your edits to ${quoted ?? 'this recording'} haven’t been exported yet. If you close now, they’re lost.`,
     confirmLabel: 'Discard edits and close',
     cancelLabel: 'Keep editing'
   }

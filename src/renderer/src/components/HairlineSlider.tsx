@@ -24,7 +24,7 @@ export function HairlineSlider({ label, ariaLabel, action, ...props }: SliderInp
           {label}
         </span>
         {action}
-        <span className="shrink-0 font-mono tabular-nums text-[var(--text-primary)]">{props.display}</span>
+        <span className="shrink-0 tabular-nums text-[var(--text-primary)]">{props.display}</span>
       </div>
       <SliderInput {...props} label={ariaLabel ?? label} />
     </div>

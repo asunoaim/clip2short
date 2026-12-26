@@ -4,11 +4,12 @@ import { MAX_LISTED_CLIPS, type LibraryClip, type LibraryThumb } from '@shared/l
 import { formatCompactDuration, formatFileSize } from '@shared/timecode'
 import { cn } from '@renderer/lib/cn'
 import { basename } from '@renderer/lib/editorKeys'
+import { Notice } from './StatusPrimitives'
 import { useThumbOnScreen, type LibraryController } from '@renderer/lib/useLibrary'
 
 interface LibraryPanelProps {
   library: LibraryController
-  /** Path of the clip open in the editor */
+  /** Path of the recording open in the editor */
   openPath: string | null
   /** The rail is 160px wide, `start` has the whole window and `latest` is one row on Home */
   variant: 'rail' | 'start' | 'latest'
@@ -23,13 +24,18 @@ const textButton =
 const iconButton =
   'pressable inline-flex size-6 shrink-0 items-center justify-center rounded text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]'
 
-const shortDate = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short' })
-const yearDate = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', year: 'numeric' })
+const day = { day: 'numeric', month: 'short' } as const
+const time = { hour: 'numeric', minute: '2-digit' } as const
+const dates = [
+  [new Intl.DateTimeFormat(undefined, day), new Intl.DateTimeFormat(undefined, { ...day, ...time })],
+  [new Intl.DateTimeFormat(undefined, { ...day, year: 'numeric' }), new Intl.DateTimeFormat(undefined, { ...day, year: 'numeric', ...time })]
+] as const
 const fullDate = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 
-function formatDate(ms: number): string {
+/** Leaves out the year when it is the current one */
+export function formatDate(ms: number, withTime = false): string {
   const date = new Date(ms)
-  return (date.getFullYear() === new Date().getFullYear() ? shortDate : yearDate).format(date)
+  return dates[date.getFullYear() === new Date().getFullYear() ? 0 : 1][withTime ? 1 : 0].format(date)
 }
 
 /** Home shows this many clips or drafts in its one row */
@@ -52,6 +58,7 @@ const ClipTile = memo(function ClipTile({
   clip,
   thumb,
   open,
+  inEditor,
   disabled,
   onOpen,
   onWantThumb
@@ -59,6 +66,8 @@ const ClipTile = memo(function ClipTile({
   clip: LibraryClip
   thumb: LibraryThumb | null | undefined
   open: boolean
+  /** Brackets mark the open recording here. On Home nothing is open, so they follow the pointer. */
+  inEditor: boolean
   disabled: boolean
   onOpen: (clip: LibraryClip) => void
   onWantThumb: (key: string, wanted: boolean) => void
@@ -81,12 +90,11 @@ const ClipTile = memo(function ClipTile({
         }}
         className={cn(
           'group flex w-full min-w-0 flex-col rounded-md focus-visible:-outline-offset-2 border p-1 text-left disabled:opacity-45',
-          open
-            ? 'border-[var(--accent)] bg-[var(--surface-raised)]'
-            : 'border-transparent'
+          'border-transparent',
+          open ? 'bg-[var(--accent)]/12' : inEditor && 'enabled:hover:bg-[var(--surface-hover)]'
         )}
       >
-        <span className={cn('relative block aspect-video w-full rounded-md bg-[var(--surface-raised)]', !open && 'bracket-tile')}>
+        <span className={cn('relative block aspect-video w-full rounded-md bg-[var(--surface-raised)]', open ? 'bracket-tile bracket-open' : !inEditor && 'bracket-tile')}>
           {thumb === null && <span className="grid h-full place-items-center text-[12px] text-[var(--warning)]">Can’t read preview</span>}
           {thumb && <img src={thumb.image} alt="" draggable={false} className="size-full rounded-md object-cover" />}
           {thumb && thumb.durationSec > 0 && (
@@ -127,11 +135,14 @@ export function LibraryPanel({ library, openPath, variant, onHome, disabled = fa
     if (older) goToPage(0)
   }, [older, goToPage])
 
+  if (!listing.folder && latest) {
+    return <p className="text-pretty text-[12px] text-[var(--text-muted)]">Choose a folder to see its recordings here.</p>
+  }
   if (!listing.folder) {
     return (
-      <div className={cn('flex gap-2', start ? 'items-center justify-between' : 'flex-col')}>
+      <div className="flex flex-col gap-2">
         <p className="text-pretty text-left text-[12px] text-[var(--text-secondary)]">
-          Browse recordings in a folder without opening a clip.
+          Choose a folder to see its recordings here.
         </p>
         <button type="button" onClick={library.pickFolder} className={textButton}>
           <FolderOpen className="size-3.5" strokeWidth={1.5} />
@@ -193,6 +204,7 @@ export function LibraryPanel({ library, openPath, variant, onHome, disabled = fa
       clip={clip}
       thumb={thumbs.get(clip.key)}
       open={openPath !== null && clip.path.toLowerCase() === openPath.toLowerCase()}
+      inEditor={!start}
       disabled={disabled}
       onOpen={library.openClip}
       onWantThumb={library.wantThumb}
@@ -203,7 +215,7 @@ export function LibraryPanel({ library, openPath, variant, onHome, disabled = fa
     return (
       <div className="text-[12px]">
         {message && (
-          <p role="alert" className="mb-2 text-pretty text-[var(--warning)] [overflow-wrap:anywhere]">{message}</p>
+          <Notice className="mb-2">{message}</Notice>
         )}
         {error ? (
           <button type="button" onClick={library.pickFolder} className={textButton}>Change folder</button>
@@ -212,7 +224,7 @@ export function LibraryPanel({ library, openPath, variant, onHome, disabled = fa
         ) : (
           <>
             <p className="text-pretty text-[var(--text-muted)]">
-              {loading ? 'Reading folder…' : folders.length > 0 ? 'Choose a folder to see its clips.' : 'No clips in this folder'}
+              {loading ? 'Reading folder…' : folders.length > 0 ? 'Choose a folder to see its recordings.' : 'No recordings in this folder'}
             </p>
             {folderList}
           </>
@@ -279,7 +291,7 @@ export function LibraryPanel({ library, openPath, variant, onHome, disabled = fa
         <div className="mt-1 flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 text-[12px] tabular-nums text-[var(--text-secondary)]">
           <span role="status">{paged && (last === offset + 1
             ? `${last.toLocaleString()} of ` : `${(offset + 1).toLocaleString()}–${last.toLocaleString()} of `)}
-            {count.toLocaleString()} {count === 1 ? 'clip' : 'clips'}</span>
+            {count.toLocaleString()} {count === 1 ? 'recording' : 'recordings'}</span>
           {paged && <div className="flex items-center gap-1">
             <button type="button" className={textButton + ' disabled:opacity-40'} disabled={loading || !offset}
               onClick={() => library.goToPage(page - 1)}>Newer</button>
@@ -288,14 +300,7 @@ export function LibraryPanel({ library, openPath, variant, onHome, disabled = fa
           </div>}
         </div>
       )}
-      {message && (
-        <p
-          role="alert"
-          className="mt-1 shrink-0 text-pretty text-[12px] text-[var(--warning)] [overflow-wrap:anywhere]"
-        >
-          {message}
-        </p>
-      )}
+      {message && <Notice className={cn('mt-1', !start && 'px-2')}>{message}</Notice>}
       {!start && exportsLine && (
         <button
           type="button"
@@ -312,7 +317,7 @@ export function LibraryPanel({ library, openPath, variant, onHome, disabled = fa
         {clips.length === 0 ? (
           !error && (
             <p className="text-pretty px-1 text-[12px] text-[var(--text-muted)]">
-              {loading ? 'Reading folder…' : 'No clips in this folder'}
+              {loading ? 'Reading folder…' : 'No recordings in this folder'}
             </p>
           )
         ) : (

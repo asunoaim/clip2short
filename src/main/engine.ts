@@ -1169,7 +1169,7 @@ async function handleImport(
 
     let metadata = probeMetaMemCache.get(statKey) ?? readCachedProbeMeta(probeMetaPath, filePath, fileStat.size, fileStat.mtimeMs)
     if (!metadata) {
-      sendProgress({ jobId, kind: 'import', stage: 'Inspecting clip…', percent: 8, etaSec: null })
+      sendProgress({ jobId, kind: 'import', stage: 'Inspecting recording…', percent: 8, etaSec: null })
       metadata = await probeClip(caps, filePath, jobId, fileStat.size)
       throwIfCancelled(jobId)
       writeJsonAtomicBestEffort(probeMetaPath, {

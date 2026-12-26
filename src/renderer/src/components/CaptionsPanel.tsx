@@ -1,6 +1,6 @@
 import { trackDescription } from '../lib/audioLabels'
 import { Activity, memo, useState } from 'react'
-import { AlertTriangle, Download, RefreshCw, Subtitles } from 'lucide-react'
+import { Download, RefreshCw, Subtitles } from 'lucide-react'
 import { navigateOptions } from '@renderer/lib/editorKeys'
 import {
   CAPTION_LANGUAGE_OPTIONS,
@@ -20,7 +20,7 @@ import { formatCompactDuration } from '@shared/timecode'
 import { cn } from '@renderer/lib/cn'
 import type { PlaybackClock } from '@renderer/lib/playbackClock'
 import { HairlineSlider } from './HairlineSlider'
-import { JobProgressBar, optionPill } from './StatusPrimitives'
+import { JobProgressBar, Notice, optionPill, sectionHeading, SwitchRow, textLink } from './StatusPrimitives'
 import { TranscriptEditor } from './TranscriptEditor'
 
 const models = Object.values(SPEECH_MODELS).map((model) => ({
@@ -94,7 +94,7 @@ export const CaptionsPanel = memo(function CaptionsPanel({
   if (!capabilities?.whisperFound) {
     return (
       <div className="flex flex-col gap-2 rounded-md border border-[var(--border-hairline)] bg-[var(--surface-backdrop)] p-3">
-        <div className="text-[13px] font-medium text-[var(--text-primary)]">Speech engine not available</div>
+        <h2 className={sectionHeading}>Speech engine not available</h2>
         <p className="text-pretty text-[12px] text-[var(--text-secondary)]">
           Local speech engine files are missing from this installation. Reinstall Clip2Short to enable offline auto-captions.
         </p>
@@ -106,7 +106,7 @@ export const CaptionsPanel = memo(function CaptionsPanel({
     return (
       <div className="flex min-h-0 flex-col gap-3 overflow-y-auto rounded-md border border-[var(--border-hairline)] bg-[var(--surface-backdrop)] p-3">
         <div>
-          <div className="text-[13px] font-medium text-[var(--text-primary)]">Optional captions</div>
+          <h2 className={sectionHeading}>Optional captions</h2>
           <p className="mt-1 text-pretty text-[12px] text-[var(--text-secondary)]">
             Start with Small for a shorter download. Try Turbo if Small misses words.
             Either model transcribes this selection on your PC. Your recording stays here.
@@ -144,9 +144,7 @@ export const CaptionsPanel = memo(function CaptionsPanel({
         )}
 
         {modelDownloadError && (
-          <p className="max-h-28 overflow-y-auto text-pretty text-[12px] text-[var(--danger)] [overflow-wrap:anywhere]">
-            {modelDownloadError}
-          </p>
+          <Notice>{modelDownloadError}</Notice>
         )}
       </div>
     )
@@ -163,15 +161,7 @@ export const CaptionsPanel = memo(function CaptionsPanel({
     <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto overflow-x-hidden">
       <div className="shrink-0 text-[12px] text-[var(--text-primary)]">
         <div className="flex min-h-7 items-center justify-between gap-1">
-          <label className="flex min-h-7 items-center gap-2">
-            <input
-              type="checkbox"
-              className="size-4 accent-[var(--accent)]"
-              checked={captionStyle.enabled}
-              onChange={(e) => onStyleCommit({ ...captionStyle, enabled: e.target.checked })}
-            />
-            Include in this Short
-          </label>
+          <h2 className={sectionHeading}>Captions</h2>
           <button
             type="button"
             disabled={busy}
@@ -183,18 +173,18 @@ export const CaptionsPanel = memo(function CaptionsPanel({
             {captionDoc ? 'Re-run' : 'Transcribe'}
           </button>
         </div>
-        <label
-          className="flex min-h-7 items-center gap-2 text-[var(--text-secondary)]"
+        <SwitchRow
+          className="mt-1 text-[var(--text-primary)]"
+          label="Include in this Short"
+          checked={captionStyle.enabled}
+          onChange={(enabled) => onStyleCommit({ ...captionStyle, enabled })}
+        />
+        <SwitchRow
+          label="Auto-caption new recordings"
           title="Generate and include captions for new recordings. Drafts keep their own settings."
-        >
-          <input
-            type="checkbox"
-            className="size-4 accent-[var(--accent)]"
-            checked={autoCaptions}
-            onChange={(e) => onAutoCaptionsChange(e.target.checked)}
-          />
-          Auto-caption new recordings
-        </label>
+          checked={autoCaptions}
+          onChange={onAutoCaptionsChange}
+        />
       </div>
       <div
         role="tablist"
@@ -229,23 +219,14 @@ export const CaptionsPanel = memo(function CaptionsPanel({
       )}
 
       {trimOutsideTranscript && captionDoc && (
-        <div className="flex shrink-0 items-center justify-between gap-2 rounded border border-[var(--warning)]/40 bg-[var(--surface-backdrop)] px-2 py-1.5 text-[12px]">
-          <div className="flex min-w-0 items-center gap-1.5 text-[var(--text-secondary)]">
-            <AlertTriangle className="size-3.5 shrink-0 text-[var(--warning)]" strokeWidth={1.5} />
-            <span className="text-pretty tabular-nums">
-              Captions only cover {formatCompactDuration(captionDoc.transcribedRange.startSec)}–
-              {formatCompactDuration(captionDoc.transcribedRange.endSec)}
-            </span>
-          </div>
-          <button
-            type="button"
-            disabled={preparing}
-            onClick={onRetranscribe}
-            className="pressable shrink-0 rounded bg-[var(--surface-raised)] px-2 py-0.5 font-medium text-[var(--text-primary)] hover:bg-[var(--surface-hover)] disabled:opacity-45"
-          >
-            Transcribe trim
-          </button>
-        </div>
+        <Notice role="status" actions={
+          <button type="button" disabled={preparing} onClick={onRetranscribe} className={cn(textLink, 'disabled:opacity-45')}>Transcribe trim</button>
+        }>
+          <span className="tabular-nums">
+            Captions only cover {formatCompactDuration(captionDoc.transcribedRange.startSec)}–
+            {formatCompactDuration(captionDoc.transcribedRange.endSec)}
+          </span>
+        </Notice>
       )}
 
       {activeJob && (
@@ -261,11 +242,7 @@ export const CaptionsPanel = memo(function CaptionsPanel({
       )}
 
       {(modelDownloadError || transcribeError) && (
-        <div className="shrink-0 rounded-md border border-[var(--danger)]/40 bg-[var(--surface-backdrop)] p-2 text-[12px] text-[var(--danger)]">
-          <p className="max-h-28 overflow-y-auto text-pretty [overflow-wrap:anywhere]">
-            {modelDownloadError ?? transcribeError}
-          </p>
-        </div>
+        <Notice>{modelDownloadError ?? transcribeError}</Notice>
       )}
 
       {view === 'Speech' && (
@@ -396,7 +373,7 @@ export const CaptionsPanel = memo(function CaptionsPanel({
           </div>
 
           <HairlineSlider
-            label="Vertical Position"
+            label="Vertical position"
             value={captionStyle.positionY}
             min={0.18}
             max={0.84}
@@ -420,7 +397,7 @@ export const CaptionsPanel = memo(function CaptionsPanel({
           />
 
           <HairlineSlider
-            label="Text Size"
+            label="Text size"
             value={captionStyle.fontScale}
             min={0.75}
             max={1.35}

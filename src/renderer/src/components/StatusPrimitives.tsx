@@ -1,8 +1,15 @@
 import type { ReactNode, RefObject } from 'react'
-import { X } from 'lucide-react'
+import { TriangleAlert, X } from 'lucide-react'
 import type { JobProgress } from '@shared/types'
 import { cn } from '@renderer/lib/cn'
 import { clampPercent } from '@renderer/lib/editorKeys'
+
+/** The one main action of a popup or panel. Add size and shape where it is used. */
+export const primaryButton =
+  'pressable bg-[var(--accent)] font-medium text-[var(--accent-foreground)] hover:bg-[var(--accent-hover)] disabled:opacity-45'
+
+/** An action that looks like text */
+export const textLink = 'text-[var(--accent)] hover:underline'
 
 export function optionPill(active: boolean, extra?: string): string {
   return cn(
@@ -12,6 +19,9 @@ export function optionPill(active: boolean, extra?: string): string {
     extra
   )
 }
+
+/** The heading of a group of settings */
+export const sectionHeading = 'text-[13px] font-semibold text-[var(--text-primary)]'
 
 /** Underlined tabs that switch a whole side panel */
 export const panelTabs = 'grid h-8 shrink-0 border-b border-[var(--border-hairline)]'
@@ -42,6 +52,82 @@ export function DismissButton({
       )}
     >
       <X className="size-3.5" strokeWidth={1.5} />
+    </button>
+  )
+}
+
+/** The one look for problems, wherever they appear. The background is solid so it also works on top of video. */
+export function Notice({ title, children, actions, onDismiss, dismissLabel = 'Dismiss', role = 'alert', className }: {
+  title?: ReactNode
+  children?: ReactNode
+  actions?: ReactNode
+  onDismiss?: () => void
+  dismissLabel?: string
+  role?: 'alert' | 'status'
+  className?: string
+}) {
+  return (
+    <div role={role} className={cn(
+      'flex shrink-0 items-start gap-2 rounded-md border border-[var(--warning)]/40 bg-[color-mix(in_oklab,var(--warning)_10%,var(--surface-base))] px-3 py-2 text-left text-[12px] text-[var(--text-primary)]',
+      className
+    )}>
+      <TriangleAlert aria-hidden="true" className="mt-px size-4 shrink-0 text-[var(--warning)]" strokeWidth={1.5} />
+      <div className="min-w-0 flex-1">
+        {title && <p className="font-medium">{title}</p>}
+        {children && <div className="max-h-28 overflow-y-auto text-pretty [overflow-wrap:anywhere]">{children}</div>}
+        {actions && <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1">{actions}</div>}
+      </div>
+      {onDismiss && <DismissButton label={dismissLabel} onClick={onDismiss} className="-mr-1 -mt-0.5" />}
+    </div>
+  )
+}
+
+/** Covers the window below the title bar while a file is dragged over it */
+export function DropOverlay({ replaces }: { replaces?: string }) {
+  return (
+    <div className="pointer-events-none fixed inset-0 top-[40px] z-50 bg-[var(--surface-backdrop)]/85 p-3">
+      <div className="flex size-full flex-col items-center justify-center rounded-xl border-2 border-[var(--accent)] p-6 text-center">
+        <p className="text-[26px] font-semibold leading-tight text-[var(--text-primary)]">Drop to open</p>
+        <p className="mt-2 max-w-full text-[14px] text-[var(--text-secondary)] [overflow-wrap:anywhere]">
+          {replaces ? `Replaces ${replaces}` : 'Clip2Short opens one recording at a time'}
+        </p>
+      </div>
+    </div>
+  )
+}
+
+/** A setting that is on or off */
+export function SwitchRow({ label, title, checked, onChange, className }: {
+  label: string
+  title?: string
+  checked: boolean
+  onChange: (checked: boolean) => void
+  className?: string
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      title={title}
+      onClick={() => onChange(!checked)}
+      className={cn('flex min-h-7 w-full items-center justify-between gap-2 rounded text-left text-[12px] text-[var(--text-secondary)]', className)}
+    >
+      {label}
+      <span
+        aria-hidden="true"
+        className={cn(
+          'inline-flex h-4 w-7 shrink-0 items-center rounded-full border p-0.5 motion-safe:transition-colors',
+          checked ? 'border-[var(--accent)] bg-[var(--accent)]' : 'border-[var(--border-strong)] bg-[var(--surface-raised)]'
+        )}
+      >
+        <span
+          className={cn(
+            'size-2.5 rounded-full motion-safe:transition-transform',
+            checked ? 'translate-x-3 bg-[var(--accent-foreground)]' : 'translate-x-0 bg-[var(--text-primary)]'
+          )}
+        />
+      </span>
     </button>
   )
 }
@@ -135,7 +221,7 @@ export function ChoiceToast({
               type="button"
               onClick={primaryAction.onClick}
               className={cn(
-                'pressable inline-flex h-7 flex-1 items-center justify-center rounded border border-[var(--border-strong)] bg-[var(--surface-base)] px-2 text-[12px] font-medium text-[var(--text-primary)] hover:bg-[var(--surface-hover)]',
+                primaryButton, 'inline-flex h-7 flex-1 items-center justify-center rounded px-2 text-[12px]',
                 primaryAction.className
               )}
             >

@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useId, useRef, useState } from 'react'
 import type { LayoutConfig, NormalizedRect } from '@shared/types'
 import { clamp, getTargetAspect, layoutShowsCam, resizeCamRect, snapRectPosition, type BoxHandle } from '@shared/layout'
 import { resizeFreeRect } from '@shared/hud'
@@ -73,6 +73,7 @@ export const CropCanvas = memo(function CropCanvas({
     }
   }, [activeRegion, videoEl, hideLens])
 
+  const outsideId = useId()
   const srcAspect = sourceWidth / Math.max(1, sourceHeight)
 
   useEffect(() => {
@@ -252,8 +253,8 @@ export const CropCanvas = memo(function CropCanvas({
           style={{ backgroundColor: colorVar }}
           className={cn(
             'pointer-events-none absolute whitespace-nowrap rounded px-1.5 py-0.5 text-[12px] font-semibold leading-none text-black',
-            // Cutouts are small, so their label sits outside and leaves the picture visible
-            !hudId ? 'left-1.5 top-1.5' : rect.y + rect.h > 0.92 ? '-right-1 bottom-[calc(100%+7px)]' : '-right-1 top-[calc(100%+7px)]'
+            // Cameras and cutouts are small, so their label sits outside and leaves the picture visible
+            region === 'gameplay' || (rect.y < 0.08 && rect.y + rect.h > 0.92) ? 'left-1.5 top-1.5' : rect.y + rect.h > 0.92 ? '-right-1 bottom-[calc(100%+7px)]' : '-right-1 top-[calc(100%+7px)]'
           )}
         >
           {label}
@@ -273,6 +274,13 @@ export const CropCanvas = memo(function CropCanvas({
       </div>
     )
   }
+
+  // Everything outside these areas is darkened, because it won't be in the Short
+  const kept = [
+    layout.gameplayRect,
+    ...(layoutShowsCam(layout) ? [layout.facecamRect] : []),
+    ...(layout.hudCutouts ?? []).map((c) => c.source)
+  ]
 
   return (
     <>
@@ -294,7 +302,17 @@ export const CropCanvas = memo(function CropCanvas({
       >
         <div className="absolute inset-0 overflow-hidden rounded-lg bg-[var(--surface-base)] outline -outline-offset-1 outline-[var(--border-hairline)]">
           <canvas ref={canvasRef} className="block h-full w-full" />
-          {layout.mode !== 'blur' && <div className="pointer-events-none absolute inset-0 rounded-lg bg-black/25" />}
+          {layout.mode !== 'blur' && (
+            <svg aria-hidden="true" className="pointer-events-none absolute inset-0 size-full">
+              <mask id={outsideId}>
+                <rect width="100%" height="100%" fill="#fff" />
+                {kept.map((rect, i) => (
+                  <rect key={i} x={`${rect.x * 100}%`} y={`${rect.y * 100}%`} width={`${rect.w * 100}%`} height={`${rect.h * 100}%`} />
+                ))}
+              </mask>
+              <rect width="100%" height="100%" fillOpacity=".6" mask={`url(#${outsideId})`} />
+            </svg>
+          )}
         </div>
 
         {guides.x !== undefined && (
@@ -319,14 +337,6 @@ export const CropCanvas = memo(function CropCanvas({
         )}
 
         {(layout.hudCutouts ?? []).map((c, i) => renderBox(`hud:${c.id}`, c.source, `Cutout ${i + 1}`, 'var(--hud)'))}
-
-        {layout.mode === 'blur' && (
-          <div className="pointer-events-none absolute inset-x-0 bottom-3 flex justify-center">
-            <span className="rounded bg-black/70 px-2.5 py-1 text-[12px] text-[var(--text-primary)]">
-              Full source frame centered over blurred background
-            </span>
-          </div>
-        )}
       </div>
     </>
   )

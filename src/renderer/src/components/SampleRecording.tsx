@@ -35,9 +35,9 @@ export function SampleRecording({ className }: { className?: string }) {
         <path fill="#3c4b5c" d="M0 93 220 156H420L640 80V360H0Z" />
         <path fill="#647584" d="M0 369 220 210H420L640 369Z" />
         <path fill="none" stroke="#98a5b0" strokeWidth="2" d="M220 210 0 369M260 210 157 360M380 210 483 360M420 210 640 369M0 315H640M0 250H640" />
-        <circle cx="337" cy="145" r="13" fill="#ec565a" />
-        <rect x="320" y="160" width="34" height="58" rx="16" fill="#ec565a" />
-        <path stroke="#fff" strokeWidth="3" d="M326 180H348M337 169V191" />
+        <circle cx="337" cy="145" r="13" fill="#eef2f5" />
+        <rect x="320" y="160" width="34" height="58" rx="16" fill="#eef2f5" />
+        <path stroke="#1e2430" strokeWidth="3" d="M326 180H348M337 169V191" />
         <path fill="#1e2430" d="M364 380 355 280 386 260 446 286 536 380Z" />
         <path fill="#8893a3" d="M355 280 386 260 446 286 390 305Z" />
         <rect x="532" y="14" width="94" height="62" fill="#10161f" fillOpacity=".9" />
