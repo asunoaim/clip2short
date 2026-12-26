@@ -2,7 +2,7 @@
 
 Turn OBS and gameplay recordings into vertical videos with your camera, minimap and captions in view. Your footage stays on your PC. No watermarks.
 
-**[Download Clip2Short](https://github.com/asunoaim/clip2short/releases/download/v0.3.8/Clip2Short-Setup-0.3.8-x64.exe)** · Windows 11 x64 · [Release notes and checksum](https://github.com/asunoaim/clip2short/releases/tag/v0.3.8)
+**[Download Clip2Short](https://github.com/asunoaim/clip2short/releases/download/v0.3.9/Clip2Short-Setup-0.3.9-x64.exe)** · Windows 11 x64 · [Release notes and checksum](https://github.com/asunoaim/clip2short/releases/tag/v0.3.9)
 
 The installer is unsigned. [Verify the download](docs/install.md) before running it.
 
